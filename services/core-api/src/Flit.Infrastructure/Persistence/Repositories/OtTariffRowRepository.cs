@@ -88,28 +88,58 @@ internal sealed class OtTariffRowRepository : IOtTariffRowRepository
         Guid? actorId,
         CancellationToken cancellationToken = default)
     {
-        var entity = await _context.TransitOfficeTariffRows
-            .FirstOrDefaultAsync(
-                x => x.Id == rowId
-                    && x.TransitOfficeId == transitOfficeId
-                    && x.TariffYear == year
-                    && x.IsCurrent,
-                cancellationToken)
-            .ConfigureAwait(false);
-        if (entity is null)
-            throw new OtTariffRowNotFoundException();
+        var now = OtTariffLock.Now();
+        await OtTariffLock.WriteAsync(
+            _context,
+            transitOfficeId,
+            year,
+            async () =>
+            {
+                var entity = await _context.TransitOfficeTariffRows
+                    .FirstOrDefaultAsync(
+                        x => x.Id == rowId
+                            && x.TransitOfficeId == transitOfficeId
+                            && x.TariffYear == year
+                            && x.IsCurrent,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                if (entity is null)
+                    throw new OtTariffRowNotFoundException();
 
-        _context.Entry(entity).Property(x => x.RowVersion).OriginalValue = rowVersion;
-        entity.TotalCop = totalCop;
-        entity.ControlStatus = ResolveControlStatus(entity, totalCop);
-        entity.UpdatedAt = DateTimeOffset.UtcNow;
-        entity.UpdatedBy = actorId;
+                // Se perdió la respuesta de un intento anterior que sí se guardó.
+                if (entity.UpdatedAt == now && entity.UpdatedBy == actorId)
+                    return true;
+                if (entity.RowVersion != rowVersion)
+                    throw new OtTariffRowConcurrencyException();
+                if (entity.TotalCop == totalCop)
+                    return true;
 
+                entity.TotalCop = totalCop;
+                (entity.ConceptsSumCop, entity.ControlStatus) = OtTariffControl.Compute(
+                    [
+                        entity.OrganismRightsCop, entity.MinistryRightsCop, entity.RuntRightsCop, entity.CuplCop,
+                        entity.LicenseOrPlateCop, entity.PlateSpeciesCop, entity.PlateIssueCop,
+                        entity.ProvisionalPermitCop, entity.TaxiStickersCop, entity.OperationCardCop,
+                    ],
+                    totalCop);
+                entity.Origin = OtTariffOrigins.AfterEdit(entity.Origin);
+                entity.UpdatedAt = now;
+                entity.UpdatedBy = actorId;
+                await SaveAsync(cancellationToken).ConfigureAwait(false);
+                return true;
+            },
+            cancellationToken).ConfigureAwait(false);
+
+        // row_version lo sube un trigger: sin releer, la respuesta llevaría la versión anterior.
+        return await GetCurrentRowAsync(transitOfficeId, year, rowId, cancellationToken).ConfigureAwait(false)
+            ?? throw new OtTariffRowNotFoundException();
+    }
+
+    private async Task SaveAsync(CancellationToken cancellationToken)
+    {
         try
         {
             await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            // row_version lo sube un trigger: sin releer, la respuesta llevaría la versión anterior.
-            await _context.Entry(entity).ReloadAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -119,13 +149,6 @@ internal sealed class OtTariffRowRepository : IOtTariffRowRepository
         {
             throw TranslateWriteFailure(ex);
         }
-
-        var classCode = await _context.VehicleTariffClasses.AsNoTracking()
-            .Where(x => x.Id == entity.VehicleTariffClassId)
-            .Select(x => x.Code)
-            .FirstAsync(cancellationToken)
-            .ConfigureAwait(false);
-        return ToItem(entity, classCode);
     }
 
     public async Task<OtTariffQuoteMatch?> FindQuotableAsync(
@@ -168,24 +191,6 @@ internal sealed class OtTariffRowRepository : IOtTariffRowRepository
             .ConfigureAwait(false);
 
         return row;
-    }
-
-    internal static string ResolveControlStatus(TransitOfficeTariffRow row, long totalCop)
-    {
-        if (totalCop == 0)
-            return "TOTAL EN CERO";
-
-        var hasBreakdown = row.OrganismRightsCop is not null
-            || row.MinistryRightsCop is not null
-            || row.RuntRightsCop is not null
-            || row.CuplCop is not null
-            || row.LicenseOrPlateCop is not null
-            || row.PlateSpeciesCop is not null
-            || row.PlateIssueCop is not null
-            || row.ProvisionalPermitCop is not null
-            || row.TaxiStickersCop is not null
-            || row.OperationCardCop is not null;
-        return hasBreakdown ? "OK" : "SIN DESGLOSE";
     }
 
     private static OtTariffRowItem ToItem(TransitOfficeTariffRow row, string classCode) =>

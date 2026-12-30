@@ -594,6 +594,46 @@ public sealed class OtTariffRowsTests : IClassFixture<WebApplicationFactory<Prog
     }
 
     [Fact]
+    public async Task HU15316_Patch_CalculaElControlYElOrigen_YSiNoCambiaNoEscribe()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        using var client = SuperAdminClient();
+        var fixture = await ArrangeOfficeAsync(db, ct);
+
+        try
+        {
+            var rowId = await SeedBaseRowAsync(db, fixture, ct);
+            var suma = await ScalarAsync<long>(
+                db, "SELECT organism_rights_cop FROM admin.transit_office_tariff_rows WHERE id = {0}", ct, rowId);
+
+            (await CorregirAsync(suma + 3, 0)).Should().Be($"REVISAR {suma} import_edited 1");
+            (await CorregirAsync(suma + 2, 1)).Should().Be($"OK {suma} import_edited 2");
+            (await CorregirAsync(suma + 2, 2)).Should().Be($"OK {suma} import_edited 2", "el mismo total no escribe");
+            await CotizacionTestSupport.EsperarErrorAsync(
+                await client.PatchAsJsonAsync(
+                    RowPatchPath(fixture.OfficeId, rowId), new { totalCop = suma + 2, rowVersion = 1L }, ct),
+                HttpStatusCode.Conflict, "conflicto_concurrencia", ct);
+
+            async Task<string> CorregirAsync(long total, long rowVersion)
+            {
+                var response = await client.PatchAsJsonAsync(
+                    RowPatchPath(fixture.OfficeId, rowId), new { totalCop = total, rowVersion }, ct);
+                response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+                return await ScalarAsync<string>(
+                    db,
+                    "SELECT concat_ws(' ', control_status, concepts_sum_cop, origin, row_version) FROM admin.transit_office_tariff_rows WHERE id = {0}",
+                    ct,
+                    rowId);
+            }
+        }
+        finally
+        {
+            await CleanupOfficeAsync(db, fixture, ct);
+        }
+    }
+
+    [Fact]
     public async Task CR10_PatchConRowVersionViejo_409_YNoCambiaElTotal()
     {
         var ct = TestContext.Current.CancellationToken;

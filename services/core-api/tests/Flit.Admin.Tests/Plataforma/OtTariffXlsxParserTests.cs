@@ -122,9 +122,19 @@ public sealed class OtTariffXlsxParserTests
     public void DatoObligatorioVacio_CeldaInvalida(string columna) =>
         EsperarCeldaInvalida(LeerFila((columna, Libro.Texto("  "))), columna, "obligatorio");
 
+    /// <summary>D-4: SUMA y CONTROL los calcula el servidor; lo que traiga el archivo no se lee.</summary>
     [Fact]
-    public void ControlFueraDeLista_CeldaInvalida() =>
-        EsperarCeldaInvalida(LeerFila(("S", Libro.Texto("INVENTADO"))), "S", "fuera_de_lista");
+    public void SP7_SumaYControlDelArchivo_SeIgnoran_YLosCalculaElServidor()
+    {
+        var falsos = LeerFila(("Q", Libro.Numero("500000")), ("R", Libro.Numero("1")), ("S", Libro.Texto("OK")));
+        falsos.Error.Should().BeNull();
+        falsos.Rows.Single().ConceptsSumCop.Should().Be(179_000);
+        falsos.Rows.Single().ControlStatus.Should().Be("REVISAR");
+
+        var ilegibles = LeerFila(("R", Libro.ErrorExcel("#REF!")), ("S", Libro.Texto("INVENTADO")));
+        ilegibles.Error.Should().BeNull();
+        ilegibles.Rows.Single().ControlStatus.Should().Be("OK");
+    }
 
     [Fact]
     public void Detalles_Maximo50_ConHojaFilaYColumna()
@@ -455,13 +465,8 @@ public sealed class OtTariffXlsxParserTests
     [InlineData("Sabaneta", 98)]
     public void ExcelRealDeUnaHoja_SeLeeCompleto(string organismo, int filas)
     {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "docs", "cotizacion-tramite")))
-            dir = dir.Parent;
-        var ruta = Path.Combine(
-            dir!.FullName, "docs", "cotizacion-tramite", "tarifas-por-ot", $"Tarifas_{organismo}_2025.xlsx");
-
-        var result = Leer(File.ReadAllBytes(ruta), TestContext.Current.CancellationToken);
+        var result = Leer(
+            Libro.ExcelReal("tarifas-por-ot", $"Tarifas_{organismo}_2025.xlsx"), TestContext.Current.CancellationToken);
         result.Error.Should().BeNull();
         result.Rows.Should().HaveCount(filas);
     }
