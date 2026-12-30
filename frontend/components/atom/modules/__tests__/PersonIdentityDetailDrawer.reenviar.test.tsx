@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   getNetworkBiometricAuditByValidation: vi.fn(),
   getNetworkIdentityAudit: vi.fn(),
   isSuperAdmin: vi.fn(),
+  isAdminCompany: () => false,
   getPrevalidacionDetail: vi.fn(),
 }));
 

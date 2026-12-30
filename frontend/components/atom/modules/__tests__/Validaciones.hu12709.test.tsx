@@ -40,6 +40,7 @@ vi.mock('@/lib/api/client', () => ({ getToken: () => 'token' }));
 vi.mock('@/lib/auth/jwt', () => ({
   decodeJwtPayload: () => ({ tenant_id: 'c0000000-0000-4000-8000-000000000100' }),
   isSuperAdmin: () => false,
+  isAdminCompany: () => false,
   hasPermission: () => false,
 }));
 vi.mock('@/lib/api/ui-preferences', () => ({

@@ -38,6 +38,7 @@ vi.mock("@/lib/auth/jwt", () => ({
   // HU #13649: el menú se decide con claims; sin claims legibles solo hay Inicio y Ayuda.
   decodeJwtPayload: () => ({ sub: "u1", roles: [], permissions: [] }),
   isSuperAdmin: () => false,
+  isAdminCompany: () => false,
   isOtUser: () => false,
   hasPermission: () => false,
   hasRoleCode: () => false,
