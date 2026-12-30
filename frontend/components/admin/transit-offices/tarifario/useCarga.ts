@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { esAborto } from "@/components/admin/plataforma/clases-tarifario/clases-tarifario-ui";
-import { ApiError } from "@/lib/api/types";
+import { esSinPermiso } from "@/lib/api/admin-ot-tarifario";
 
 interface Carga<T> {
   status: "loading" | "error" | "ready";
@@ -25,7 +25,7 @@ export function useCarga<T>(
       (err: unknown) => {
         if (control.signal.aborted || esAborto(err)) return;
         setEstado((e) => ({ ...e, status: "error" }));
-        if (err instanceof ApiError && err.status === 403) onSinAcceso?.();
+        if (esSinPermiso(err)) onSinAcceso?.();
       },
     );
     return () => control.abort();

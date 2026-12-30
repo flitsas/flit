@@ -5,7 +5,7 @@ import { Button } from "@flit/ui/Button";
 import { InlineAlert } from "@/components/atom/InlineAlert";
 import { Modal } from "@/components/atom/Modal";
 import { retirarCobroAdicional, type OtAdditionalCharge } from "@/lib/api/admin-ot-tarifario";
-import { errorCobro, nombreCobro } from "./columnas-cobros";
+import { errorCobro, nombreCobro, type ErrorCobro } from "./columnas-cobros";
 
 /** Confirma el retiro de un cobro adicional (HU #15318 AC2). */
 export function RetirarCobroModal({
@@ -15,6 +15,7 @@ export function RetirarCobroModal({
   onClose,
   onRetirado,
   onRecargar,
+  onSinAcceso,
 }: {
   transitOfficeId: string;
   anio: number;
@@ -23,9 +24,12 @@ export function RetirarCobroModal({
   onRetirado: () => void;
   /** Cierra y vuelve a leer los cobros. */
   onRecargar: () => void;
+  /** Se cerró después de que el servidor negara el permiso. */
+  onSinAcceso: () => void;
 }) {
   const [retirando, setRetirando] = useState(false);
-  const [error, setError] = useState<{ mensaje: string; obsoleto: boolean } | null>(null);
+  const [error, setError] = useState<ErrorCobro | null>(null);
+  const cerrar = error?.sinPermiso ? onSinAcceso : onClose;
 
   async function retirar() {
     setRetirando(true);
@@ -42,7 +46,7 @@ export function RetirarCobroModal({
   return (
     <Modal
       open
-      onClose={onClose}
+      onClose={cerrar}
       busy={retirando}
       size="md"
       title="Retirar cobro adicional"
@@ -51,7 +55,7 @@ export function RetirarCobroModal({
         <div className="flex flex-col gap-3">
           {error && <InlineAlert tone="error">{error.mensaje}</InlineAlert>}
           <div className="flex flex-wrap justify-end gap-2">
-            <Button variant="secondary" onClick={onClose} disabled={retirando}>
+            <Button variant="secondary" onClick={cerrar} disabled={retirando}>
               Cancelar
             </Button>
             {error?.obsoleto ? (
@@ -66,7 +70,7 @@ export function RetirarCobroModal({
       }
     >
       <p className="text-sm">
-        {`El cobro «${cobro.concept}» dejará de mostrarse como aviso. El TOTAL del tarifario no cambia.`}
+        {`El cobro «${cobro.concept}» ${cobro.isNotice ? "dejará de mostrarse como aviso" : "se quitará de la lista"}. El TOTAL del tarifario no cambia.`}
       </p>
     </Modal>
   );

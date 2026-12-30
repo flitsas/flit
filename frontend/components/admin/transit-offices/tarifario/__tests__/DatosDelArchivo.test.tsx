@@ -4,7 +4,7 @@ import { configure, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/admin/Toast";
-import type { CobroDelArchivo, OtTariffImport } from "@/lib/api/admin-ot-tarifario";
+import type { CambioManual, CobroDelArchivo, OtTariffImport } from "@/lib/api/admin-ot-tarifario";
 import { OtTarifarioSection } from "../OtTarifarioSection";
 import { cobro, crearServidor, json, lote, OT, rutaTarifas } from "./servidor-tarifario";
 
@@ -203,6 +203,40 @@ describe("A.5 — cambios sobre registros hechos a mano", () => {
     expect(screen.getByRole("dialog")).toHaveTextContent("Incluye 2 cambios y 1 retiro de registros hechos a mano.");
   });
 
+  it("CR-2: en cobros por porcentaje compara las tasas, y al retirar muestra la vigente", async () => {
+    const base: Omit<CambioManual, "id" | "label"> = {
+      kind: "charge", action: "update", origin: "manual", changedFields: ["rate"], currentTotalCop: null, newTotalCop: null,
+    };
+    await conPreview({
+      manualUpdatedCount: 3,
+      manualRetiredCount: 1,
+      manualChanges: [
+        { ...base, id: "a", label: "A", currentRate: 0.01, newRate: 0.015 },
+        { ...base, id: "b", label: "B", currentTotalCop: 5000, currentRate: null, newRate: 0.01 },
+        { ...base, id: "c", label: "C", currentRate: 0, newRate: null },
+        { ...base, id: "d", label: "D", action: "retire", changedFields: [], currentRate: 0.02, newRate: null },
+      ],
+    });
+    expect(filasDe("Cambios sobre registros manuales").map((f) => f.slice(4))).toEqual([
+      ["1 % del avalúo", "1,5 % del avalúo"],
+      ["$ 5.000", "1 % del avalúo"],
+      ["0 % del avalúo", "—"],
+      ["2 % del avalúo", "—"],
+    ]);
+  });
+
+  it.each([
+    [1, 0, "cambia 1 registro creado o editado a mano.", "Incluye 1 cambio de registros hechos a mano."],
+    [3, 0, "cambia 3 registros creados o editados a mano.", "Incluye 3 cambios de registros hechos a mano."],
+    [0, 1, "retira 1 registro creado o editado a mano.", "Incluye 1 retiro de registros hechos a mano."],
+    [0, 2, "retira 2 registros creados o editados a mano.", "Incluye 2 retiros de registros hechos a mano."],
+  ])("D-6: con %i cambios y %i retiros solo se dice lo que hay", async (manualUpdatedCount, manualRetiredCount, aviso, resumen) => {
+    const v = await conPreview({ manualUpdatedCount, manualRetiredCount });
+    expect(v.getByText(`Este archivo ${aviso} Si confirmas, manda el archivo.`)).toBeInTheDocument();
+    await user.click(v.getByRole("button", { name: "Confirmar carga" }));
+    expect(within(screen.getByRole("dialog")).getByText(resumen)).toBeInTheDocument();
+  });
+
   it("si están truncados lo dice", async () => {
     const v = await conPreview({ ...cambios, manualChangesTruncated: true });
     expect(v.getByText("Se muestran los primeros 200 cambios.")).toBeInTheDocument();
@@ -238,6 +272,25 @@ describe("ajuste 5 — Retomar pide el detalle", () => {
     servidor.fijas.clear();
     await user.click(v.getByRole("button", { name: "Reintentar" }));
     expect(await screen.findByRole("button", { name: "Confirmar carga" })).toBeEnabled();
+  });
+
+  it("CR-6: si la carga ya no existe lo dice y no ofrece reintentar", async () => {
+    servidor.estado.lotes[2026] = [lote()];
+    servidor.fijas.set(`GET ${DETALLE}`, () => json(404, { error: "importacion_no_encontrada" }));
+    montar();
+    await user.click(await screen.findByRole("button", { name: /^Retomar carga/ }));
+    const v = within(screen.getByRole("region", { name: "Vista previa" }));
+    expect(await v.findByRole("alert")).toHaveTextContent("No se encontró esa carga.");
+    expect(v.queryByRole("button")).not.toBeInTheDocument();
+  });
+
+  it("D-4: un 403 al retomar deja la pestaña en acceso denegado", async () => {
+    servidor.estado.lotes[2026] = [lote()];
+    servidor.fijas.set(`GET ${DETALLE}`, () => json(403));
+    montar();
+    await user.click(await screen.findByRole("button", { name: /^Retomar carga/ }));
+    await waitFor(() => expect(screen.queryByRole("button")).not.toBeInTheDocument());
+    expect(screen.getByText("No tienes permiso para administrar el tarifario de este organismo.")).toBeInTheDocument();
   });
 
   it("mientras carga no se puede confirmar, y elegir un archivo la descarta aunque responda tarde", async () => {

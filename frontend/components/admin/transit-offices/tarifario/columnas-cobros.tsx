@@ -3,6 +3,7 @@ import type { CellAlign } from "@/components/atom/DataTable";
 import { StatusBadge, type StatusTone } from "@/components/atom/StatusBadge";
 import {
   codigoError,
+  esSinPermiso,
   mensajeErrorTarifario,
   type AplicaCobro,
   type CobroDelArchivo,
@@ -33,12 +34,15 @@ export const TIPO_VALOR: Record<TipoValorCobro, string> = {
 const claseCobro = (cobro: CobroDelArchivo): string =>
   cobro.vehicleClassCode === "TODAS" ? TODAS_LAS_CLASES : cobro.vehicleClassCode;
 
+/** `0.01` → `1 % del avalúo`. */
+export const textoTasa = (tasa: number): string => `${textoPorcentaje(tasa)} % del avalúo`;
+
 /** Un importe que falta se lee «Valor por confirmar», nunca como cero. */
 export function valorCobro({ applies, valueType, amountCop, rate }: CobroDelArchivo): string {
   if (applies === "NO_APLICA") return "No aplica";
   if (valueType === "FIJO" && amountCop !== null) return formatCOP(amountCop);
   if (valueType === "POR_ANIO" && amountCop !== null) return `${formatCOP(amountCop)} por año`;
-  if (valueType === "PORCENTAJE_AVALUO" && rate !== null) return `${textoPorcentaje(rate)} % del avalúo`;
+  if (valueType === "PORCENTAJE_AVALUO" && rate !== null) return textoTasa(rate);
   return "Valor por confirmar";
 }
 
@@ -84,7 +88,7 @@ export const COLUMNAS_COBRO_VIGENTE: readonly ColumnaCobro<OtAdditionalCharge>[]
       <span className="inline-flex flex-col items-start gap-1">
         <StatusBadge {...ORIGEN[c.origin]} />
         {c.origin !== "import" && c.updatedAt && (
-          <span className="text-xs text-[color:var(--di-text-tertiary)]">{`Editada el ${formatFechaHora(c.updatedAt)}`}</span>
+          <span className="text-xs text-[color:var(--di-text-tertiary)]">{`Último cambio: ${formatFechaHora(c.updatedAt)}`}</span>
         )}
       </span>
     ),
@@ -97,10 +101,20 @@ const COBRO_OBSOLETO = new Map([
   ["cobro_no_encontrado", "Este cobro ya no está vigente."],
 ]);
 
-/** Texto de un error al guardar o retirar un cobro. Con `obsoleto` solo queda recargar. */
-export function errorCobro(err: unknown, generico: string): { mensaje: string; obsoleto: boolean } {
+export interface ErrorCobro {
+  mensaje: string;
+  /** Solo queda recargar. */
+  obsoleto: boolean;
+  /** El servidor negó el permiso: al cerrar el modal, la pestaña queda sin acceso. */
+  sinPermiso: boolean;
+}
+
+/** Error al guardar o retirar un cobro que ya existe. */
+export function errorCobro(err: unknown, generico: string): ErrorCobro {
   const obsoleto = COBRO_OBSOLETO.get(codigoError(err) ?? "");
-  return obsoleto
-    ? { mensaje: obsoleto, obsoleto: true }
-    : { mensaje: mensajeErrorTarifario(err, generico), obsoleto: false };
+  return {
+    mensaje: obsoleto ?? mensajeErrorTarifario(err, generico),
+    obsoleto: obsoleto !== undefined,
+    sinPermiso: esSinPermiso(err),
+  };
 }

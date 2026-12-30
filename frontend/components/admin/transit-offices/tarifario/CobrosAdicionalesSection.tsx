@@ -38,6 +38,7 @@ export function CobrosAdicionalesSection({
   onReintentar,
   onCambio,
   onRecargar,
+  onSinAcceso,
   onEnfocarTitulo,
   tituloRef,
 }: {
@@ -52,6 +53,7 @@ export function CobrosAdicionalesSection({
   onCambio: (cobros: OtAdditionalCharge[]) => void;
   /** Vuelve a leer los cobros porque el que se usaba cambió en el servidor. */
   onRecargar: () => void;
+  onSinAcceso: () => void;
   /** Lleva el foco al título cuando desaparece el control que lo tenía. */
   onEnfocarTitulo: () => void;
   tituloRef: RefObject<HTMLHeadingElement | null>;
@@ -125,7 +127,7 @@ export function CobrosAdicionalesSection({
       },
       align: c.alineacion,
       // El rótulo ya va dentro de la celda: sin esto quedaría además el del kit, vacío.
-      cellClassName: "max-lg:before:hidden [overflow-wrap:anywhere]",
+      cellClassName: "max-lg:before:hidden max-lg:[overflow-wrap:anywhere] lg:[overflow-wrap:break-word]",
     })),
     {
       key: "acciones",
@@ -220,6 +222,7 @@ export function CobrosAdicionalesSection({
           onClose={cerrar}
           onGuardado={(guardado) => alGuardar(dialogo.tipo === "editar" ? dialogo.cobro : null, guardado)}
           onRecargar={recargar}
+          onSinAcceso={onSinAcceso}
         />
       )}
       {dialogo?.tipo === "retirar" && (
@@ -230,6 +233,7 @@ export function CobrosAdicionalesSection({
           onClose={cerrar}
           onRetirado={() => alRetirar(dialogo.cobro)}
           onRecargar={recargar}
+          onSinAcceso={onSinAcceso}
         />
       )}
     </section>

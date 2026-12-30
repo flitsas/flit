@@ -59,7 +59,7 @@ const COLUMNAS_TABLA = COLUMNAS_COBRO.map((c) => ({
   header: c.encabezado,
   align: c.alineacion,
   render: (cobro: CobroDelArchivo) => c.celda?.(cobro) ?? c.texto(cobro),
-  cellClassName: "[overflow-wrap:anywhere]",
+  cellClassName: "max-lg:[overflow-wrap:anywhere] lg:[overflow-wrap:break-word]",
 }));
 
 function CobrosDelArchivo({ cobros }: { cobros: CobroDelArchivo[] }) {

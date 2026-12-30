@@ -95,6 +95,9 @@ export interface CambioManual {
   changedFields: string[];
   currentTotalCop: number | null;
   newTotalCop: number | null;
+  /** Solo en cobros: fracción del avalúo, como `rate`. */
+  currentRate?: number | null;
+  newRate?: number | null;
 }
 
 export interface OtTariffImport {
@@ -388,11 +391,14 @@ export function codigoError(err: unknown): string | null {
   return typeof codigo === "string" ? codigo : null;
 }
 
+/** El servidor negó el permiso. */
+export const esSinPermiso = (err: unknown): boolean => err instanceof ApiError && err.status === 403;
+
 /** Texto para la pantalla: por código; si no se conoce, por permiso o sesión; si no, `generico`. */
 export function mensajeErrorTarifario(err: unknown, generico: string): string {
   const texto = TEXTOS_ERROR.get(codigoError(err) ?? "");
   if (texto) return texto;
-  if (err instanceof ApiError && err.status === 403) return TEXTO_SIN_ACCESO_TARIFARIO;
+  if (esSinPermiso(err)) return TEXTO_SIN_ACCESO_TARIFARIO;
   if (err instanceof ApiError && err.status === 401) return TEXTO_SESION;
   return generico;
 }

@@ -18,6 +18,7 @@ import {
   actualizarCobroAdicional,
   codigoError,
   crearCobroAdicional,
+  esSinPermiso,
   type AplicaCobro,
   type DatosCobro,
   type OtAdditionalCharge,
@@ -48,6 +49,8 @@ type Errores = Partial<Record<Campo | "general", string>>;
 const MAXIMOS = { concepto: 120, tramites: 300, observacion: 500 };
 const CONCEPTO_VACIO = "Escribe el concepto.";
 const CLASE_NO_DISPONIBLE = "Esa clase ya no está disponible. Elige otra.";
+/** Aún no hay cobro que recargar: basta con volver a enviarlo. */
+const CONFLICTO_AL_CREAR = "El tarifario cambió mientras guardabas. Inténtalo de nuevo.";
 const AYUDA_VALOR = "Si no lo conoces, déjalo vacío y se mostrará «Valor por confirmar».";
 
 const valoresDe = (cobro: OtAdditionalCharge | null): Valores => ({
@@ -201,6 +204,7 @@ export function CobroAdicionalFormModal({
   onClose,
   onGuardado,
   onRecargar,
+  onSinAcceso,
 }: {
   transitOfficeId: string;
   anio: number;
@@ -210,6 +214,8 @@ export function CobroAdicionalFormModal({
   onGuardado: (guardado: OtAdditionalCharge) => void;
   /** Cierra y vuelve a leer los cobros. */
   onRecargar: () => void;
+  /** Se cerró después de que el servidor negara el permiso. */
+  onSinAcceso: () => void;
 }) {
   const id = useId();
   const idDe = (campo: Campo) => `${id}-${campo}`;
@@ -218,6 +224,7 @@ export function CobroAdicionalFormModal({
   const [valores, setValores] = useState(inicial);
   const [errores, setErrores] = useState<Errores>({});
   const [obsoleto, setObsoleto] = useState(false);
+  const [sinPermiso, setSinPermiso] = useState(false);
   const [guardando, setGuardando] = useState(false);
   const [saliendo, setSaliendo] = useState(false);
   const [foco, setFoco] = useState<{ campo: Campo } | null>(null);
@@ -230,9 +237,16 @@ export function CobroAdicionalFormModal({
     if (saliendo) seguirRef.current?.focus();
   }, [saliendo]);
 
+  const cerrar = sinPermiso ? onSinAcceso : onClose;
+
   // En un efecto: al volver un error del servidor, el campo sigue deshabilitado hasta el siguiente render.
   useEffect(() => {
     if (!foco) return;
+    if (foco.campo === "clase") {
+      // La lista de clases se abre al enfocarla y taparía su error, que ya se anuncia: basta con dejarlo a la vista.
+      document.getElementById(`${id}-clase-error`)?.scrollIntoView?.({ block: "center" });
+      return;
+    }
     const selector = foco.campo === "aplica" ? '[role="radio"][aria-checked="true"]' : `[id="${id}-${foco.campo}"]`;
     formRef.current?.querySelector<HTMLElement>(selector)?.focus();
   }, [foco, id]);
@@ -258,13 +272,13 @@ export function CobroAdicionalFormModal({
 
   function mostrar(nuevos: Errores) {
     setErrores(nuevos);
-    // El primero en el orden del formulario. La lista de clases se abre al enfocarla y taparía su error, que ya se anuncia.
+    // El primero en el orden del formulario.
     const campo = (Object.keys(inicial) as Campo[]).find((c) => nuevos[c]);
-    if (campo && campo !== "clase") setFoco({ campo });
+    if (campo) setFoco({ campo });
   }
 
   function salir() {
-    if (!conCambios || obsoleto) return onClose();
+    if (!conCambios || obsoleto) return cerrar();
     if (saliendo) return;
     previoRef.current = document.activeElement;
     setSaliendo(true);
@@ -294,8 +308,10 @@ export function CobroAdicionalFormModal({
     } catch (err) {
       setGuardando(false);
       const codigo = codigoError(err);
+      setSinPermiso(esSinPermiso(err));
       const deCampo = erroresDeCampo(codigo, valores);
       if (deCampo) return mostrar(deCampo);
+      if (!cobro && codigo === "conflicto_concurrencia") return setErrores({ general: CONFLICTO_AL_CREAR });
       const general = errorCobro(err, "No se pudo guardar el cobro. Inténtalo de nuevo.");
       setObsoleto(general.obsoleto);
       setErrores({ general: GENERALES.get(codigo ?? "") ?? general.mensaje });
@@ -310,7 +326,7 @@ export function CobroAdicionalFormModal({
       <button ref={seguirRef} type="button" onClick={seguir} className={buttonClass({ variant: "secondary" })}>
         Seguir editando
       </button>
-      <Button variant="alerta" onClick={onClose}>
+      <Button variant="alerta" onClick={cerrar}>
         Descartar cambios
       </Button>
     </>
@@ -407,6 +423,11 @@ export function CobroAdicionalFormModal({
             />
           </div>
           <ErrorCampo id={`${idDe("clase")}-error`}>{errores.clase}</ErrorCampo>
+          {clases.status === "loading" && (
+            <p role="status" className={HINT_CLS}>
+              Cargando clases…
+            </p>
+          )}
           {clases.status === "error" && (
             <InlineAlert
               tone="error"
