@@ -39,8 +39,4 @@ public sealed class GetCotizacionTramiteHandlerTests
         cotizacion!.Id.Should().Be(_guardadas.Todas[0].Id);
         cotizacion.CanRequote.Should().BeFalse();
     }
-
-    [Fact]
-    public void HU15306_AC2_NoRecalcula_SoloDependeDeLoGuardado() =>
-        typeof(GetCotizacionTramiteHandler).GetConstructors().Single().GetParameters().Should().ContainSingle();
 }

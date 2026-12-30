@@ -216,6 +216,13 @@ public sealed class CotizacionContratoOpenApiTests
                      "runt_no_disponible", "cotizacion_no_habilitada", "Retry-After", "no-store",
                  })
             ruta.Should().Contain(codigo);
+        // ProblemDetails de «Ver por familia», en GET y en POST; cotizar admite no enviar cuerpo.
+        Regex.Matches(ruta, "\"403\":").Should().HaveCount(2);
+        Regex.Matches(ruta, "family_permission_denied").Should().HaveCount(2);
+        Regex.Matches(ruta, "application/problem\\+json: \\{ schema: \\{ \\$ref: \"#/components/schemas/FamilyPermissionProblem\"").Should().HaveCount(2);
+        Schema("FamilyPermissionProblem").Should().Contain("code: { type: string, enum: [family_permission_denied] }");
+        ruta.Should().Contain("requestBody:\n        required: false").And.Contain("currentQuoteId que no es un uuid");
+        Regex.Matches(ruta, "X-Tenant-Id que no es un uuid").Should().HaveCount(2);
         Schema("QuoteLimitError").Should().Contain("retryAfterSeconds:").And.Contain("required: [error, retryAfterSeconds]");
 
         Campos(typeof(QuoteDto), "Quote");
