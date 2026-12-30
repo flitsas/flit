@@ -70,6 +70,12 @@ public static class CotizacionErrores
     public const string VehiculoNoConsultable = "vehiculo_no_consultable";
     public const string VehiculoNoEncontrado = "vehiculo_no_encontrado";
     public const string RuntNoDisponible = "runt_no_disponible";
+    public const string CotizacionNoHabilitada = "cotizacion_no_habilitada";
+    public const string CotizacionNoEncontrada = "cotizacion_no_encontrada";
+    public const string CotizacionSoloBorrador = "cotizacion_solo_borrador";
+    public const string ConflictoConcurrencia = "conflicto_concurrencia";
+    public const string CotizacionEnCurso = "cotizacion_en_curso";
+    public const string LimiteCotizaciones = "limite_cotizaciones";
 }
 
 /// <summary>Los insumos, o el motivo por el que no hay cotización. Nunca los dos.</summary>

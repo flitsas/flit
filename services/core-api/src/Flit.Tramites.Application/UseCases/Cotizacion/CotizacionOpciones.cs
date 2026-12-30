@@ -6,11 +6,38 @@ public sealed class CotizacionOpciones
     public const string SectionName = "Cotizacion";
 
     /// <summary>
+    /// Enciende cotizar y recotizar. Apagada por omisión: desplegar no la enciende (CG-1). Leer no depende de ella.
+    /// </summary>
+    public bool Habilitada { get; set; }
+
+    /// <summary>Lo mismo para el simulador del Super Admin (HU #15310).</summary>
+    public bool SimuladorHabilitado { get; set; }
+
+    /// <summary>
     /// Deja sumar datos de consultas simuladas, con aviso. Solo para DEV y QA: por omisión no suman (CF-3).
     /// </summary>
     public bool PermitirSimulado { get; set; }
 
     public CotizacionTiempos Tiempos { get; set; } = new();
+
+    public CotizacionLimites Limites { get; set; } = new();
+}
+
+/// <summary>Topes de <see cref="ICotizacionLimitador"/> (SF-14), por réplica.</summary>
+public sealed class CotizacionLimites
+{
+    public int PorTramiteHora { get; set; } = 10;
+
+    public int PorUsuarioMinuto { get; set; } = 10;
+
+    public int EnCursoPorUsuario { get; set; } = 2;
+
+    public int EnCursoPorEmpresa { get; set; } = 10;
+
+    public int EnCursoPorProceso { get; set; } = 20;
+
+    public bool Validos =>
+        new[] { PorTramiteHora, PorUsuarioMinuto, EnCursoPorUsuario, EnCursoPorEmpresa, EnCursoPorProceso }.All(t => t > 0);
 }
 
 /// <summary>Topes de espera a los proveedores (CF-7). El gateway corta esta ruta a los 60 s.</summary>

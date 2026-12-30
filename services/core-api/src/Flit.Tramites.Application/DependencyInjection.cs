@@ -157,6 +157,9 @@ public static class DependencyInjection
         // HU #15301 (Épica #15203) — insumos de la cotización de compañía.
         services.AddScoped<UseCases.Cotizacion.CotizacionComparendos>();
         services.AddScoped<UseCases.Cotizacion.CotizacionInsumosResolver>();
+        // HU #15304 a #15306 — cotizar, recotizar y leer. El limitador cuenta en memoria: uno por proceso.
+        services.AddSingleton<UseCases.Cotizacion.ICotizacionLimitador>(sp => new UseCases.Cotizacion.CotizacionLimitador(
+            sp.GetRequiredService<UseCases.Cotizacion.CotizacionOpciones>().Limites, sp.GetService<TimeProvider>() ?? TimeProvider.System));
         services.AddScoped<ForzarMatriculaHandler>(); // Forzar matrícula (SuperAdmin)
         services.AddScoped<GetPreflightHandler>();
 
