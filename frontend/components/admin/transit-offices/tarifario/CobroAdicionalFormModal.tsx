@@ -133,17 +133,18 @@ export function CobroAdicionalFormModal({
   cobro,
   onClose,
   onGuardado,
-  onRecargar,
+  onError,
   onSinAcceso,
 }: {
   transitOfficeId: string;
   anio: number;
   /** `null` para crear. */
   cobro: OtAdditionalCharge | null;
+  /** Quien lo abre vuelve a leer los cobros si un error mostró que cambiaron. */
   onClose: () => void;
   onGuardado: (guardado: OtAdditionalCharge) => void;
-  /** Cierra y vuelve a leer los cobros. */
-  onRecargar: () => void;
+  /** El servidor rechazó el cambio. */
+  onError: (err: unknown) => void;
   /** Se cerró después de que el servidor negara el permiso. */
   onSinAcceso: () => void;
 }) {
@@ -219,6 +220,7 @@ export function CobroAdicionalFormModal({
       );
     } catch (err) {
       setGuardando(false);
+      onError(err);
       const codigo = codigoError(err);
       setSinPermiso(esSinPermiso(err));
       const deCampo = erroresDeCampo(codigo, valores);
@@ -236,7 +238,7 @@ export function CobroAdicionalFormModal({
         Cancelar
       </Button>
       {obsoleto ? (
-        <Button onClick={onRecargar}>Cerrar y recargar</Button>
+        <Button onClick={onClose}>Cerrar y recargar</Button>
       ) : (
         <Button type="submit" form={`${id}-form`} cargando={guardando}>
           {cobro ? "Guardar" : "Crear cobro"}

@@ -432,9 +432,10 @@ function TarifarioDelAnio({
           cobros.actualizar((d) => ({ ...d, items: vigentes }));
           alCambiarTarifario();
         }}
-        onRecargar={() => {
+        onRecargar={(cambioElTarifario) => {
           cobros.recargar();
           enfocarCobros();
+          if (cambioElTarifario) alCambiarTarifario();
         }}
         onSinAcceso={onSinAcceso}
         onEnfocarTitulo={enfocarCobros}
