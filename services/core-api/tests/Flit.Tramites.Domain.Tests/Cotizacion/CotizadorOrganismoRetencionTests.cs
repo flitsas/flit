@@ -116,7 +116,7 @@ public sealed class CotizadorOrganismoRetencionTests
 
         rubro.Estado.Should().Be("calculated");
         rubro.ValorCop.Should().Be(350_000);
-        rubro.Aviso.Should().Be("La suma de los conceptos no coincide con el total del tarifario");
+        rubro.Aviso.Should().Be("Esta tarifa está marcada para revisar.");
     }
 
     [Fact]
@@ -194,6 +194,12 @@ public sealed class CotizadorOrganismoRetencionTests
             "not_applicable", "vendedor_juridico");
 
     [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void Retencion_VendedorSinTipoDeDocumento_CuentaComoNatural(string? documento) =>
+        (Traspaso() with { TiposDocumentoVendedores = [documento] }).Rubro(Retencion).ValorCop.Should().Be(500_000);
+
+    [Theory]
     [InlineData("CC")]
     [InlineData("CE")]
     [InlineData("PAS")]
@@ -267,6 +273,7 @@ public sealed class CotizadorOrganismoRetencionTests
     public void Venta_PorEncimaDelMaximo_FueraDeRangoEnCualquierFamilia()
     {
         CotizadorCompaniaCalculator.NormalizarVenta(999_999_999_999.4m).Should().Be(999_999_999_999);
+        CotizadorCompaniaCalculator.NormalizarVenta(50.5m).Should().Be(51);
         CotizadorCompaniaCalculator.NormalizarVenta(null).Should().BeNull();
         CotizadorCompaniaCalculator.NormalizarVenta(-5m).Should().BeNull();
 
@@ -316,8 +323,8 @@ public sealed class CotizadorOrganismoRetencionTests
 
         resultado.Rubro(Organismo).ValorCop.Should().Be(350_000);
         resultado.Rubro(Organismo).Aviso.Should()
-            .Be("La suma de los conceptos no coincide con el total del tarifario. Consulta de prueba");
-        resultado.Rubro(Retencion).Aviso.Should().Be("Consulta de prueba");
+            .Be("Esta tarifa está marcada para revisar. Consulta de prueba.");
+        resultado.Rubro(Retencion).Aviso.Should().Be("Consulta de prueba.");
     }
 
     [Fact]

@@ -87,6 +87,6 @@ public static class CotizacionTextos
     public const string FuenteSoat = "Tabla SOAT";
     public const string FuenteComparendos = "Consulta de comparendos";
 
-    public const string AvisoConsultaDePrueba = "Consulta de prueba";
-    public const string AvisoTarifaPorRevisar = "La suma de los conceptos no coincide con el total del tarifario";
+    public const string AvisoConsultaDePrueba = "Consulta de prueba.";
+    public const string AvisoTarifaPorRevisar = "Esta tarifa está marcada para revisar.";
 }

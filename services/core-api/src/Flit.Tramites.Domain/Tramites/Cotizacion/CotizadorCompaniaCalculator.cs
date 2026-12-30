@@ -211,7 +211,7 @@ public static class CotizadorCompaniaCalculator
             {
                 Aviso = rubro.Aviso is null
                     ? CotizacionTextos.AvisoConsultaDePrueba
-                    : $"{rubro.Aviso}. {CotizacionTextos.AvisoConsultaDePrueba}",
+                    : $"{rubro.Aviso} {CotizacionTextos.AvisoConsultaDePrueba}",
             }
             : NoDisponible(rubro, CotizacionMotivos.ConsultaSimulada);
 
