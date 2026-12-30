@@ -47,45 +47,65 @@ public sealed class ResolutorRepresentante(ComparendosDb db)
     public async Task<(bool EsDeLaEmpresa, RepresentanteLegal? Representante)> DelPropietarioAsync(Comparendo c, string? empresaNit, ParaFirmar para, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(c);
+        return (await PropietariosAsync(c.TenantId, empresaNit, para, ct).ConfigureAwait(false)).De(c);
+    }
+
+    /// <summary>Lo mismo para muchos comparendos de una empresa: dos consultas en total y cada uno se decide en memoria.</summary>
+    public async Task<PropietariosEmpresa> PropietariosAsync(Guid tenantId, string? empresaNit, ParaFirmar para, CancellationToken ct)
+    {
         var nits = await db.IdentificacionesMonitoreadas.AsNoTracking()
-            .Where(n => n.TenantId == c.TenantId && n.Activo && n.TipoDocumento == TipoDocumento.NIT)
+            .Where(n => n.TenantId == tenantId && n.Activo && n.TipoDocumento == TipoDocumento.NIT)
             .Select(n => new { n.Id, n.NumeroBase }).ToListAsync(ct).ConfigureAwait(false);
+        var q = db.RepresentantesLegales.AsNoTracking().Where(r => r.TenantId == tenantId && r.Activo);
+        q = para == ParaFirmar.DerechoPeticion ? q.Where(r => r.PermisoEnvioDp) : q.Where(r => r.PermisoCambioContraventor);
+        return new PropietariosEmpresa(empresaNit, [.. nits.Select(n => (n.Id, n.NumeroBase))], await q.ToListAsync(ct).ConfigureAwait(false));
+    }
+}
+
+/// <summary>Los NIT vigilados de una empresa y sus representantes activos con permiso para firmar, ya leídos.</summary>
+public sealed class PropietariosEmpresa(string? empresaNit, IReadOnlyList<(Guid Id, string NumeroBase)> nits, IReadOnlyList<RepresentanteLegal> representantes)
+{
+    /// <summary>Si el propietario del comparendo es de la empresa y quién firma por él (ver <see cref="ResolutorRepresentante.DelPropietarioAsync"/>).</summary>
+    public (bool EsDeLaEmpresa, RepresentanteLegal? Representante) De(Comparendo c)
+    {
+        ArgumentNullException.ThrowIfNull(c);
         bool esLaEmpresa;
         Guid? nitId;
         if (string.IsNullOrWhiteSpace(c.NumeroDocumentoInfractor))
         {
-            var porNit = nits.FirstOrDefault(n => n.Id == c.IdentificacionMonitoreadaId);
+            var porNit = nits.Where(n => n.Id == c.IdentificacionMonitoreadaId).Select(n => n.NumeroBase).FirstOrDefault();
             if (porNit is null)
                 return (false, null);
-            (esLaEmpresa, nitId) = (Coincide(empresaNit, porNit.NumeroBase), porNit.Id);
+            (esLaEmpresa, nitId) = (Coincide(empresaNit, porNit), c.IdentificacionMonitoreadaId);
         }
         else
         {
             if (c.TipoDocumentoInfractor is not null && !Flit.Comparendos.Domain.Dp.PropietarioJuridico.Es(c.TipoDocumentoInfractor, c.NumeroDocumentoInfractor, c.NitConsultado))
                 return (false, null);
-            var documento = new string(c.NumeroDocumentoInfractor.Where(char.IsAsciiDigit).ToArray()).TrimStart('0');
-            esLaEmpresa = Coincide(empresaNit, documento);
-            nitId = nits.FirstOrDefault(n => Coincide(n.NumeroBase, documento))?.Id;
-            if (!esLaEmpresa && nitId is null)
-                return (false, null);
+            return De(new string(c.NumeroDocumentoInfractor.Where(char.IsAsciiDigit).ToArray()).TrimStart('0'));
         }
 
-        return (true, await ResolverDelPropietarioAsync(c.TenantId, nitId, esLaEmpresa, para, ct).ConfigureAwait(false));
+        return (true, Firmante(esLaEmpresa, nitId));
+    }
+
+    /// <summary>Lo mismo con el NIT del propietario, solo dígitos: el de una carta que ya salió, aunque el comparendo haya cambiado de dueño.</summary>
+    public (bool EsDeLaEmpresa, RepresentanteLegal? Representante) De(string documento)
+    {
+        ArgumentNullException.ThrowIfNull(documento);
+        var esLaEmpresa = Coincide(empresaNit, documento);
+        var nitId = nits.Where(n => Coincide(n.NumeroBase, documento)).Select(n => (Guid?)n.Id).FirstOrDefault();
+        return esLaEmpresa || nitId is not null ? (true, Firmante(esLaEmpresa, nitId)) : (false, null);
+    }
+
+    private RepresentanteLegal? Firmante(bool esLaEmpresa, Guid? nitId)
+    {
+        var delNit = nitId is null ? null : representantes.FirstOrDefault(r => r.Alcance == AlcanceRepresentante.Identificacion && r.IdentificacionMonitoreadaId == nitId);
+        return delNit ?? (esLaEmpresa ? representantes.FirstOrDefault(r => r.Alcance == AlcanceRepresentante.Empresa) : null);
     }
 
     private static bool Coincide(string? nitBase, string documento) =>
         !string.IsNullOrEmpty(nitBase) && documento.Length > 0
         && (documento == nitBase || documento == string.Concat(nitBase, Nit.DigitoVerificacion(nitBase).ToString(System.Globalization.CultureInfo.InvariantCulture)));
-
-    private async Task<RepresentanteLegal?> ResolverDelPropietarioAsync(Guid tenantId, Guid? identificacionId, bool esLaEmpresa, ParaFirmar para, CancellationToken ct)
-    {
-        var q = db.RepresentantesLegales.AsNoTracking().Where(r => r.TenantId == tenantId && r.Activo);
-        q = para == ParaFirmar.DerechoPeticion ? q.Where(r => r.PermisoEnvioDp) : q.Where(r => r.PermisoCambioContraventor);
-        if (identificacionId is { } nit
-            && await q.FirstOrDefaultAsync(r => r.Alcance == AlcanceRepresentante.Identificacion && r.IdentificacionMonitoreadaId == nit, ct).ConfigureAwait(false) is { } delNit)
-            return delNit;
-        return esLaEmpresa ? await q.FirstOrDefaultAsync(r => r.Alcance == AlcanceRepresentante.Empresa, ct).ConfigureAwait(false) : null;
-    }
 }
 
 /// <summary>
@@ -109,11 +129,11 @@ public sealed class PermisosOt(ComparendosDb db)
 public static class RepresentantesEndpoints
 {
     public sealed record RepresentanteDto(Guid Id, string Alcance, Guid? IdentificacionMonitoreadaId, string? Nit, string TipoDocumento, string NumeroDocumento, string Nombres,
-        string? Cargo, string? Correo, string? Telefono, string? DireccionNotificacion, Guid? FirmaArchivoId, Guid? CedulaArchivoId, Guid? CertificadoArchivoId,
+        string? Cargo, string? Correo, string? Telefono, string? DireccionNotificacion, string? CiudadNotificacion, Guid? FirmaArchivoId, Guid? CedulaArchivoId, Guid? CertificadoArchivoId,
         Guid? EscrituraArchivoId, DateOnly? FechaExpedicionCertificado, bool CertificadoVencido, bool PermisoEnvioDp, bool PermisoCambioContraventor, bool Activo);
 
     public sealed record DatosRepresentante(string Alcance, Guid? IdentificacionMonitoreadaId, string TipoDocumento, string NumeroDocumento, string Nombres, string? Cargo,
-        string? Correo, string? Telefono, string? DireccionNotificacion, DateOnly? FechaExpedicionCertificado, bool PermisoEnvioDp, bool PermisoCambioContraventor, bool? Activo);
+        string? Correo, string? Telefono, string? DireccionNotificacion, DateOnly? FechaExpedicionCertificado, bool PermisoEnvioDp, bool PermisoCambioContraventor, bool? Activo, string? CiudadNotificacion = null);
 
     public sealed record PermisoOtDto(Guid OrganismoTransitoId, string Organismo, string? Municipio, Guid? RepresentanteLegalId, string? Representante,
         bool PermiteConsultaContraventor, bool PermiteCambioContraventor, bool CambioBloqueadoGlobal, int ComparendosActivos);
@@ -145,7 +165,7 @@ public static class RepresentantesEndpoints
     /// <summary>El certificado se marca «vencido» a los 30 días de expedido, solo como aviso: no bloquea [Excel J7].</summary>
     private static RepresentanteDto Dto(RepresentanteLegal r, string? nit, DateOnly hoy) => new(
         r.Id, r.Alcance.ToString(), r.IdentificacionMonitoreadaId, nit, r.TipoDocumento.ToString(), r.NumeroDocumento, r.Nombres, r.Cargo, r.Correo, r.Telefono,
-        r.DireccionNotificacion, r.FirmaArchivoId, r.CedulaArchivoId, r.CertificadoArchivoId, r.EscrituraArchivoId, r.FechaExpedicionCertificado,
+        r.DireccionNotificacion, r.CiudadNotificacion, r.FirmaArchivoId, r.CedulaArchivoId, r.CertificadoArchivoId, r.EscrituraArchivoId, r.FechaExpedicionCertificado,
         r.FechaExpedicionCertificado is { } f && f.AddDays(30) < hoy, r.PermisoEnvioDp, r.PermisoCambioContraventor, r.Activo);
 
     private static async Task<(AlcanceRepresentante Alcance, TipoDocumento Tipo, Guid? Nit)> ValidarAsync(DatosRepresentante d, Guid tenant, ComparendosDb db, CancellationToken ct)
@@ -156,6 +176,8 @@ public static class RepresentantesEndpoints
             throw new ReglaException("TIPO_DOCUMENTO_INVALIDO", "Tipo de documento inválido.");
         if (string.IsNullOrWhiteSpace(d.NumeroDocumento) || d.NumeroDocumento.Trim().Length > 20 || string.IsNullOrWhiteSpace(d.Nombres))
             throw new ReglaException("REPRESENTANTE_INCOMPLETO", "El documento (hasta 20 caracteres) y el nombre son obligatorios.");
+        if (d.CiudadNotificacion?.Trim().Length > 100)
+            throw new ReglaException("CIUDAD_INVALIDA", "La ciudad va hasta 100 caracteres.");
         if (!string.IsNullOrWhiteSpace(d.Correo))
             _ = CatalogosEndpoints.NormalizarCorreos([d.Correo]);
 
@@ -203,6 +225,7 @@ public static class RepresentantesEndpoints
     {
         (r.Alcance, r.IdentificacionMonitoreadaId, r.TipoDocumento, r.NumeroDocumento, r.Nombres) = (alcance, nit, tipo, d.NumeroDocumento.Trim(), d.Nombres.Trim());
         (r.Cargo, r.Correo, r.Telefono, r.DireccionNotificacion) = (d.Cargo?.Trim(), d.Correo?.Trim().ToLowerInvariant(), d.Telefono?.Trim(), d.DireccionNotificacion?.Trim());
+        r.CiudadNotificacion = string.IsNullOrWhiteSpace(d.CiudadNotificacion) ? null : d.CiudadNotificacion.Trim();
         (r.FechaExpedicionCertificado, r.PermisoEnvioDp, r.PermisoCambioContraventor, r.Activo) = (d.FechaExpedicionCertificado, d.PermisoEnvioDp, d.PermisoCambioContraventor, d.Activo ?? r.Activo);
     }
 

@@ -39,7 +39,23 @@ public sealed record PuntoMensual(string Periodo, int Ingresados, decimal ValorI
 
 public sealed record ParGestion(Guid Usuario, Guid Comparendo);
 
-public sealed record FilaProductividad(Guid UsuarioId, string Usuario, int Gestionados, int DpEnviados, int ContraventoresAsignados, int Pagos, int AvisosManuales, int OcrRegistrados, int RespuestasOt);
+public sealed record FilaProductividad(Guid UsuarioId, string Usuario, int Gestionados, int DpEnviados, int ContraventoresAsignados, int Pagos, int AvisosManuales, int OcrRegistrados, int RespuestasOt, int CartasEnviadas = 0);
+
+/// <summary>
+/// Un derecho de petición que le llegó al organismo, con la fecha y el plazo de su carta. Al insistir, el comparendo toma los de la insistencia:
+/// con esos, el mismo envío cambiaría de mes y una respuesta tardía saldría a tiempo.
+/// </summary>
+internal sealed class DpEnviado
+{
+    public required DerechoPeticion Dp { get; init; }
+
+    public DateOnly? Radicado { get; init; }
+
+    public DateOnly? Limite { get; init; }
+
+    /// <summary>La de antes de DP 2.0 es de un solo comparendo.</summary>
+    public Guid Carta { get; init; }
+}
 
 /// <summary>
 /// Dashboard ejecutivo y productividad (HU #13498; §6.12, §6.16). Consultas directas en tiempo real; los montos son
@@ -60,14 +76,24 @@ public sealed partial class ServicioReportes(ComparendosDb db, CalendarioService
         var eventos = await db.Timeline.AsNoTracking()
             .Where(e => (t == null || e.TenantId == t) && e.ActorTipo == ActorTipo.Usuario && e.ActorUsuarioId != null && EventosDeGestion.Contains(e.Tipo) && e.OcurridoEn >= i && e.OcurridoEn < f)
             .Select(e => new { Usuario = e.ActorUsuarioId!.Value, e.ComparendoId }).Distinct().ToListAsync(ct).ConfigureAwait(false);
-        var dps = await db.DerechosPeticion.AsNoTracking()
-            .Where(d => (t == null || d.TenantId == t) && !d.EnvioAutomatico && (d.Estado == EstadoDp.Enviado || d.Estado == EstadoDp.Respondido) && d.FechaRadicacion >= a.Desde && d.FechaRadicacion <= a.Hasta)
-            .Select(d => new { Usuario = d.EnviadoPor, d.ComparendoId }).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var dps = await EnviadosPorPersonas(a).Select(d => new { Usuario = d.Dp.EnviadoPor, d.Dp.ComparendoId }).Distinct().ToListAsync(ct).ConfigureAwait(false);
         return eventos.Select(x => new ParGestion(x.Usuario, x.ComparendoId)).Concat(dps.Select(x => new ParGestion(x.Usuario, x.ComparendoId))).ToList();
     }
 
     private IQueryable<Comparendo> Comparendos(Alcance a) =>
         db.Comparendos.AsNoTracking().Where(c => (a.Tenant == null || c.TenantId == a.Tenant) && (a.Nit == null || c.IdentificacionMonitoreadaId == a.Nit));
+
+    /// <summary>De estos derechos de petición, los que le llegaron al organismo.</summary>
+    internal static IQueryable<DpEnviado> Enviados(ComparendosDb db, IQueryable<DerechoPeticion> dps) =>
+        from d in dps
+        where d.Estado == EstadoDp.Enviado || d.Estado == EstadoDp.Respondido
+        join k in db.CartasDp.AsNoTracking() on d.CartaId equals k.Id into ks
+        from k in ks.DefaultIfEmpty()
+        select new DpEnviado { Dp = d, Radicado = k!.FechaRadicacion ?? d.FechaRadicacion, Limite = k!.FechaLimiteRespuestaOt ?? d.FechaLimiteRespuestaOt, Carta = d.CartaId ?? d.Id };
+
+    /// <summary>Los que envió una persona en el periodo.</summary>
+    private IQueryable<DpEnviado> EnviadosPorPersonas(Alcance a) =>
+        Enviados(db, db.DerechosPeticion.AsNoTracking().Where(d => (a.Tenant == null || d.TenantId == a.Tenant) && !d.EnvioAutomatico)).Where(d => d.Radicado >= a.Desde && d.Radicado <= a.Hasta);
 
     private IQueryable<DerechoPeticion> Dps(Alcance a) =>
         from d in db.DerechosPeticion.AsNoTracking()
@@ -151,8 +177,7 @@ public sealed partial class ServicioReportes(ComparendosDb db, CalendarioService
         var desde = new DateOnly(hoy.Year - 1, 1, 1);
         var inicio = Alcance.Utc(desde);
         var ingresos = await Comparendos(a).Where(c => c.CreadoEn >= inicio).Select(c => new { c.CreadoEn, c.ValorTotal }).ToListAsync(ct).ConfigureAwait(false);
-        var enviados = await Dps(a).Where(d => d.FechaRadicacion >= desde && (d.Estado == EstadoDp.Enviado || d.Estado == EstadoDp.Respondido))
-            .Select(d => d.FechaRadicacion!.Value).ToListAsync(ct).ConfigureAwait(false);
+        var enviados = await Enviados(db, Dps(a)).Where(d => d.Radicado >= desde).Select(d => d.Radicado!.Value).ToListAsync(ct).ConfigureAwait(false);
         var respondidos = await Dps(a).Where(d => d.Estado == EstadoDp.Respondido && d.RespuestaFecha >= desde
                 && (d.RespuestaSentido == SentidoRespuestaOt.Favorable || d.RespuestaSentido == SentidoRespuestaOt.FavorablePorConfirmar))
             .Select(d => new { Fecha = d.RespuestaFecha!.Value, d.ValorAlRadicar, d.RespuestaSentido }).ToListAsync(ct).ConfigureAwait(false);
@@ -216,9 +241,10 @@ public sealed partial class ServicioReportes(ComparendosDb db, CalendarioService
         var t = a.Tenant;
         var gestionados = (await GestionesAsync(a, ct).ConfigureAwait(false))
             .GroupBy(p => p.Usuario).ToDictionary(g => g.Key, g => g.Select(p => p.Comparendo).Distinct().Count());
-        var dps = await db.DerechosPeticion.AsNoTracking()
-            .Where(d => (t == null || d.TenantId == t) && !d.EnvioAutomatico && (d.Estado == EstadoDp.Enviado || d.Estado == EstadoDp.Respondido) && d.FechaRadicacion >= a.Desde && d.FechaRadicacion <= a.Hasta)
-            .GroupBy(d => d.EnviadoPor).Select(g => new { Usuario = g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Usuario, x => x.N, ct).ConfigureAwait(false);
+        var enviados = await EnviadosPorPersonas(a)
+            .GroupBy(d => d.Dp.EnviadoPor).Select(g => new { Usuario = g.Key, N = g.Count(), Cartas = g.Select(d => d.Carta).Distinct().Count() }).ToListAsync(ct).ConfigureAwait(false);
+        var dps = enviados.ToDictionary(x => x.Usuario, x => x.N);
+        var cartas = enviados.ToDictionary(x => x.Usuario, x => x.Cartas);
         var contraventores = await db.ContraventorHistorial.AsNoTracking()
             .Where(h => (t == null || h.TenantId == t) && h.Origen == OrigenContraventor.Manual && h.UsuarioId != null && h.RegistradoEn >= i && h.RegistradoEn < f)
             .GroupBy(h => h.UsuarioId!.Value).Select(g => new { Usuario = g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Usuario, x => x.N, ct).ConfigureAwait(false);
@@ -239,7 +265,7 @@ public sealed partial class ServicioReportes(ComparendosDb db, CalendarioService
             .Where(u => u != Guid.Empty).Distinct().ToList();
         var nombres = await NombresAsync(usuarios, ct).ConfigureAwait(false);
         return usuarios.Select(u => new FilaProductividad(u, nombres.GetValueOrDefault(u, u.ToString()), gestionados.GetValueOrDefault(u), dps.GetValueOrDefault(u),
-                contraventores.GetValueOrDefault(u), pagos.GetValueOrDefault(u), avisos.GetValueOrDefault(u), ocr.GetValueOrDefault(u), respuestas.GetValueOrDefault(u)))
+                contraventores.GetValueOrDefault(u), pagos.GetValueOrDefault(u), avisos.GetValueOrDefault(u), ocr.GetValueOrDefault(u), respuestas.GetValueOrDefault(u), cartas.GetValueOrDefault(u)))
             .OrderByDescending(x => x.Gestionados).ThenBy(x => x.Usuario, StringComparer.Ordinal).ToList();
     }
 
@@ -259,8 +285,7 @@ public sealed partial class ServicioReportes(ComparendosDb db, CalendarioService
             "gestionados" => db.Timeline.Where(e => (t == null || e.TenantId == t) && e.ActorTipo == ActorTipo.Usuario && e.ActorUsuarioId == usuario
                     && EventosDeGestion.Contains(e.Tipo) && e.OcurridoEn >= i && e.OcurridoEn < f).Select(e => e.ComparendoId)
                 .Union(ComparendosDeMetrica(a, usuario, "dpEnviados")),
-            "dpEnviados" => db.DerechosPeticion.Where(d => (t == null || d.TenantId == t) && d.EnviadoPor == usuario
-                && !d.EnvioAutomatico && (d.Estado == EstadoDp.Enviado || d.Estado == EstadoDp.Respondido) && d.FechaRadicacion >= a.Desde && d.FechaRadicacion <= a.Hasta).Select(d => d.ComparendoId),
+            "dpEnviados" => EnviadosPorPersonas(a).Where(d => d.Dp.EnviadoPor == usuario).Select(d => d.Dp.ComparendoId),
             "contraventoresAsignados" => db.ContraventorHistorial.Where(h => (t == null || h.TenantId == t) && h.Origen == OrigenContraventor.Manual && h.UsuarioId == usuario
                 && h.RegistradoEn >= i && h.RegistradoEn < f).Select(h => h.ComparendoId),
             "pagos" => db.Pagos.Where(p => (t == null || p.TenantId == t) && p.RegistradoPor == usuario && p.RegistradoEn >= i && p.RegistradoEn < f).Select(p => p.ComparendoId),

@@ -341,7 +341,7 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
             var organismo = x.C.OrganismoTransitoId is { } oid ? organismos.GetValueOrDefault(oid) : null;
             var nit = x.C.IdentificacionMonitoreadaId is { } nid ? nits.GetValueOrDefault(nid) : null;
             return new Fila(x.C, x.Dp, x.Pago, organismo, nit,
-                x.Dp is null ? null : tipologias.GetValueOrDefault(x.Dp.TipologiaId),
+                x.Dp is null ? null : x.Dp.TipologiaId is { } tid ? tipologias.GetValueOrDefault(tid) : DerechosPeticion.EtiquetasDp.CartaConArgumentos,
                 s.Estado.ToString(), Plazos.Ventana(s, x.C).ToString(), resoluciones.GetValueOrDefault(x.C.Id), s.FinDescuentoVigente);
         }).ToList();
     }
@@ -448,7 +448,7 @@ public sealed class ServicioConsultasPersonalizadas(ComparendosDb db, ConsultaBa
         C.TieneDp => f => [Si(f.C.TieneDp)],
         C.DpEstado => f => Uno(f.Dp?.Estado.ToString()),
         C.DpSentido => f => Uno(f.Dp?.RespuestaSentido?.ToString()),
-        C.DpTipologia => f => Uno(f.Dp?.TipologiaId.ToString()),
+        C.DpTipologia => f => Uno(f.Dp?.TipologiaId?.ToString()),
         C.DpAutomatico => f => f.Dp is null ? [] : [Si(f.Dp.EnvioAutomatico)],
         C.DpRadicado => f => Uno(f.Dp?.Radicado),
         C.NotificacionConductor => f => [f.C.EstadoNotificacionConductor.ToString()],

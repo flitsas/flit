@@ -22,7 +22,7 @@ public static class BuzonEndpoints
 
     public static void Map(RouteGroupBuilder api)
     {
-        api.MapGet("/comparendos/{id:guid}/correos-organismo", CorreosDelComparendo).RequireAuthorization(AutorizacionExtensions.PoliticaUsuario);
+        api.MapGet("/comparendos/{id:guid}/correos-organismo", CorreosDelComparendo).RequirePermiso(Permisos.BandejaVer);
         api.MapPost("/comparendos/{id:guid}/correos-organismo/{correoId:guid}/desasociar", Desasociar)
             .RequirePermiso(Permisos.DpResponder);
         api.MapPost("/comparendos/{id:guid}/dp/respuesta-desde-correo", RespuestaDesdeCorreo).RequirePermiso(Permisos.DpResponder);
@@ -37,57 +37,96 @@ public static class BuzonEndpoints
     private static async Task<CorreosOrganismoDto> CorreosDelComparendo(Guid id, AccesoComparendo acceso, ComparendosDb db, IBuzonCorreo buzon, CancellationToken ct)
     {
         var c = await acceso.ParaLeerAsync(id, ct).ConfigureAwait(false);
-        var correos = await db.CorreosEntrantes.AsNoTracking()
-            .Where(x => x.ComparendoId == c.Id && x.TenantId == c.TenantId && x.Estado == EstadoCorreoEntrante.Asociado)
-            .OrderByDescending(x => x.RecibidoEn).ToListAsync(ct).ConfigureAwait(false);
-        var adjuntos = await AdjuntosAsync(db, correos.Select(x => x.Id).ToList(), ct).ConfigureAwait(false);
+        return await ListaAsync(DelComparendo(db, c), db, buzon, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Los asociados al comparendo o a su carta, siempre de la misma empresa.</summary>
+    private static IQueryable<CorreoEntrante> DelComparendo(ComparendosDb db, Comparendo c) =>
+        db.CorreosEntrantes.Where(x => x.TenantId == c.TenantId && x.Estado == EstadoCorreoEntrante.Asociado
+            && (x.ComparendoId == c.Id || (x.CartaId != null && db.DerechosPeticion.Any(d => d.ComparendoId == c.Id && d.TenantId == c.TenantId && d.CartaId == x.CartaId))));
+
+    internal static async Task<CorreosOrganismoDto> ListaAsync(IQueryable<CorreoEntrante> q, ComparendosDb db, IBuzonCorreo buzon, CancellationToken ct)
+    {
+        var correos = await q.AsNoTracking().OrderByDescending(x => x.RecibidoEn).ToListAsync(ct).ConfigureAwait(false);
+        var ids = correos.Select(x => x.Id).ToList();
+        var adjuntos = await AdjuntosAsync(db, ids, ct).ConfigureAwait(false);
+        var sinRegistrar = await SiguientePasoServicio.SinRegistrar(db).Where(x => ids.Contains(x.Id)).Select(x => x.Id).ToListAsync(ct).ConfigureAwait(false);
         var ultima = await db.BuzonEstado.AsNoTracking().Where(b => b.Id == 1).Select(b => b.UltimaLecturaEn).FirstOrDefaultAsync(ct).ConfigureAwait(false);
         return new CorreosOrganismoDto(ultima, buzon.Conectado, correos.Select(x => new CorreoOrganismoDto(
             x.Id, x.Remitente, x.Asunto, x.RecibidoEn, x.Clasificacion, x.MetodoAsociacion, x.Confianza, x.SentidoSugerido,
-            adjuntos.GetValueOrDefault(x.Id, []), x.Cuerpo)).ToList());
+            adjuntos.GetValueOrDefault(x.Id, []), x.Cuerpo, sinRegistrar.Contains(x.Id))).ToList());
     }
 
     /// <summary>La gestora quita un correo mal asociado: vuelve a la bandeja del superadmin, sin empresa.</summary>
-    private static async Task<IResult> Desasociar(Guid id, Guid correoId, AccesoComparendo acceso, ComparendosDb db, AsociadorRespuesta asociador, Auditoria auditoria, CancellationToken ct)
+    private static async Task<IResult> Desasociar(Guid id, Guid correoId, AccesoComparendo acceso, ComparendosDb db, AsociadorRespuesta asociador, BuzonCartas cartas, Auditoria auditoria, CancellationToken ct)
     {
-        var c = await acceso.ParaOperarAsync(id, ct).ConfigureAwait(false);
-        var correo = await db.CorreosEntrantes.FirstOrDefaultAsync(x => x.Id == correoId && x.ComparendoId == c.Id && x.TenantId == c.TenantId && x.Estado == EstadoCorreoEntrante.Asociado, ct).ConfigureAwait(false)
-            ?? throw ReglaException.NoEncontrado("El correo");
+        var suyo = await acceso.ParaOperarAsync(id, ct).ConfigureAwait(false);
+        if (await DelComparendo(db, suyo).Where(x => x.Id == correoId).Select(x => x.CartaId).FirstOrDefaultAsync(ct).ConfigureAwait(false) is { } carta)
+        {
+            if (await db.DerechosPeticion.CountAsync(d => d.CartaId == carta, ct).ConfigureAwait(false) is > 1 and var varios)
+                throw ReglaException.Conflicto("CORREO_DE_CARTA", $"Este correo es de una carta con {varios} comparendos. Quítalo desde la carta.");
+            // Cambia también la carta: se bloquea primero ella, como en todo lo demás.
+            await cartas.DesasociarAsync(suyo.TenantId, carta, correoId, ct).ConfigureAwait(false);
+            return Results.NoContent();
+        }
+
+        await DpEndpoints.ConCandadoAsync(id, acceso, db, async (c, _) =>
+        {
+            var correo = await DelComparendo(db, c).FirstOrDefaultAsync(x => x.Id == correoId, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El correo");
+            await DesasociarAsync(correo, db, asociador, auditoria, ct).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
+        return Results.NoContent();
+    }
+
+    /// <summary>Guarda. El correo ya se comprobó de la empresa de quien lo pide.</summary>
+    internal static async Task DesasociarAsync(CorreoEntrante correo, ComparendosDb db, AsociadorRespuesta asociador, Auditoria auditoria, CancellationToken ct)
+    {
         var archivos = await db.CorreoEntranteAdjuntos.Where(a => a.CorreoId == correo.Id).Select(a => a.ArchivoId).ToListAsync(ct).ConfigureAwait(false);
-        if (await db.DerechosPeticion.AnyAsync(d => d.Id == correo.DerechoPeticionId && d.RespuestaArchivoId != null && archivos.Contains(d.RespuestaArchivoId.Value), ct).ConfigureAwait(false))
+        var conRespuesta = await db.DerechosPeticion.AnyAsync(d => (d.Id == correo.DerechoPeticionId || (d.CartaId != null && d.CartaId == correo.CartaId))
+            && d.RespuestaArchivoId != null && archivos.Contains(d.RespuestaArchivoId.Value), ct).ConfigureAwait(false);
+        // Al insistir, la respuesta sin fondo pasa a la insistencia y sigue usando el archivo.
+        var anteriores = conRespuesta || correo.CartaId is null ? [] : await (from i in db.CartaDpInsistencias
+                                                                             join x in db.CartaDpInsistenciaItems on i.Id equals x.InsistenciaId
+                                                                             where i.CartaId == correo.CartaId && x.RespuestaAnterior != null
+                                                                             select x.RespuestaAnterior).ToListAsync(ct).ConfigureAwait(false);
+        if (conRespuesta || anteriores.Any(r => archivos.Any(a => r!.Contains(a.ToString(), StringComparison.OrdinalIgnoreCase))))
             throw ReglaException.Conflicto("CORREO_CON_RESPUESTA", "La respuesta del DP se registró con el archivo de este correo; no se puede desasociar.");
-        var dpId = correo.DerechoPeticionId;
+        var (empresa, dpId, cartaId) = (correo.TenantId, correo.DerechoPeticionId, correo.CartaId);
         await asociador.QuitarAsociacionAsync(correo, "Desasociado por la gestora.", ct).ConfigureAwait(false);
-        auditoria.Registrar(c.TenantId, "correo_entrante", correo.Id, "desasociar", new CambioCampo("derechoPeticionId", dpId, null));
+        auditoria.Registrar(empresa, "correo_entrante", correo.Id, "desasociar", new CambioCampo("derechoPeticionId", dpId, null), new CambioCampo("cartaId", cartaId, null));
         // JULES (aprobado por la coordinadora): desasociar = la asignación estuvo mal → se olvidan los dominios APRENDIDOS con este correo.
         foreach (var o in await asociador.OlvidarDominiosAprendidosAsync(correo.Id, ct).ConfigureAwait(false))
             auditoria.Registrar(null, "organismo_transito_dominio", o.OrganismoTransitoId,
                 o.Origen == AsociadorRespuesta.OrigenDescarga ? "olvidar_servidor_descarga" : "olvidar_dominio",
                 new CambioCampo("dominio", o.Dominio, null), new CambioCampo("correoEntranteId", correo.Id, null));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        return Results.NoContent();
+    }
+
+    /// <summary>El PDF es un adjunto de un correo de los dados, y los dos son de la empresa.</summary>
+    internal static async Task ExigirPdfAsync(IQueryable<CorreoEntrante> suyos, Guid tenantId, Guid correoId, Guid archivoId, ComparendosDb db, CancellationToken ct)
+    {
+        var valido = await (from x in suyos
+                            join a in db.CorreoEntranteAdjuntos on x.Id equals a.CorreoId
+                            join f in db.Archivos on a.ArchivoId equals f.Id
+                            where x.Id == correoId && a.ArchivoId == archivoId && f.TenantId == tenantId && f.ContentType == "application/pdf"
+                            select a.Id).AnyAsync(ct).ConfigureAwait(false);
+        if (!valido)
+            throw ReglaException.NoEncontrado("El PDF del correo");
     }
 
     /// <summary>
     /// La gestora confirma la respuesta con el PDF del correo ya guardado. El archivo tiene que ser un adjunto de un correo
-    /// asociado a ESTE DP y de la empresa del comparendo; el resto de reglas (sentido, fecha, radicado, reemplazo de la
+    /// asociado a ESTE DP o a su carta, y de la empresa del comparendo; el resto de reglas (sentido, fecha, radicado, reemplazo de la
     /// automática) las aplica ServicioDp igual que en /dp/respuesta.
     /// </summary>
     private static async Task<IResult> RespuestaDesdeCorreo(Guid id, PedidoRespuestaDesdeCorreo pedido, AccesoComparendo acceso, ServicioDp servicio, UsuarioActual usuario, ComparendosDb db, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(pedido);
-        var c = await acceso.ParaOperarAsync(id, ct).ConfigureAwait(false);
-        var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.ComparendoId == id, ct).ConfigureAwait(false) ?? throw ReglaException.NoEncontrado("El derecho de petición");
-        var valido = await (from x in db.CorreosEntrantes
-                            join a in db.CorreoEntranteAdjuntos on x.Id equals a.CorreoId
-                            join f in db.Archivos on a.ArchivoId equals f.Id
-                            where x.Id == pedido.CorreoId && x.Estado == EstadoCorreoEntrante.Asociado && x.TenantId == c.TenantId && x.DerechoPeticionId == dp.Id
-                                  && a.ArchivoId == pedido.ArchivoId && f.TenantId == c.TenantId && f.ContentType == "application/pdf"
-                            select a.Id).AnyAsync(ct).ConfigureAwait(false);
-        if (!valido)
-            throw ReglaException.NoEncontrado("El PDF del correo");
-        await servicio.RegistrarRespuestaAsync(c, dp, pedido.RadicadoOt, pedido.Fecha, pedido.Sentido, pedido.ArchivoId, Actor.De(usuario), ct).ConfigureAwait(false);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await DpEndpoints.ConCandadoAsync(id, acceso, db, async (c, dp) =>
+        {
+            await ExigirPdfAsync(DelComparendo(db, c), c.TenantId, pedido.CorreoId, pedido.ArchivoId, db, ct).ConfigureAwait(false);
+            await servicio.RegistrarRespuestaAsync(c, dp, pedido.RadicadoOt, pedido.Fecha, pedido.Sentido, pedido.ArchivoId, Actor.De(usuario), ct).ConfigureAwait(false);
+        }, ct).ConfigureAwait(false);
         return Results.NoContent();
     }
 
@@ -106,7 +145,8 @@ public static class BuzonEndpoints
             porCorreo[x.Id].Where(porId.ContainsKey).Select(i => porId[i]).ToList(), adjuntos.GetValueOrDefault(x.Id, []), x.Cuerpo,
             AsociadorRespuesta.ResultadoDmarc(x.AutenticacionRemitente, x.Remitente) == AsociadorRespuesta.Dmarc.Pasa,
             AsociadorRespuesta.Dominio(x.Remitente),
-            AsociadorRespuesta.AprendizajeDominio(x.Remitente, x.AutenticacionRemitente))).ToList();
+            AsociadorRespuesta.AprendizajeDominio(x.Remitente, x.AutenticacionRemitente),
+            AsociadorRespuesta.EsRebote(x))).ToList();
     }
 
     private static IQueryable<CandidatoDpDto> Candidatos(ComparendosDb db, IQueryable<DerechoPeticion> dps) =>
@@ -114,7 +154,8 @@ public static class BuzonEndpoints
         join c in db.Comparendos.AsNoTracking() on d.ComparendoId equals c.Id
         join e in db.ConfiguracionesEmpresa.AsNoTracking() on d.TenantId equals e.TenantId into es
         from e in es.DefaultIfEmpty()
-        select new CandidatoDpDto(d.Id, c.Id, e != null && e.EmpresaNombre != null ? e.EmpresaNombre : d.TenantId.ToString(), d.Radicado, c.Placa, c.Numero);
+        select new CandidatoDpDto(d.Id, c.Id, e != null && e.EmpresaNombre != null ? e.EmpresaNombre : d.TenantId.ToString(), d.Radicado, c.Placa, c.Numero,
+            d.CartaId == null ? 1 : db.DerechosPeticion.Count(x => x.CartaId == d.CartaId));
 
     /// <summary>
     /// Para asignar a mano un correo sin candidatos (ningún correo se pierde): DP ya enviados de CUALQUIER empresa por placa,
@@ -135,9 +176,12 @@ public static class BuzonEndpoints
                             || (numero != null && c.NumeroNormalizado.Contains(numero))
                             || d.Radicado.Contains(texto)
                             || (d.RadicadoOrganismo != null && d.RadicadoOrganismo.Contains(texto)))
-                  orderby d.FechaRadicacion descending, d.Id
                   select d;
-        var resultado = await Candidatos(db, dps.Take(MaxCandidatos)).ToListAsync(ct).ConfigureAwait(false);
+        // Uno por carta, con el comparendo que coincidió: es el que reconoce quien busca.
+        var ids = await dps.GroupBy(d => d.CartaId ?? d.Id)
+            .Select(g => new { Fecha = g.Max(d => d.FechaRadicacion), Id = g.OrderBy(d => d.Orden).ThenBy(d => d.Id).Select(d => d.Id).First() })
+            .OrderByDescending(x => x.Fecha).ThenBy(x => x.Id).Take(MaxCandidatos).Select(x => x.Id).ToListAsync(ct).ConfigureAwait(false);
+        var resultado = (await Candidatos(db, db.DerechosPeticion.AsNoTracking().Where(d => ids.Contains(d.Id))).ToListAsync(ct).ConfigureAwait(false)).OrderBy(x => ids.IndexOf(x.DerechoPeticionId)).ToList();
         auditoria.Registrar(null, "buzon", "candidatos", "buscar", new CambioCampo("buscar", null, texto), new CambioCampo("resultados", null, resultado.Count));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         return resultado;
@@ -147,36 +191,58 @@ public static class BuzonEndpoints
     private static async Task<IResult> Asignar(Guid correoId, PedidoAsignarCorreo pedido, ComparendosDb db, AsociadorRespuesta asociador, Auditoria auditoria, UsuarioActual usuario, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(pedido);
-        var correo = await db.CorreosEntrantes.FirstOrDefaultAsync(x => x.Id == correoId && x.Estado == EstadoCorreoEntrante.SinAsociar, ct).ConfigureAwait(false)
-            ?? throw ReglaException.NoEncontrado("El correo sin asociar");
-        var dp = await db.DerechosPeticion.FirstOrDefaultAsync(d => d.Id == pedido.DerechoPeticionId && d.FechaRadicacion != null, ct).ConfigureAwait(false)
-            ?? throw ReglaException.NoEncontrado("El derecho de petición enviado");
-        await asociador.AplicarAsociacionAsync(correo, dp, MetodoAsociacionCorreo.Manual, 1m, Actor.De(usuario), ct).ConfigureAwait(false);
-        auditoria.Registrar(dp.TenantId, "correo_entrante", correo.Id, "asignar", new CambioCampo("derechoPeticionId", null, dp.Id));
-        // B1: el dominio del remitente queda aprendido para el organismo (la próxima vez se asocia solo). Catálogo global: sin empresa.
-        if (await asociador.AprenderDominioAsync(correo, dp, usuario.Id, pedido.AprenderDominio, ct).ConfigureAwait(false) is { } aprendido)
-            auditoria.Registrar(null, "organismo_transito_dominio", dp.OrganismoTransitoId, "aprender_dominio",
-                new CambioCampo("dominio", null, aprendido), new CambioCampo("correoEntranteId", null, correo.Id));
-        // HU #15049: si el enlace del PDF terminaba en un servidor no confiable, queda como servidor de DESCARGA del organismo
-        // (host exacto) y el PDF se baja ya con la empresa del DP.
-        if (await asociador.AprenderServidorDescargaAsync(correo, dp, usuario.Id, pedido.AprenderDominio, ct).ConfigureAwait(false) is { } servidor)
-            auditoria.Registrar(null, "organismo_transito_dominio", dp.OrganismoTransitoId, "aprender_servidor_descarga",
-                new CambioCampo("dominio", null, servidor), new CambioCampo("correoEntranteId", null, correo.Id));
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        (DerechoPeticion Dp, string Host)? porBajar = null;
+        await EnTransaccionAsync(db, async () =>
+        {
+            var (correo, dp) = await asociador.BloquearAsync(correoId, pedido.DerechoPeticionId, ct).ConfigureAwait(false);
+            if (correo is not { Estado: EstadoCorreoEntrante.SinAsociar })
+                throw ReglaException.NoEncontrado("El correo sin asociar");
+            if (dp is not { FechaRadicacion: not null })
+                throw ReglaException.NoEncontrado("El derecho de petición enviado");
+            await asociador.AplicarAsociacionAsync(correo, dp, MetodoAsociacionCorreo.Manual, 1m, Actor.De(usuario), ct).ConfigureAwait(false);
+            if (pedido.ConfirmaRebote)
+                await asociador.ConfirmarReboteAsync(correo, dp, ct).ConfigureAwait(false);
+            auditoria.Registrar(dp.TenantId, "correo_entrante", correo.Id, "asignar", new CambioCampo("derechoPeticionId", null, correo.DerechoPeticionId), new CambioCampo("cartaId", null, correo.CartaId),
+                new CambioCampo("confirmaRebote", null, pedido.ConfirmaRebote));
+            // B1: el dominio del remitente queda aprendido para el organismo (la próxima vez se asocia solo). Catálogo global: sin empresa.
+            if (await asociador.AprenderDominioAsync(correo, dp, usuario.Id, pedido.AprenderDominio, ct).ConfigureAwait(false) is { } aprendido)
+                auditoria.Registrar(null, "organismo_transito_dominio", dp.OrganismoTransitoId, "aprender_dominio",
+                    new CambioCampo("dominio", null, aprendido), new CambioCampo("correoEntranteId", null, correo.Id));
+            // HU #15049: si el enlace del PDF terminaba en un servidor no confiable, queda como servidor de DESCARGA del organismo
+            // (host exacto) y el PDF se baja, ya con la empresa del DP, al terminar esta transacción.
+            var servidor = await asociador.AprenderServidorDescargaAsync(correo, dp, usuario.Id, pedido.AprenderDominio, ct).ConfigureAwait(false);
+            if (servidor is { Nuevo: true })
+                auditoria.Registrar(null, "organismo_transito_dominio", dp.OrganismoTransitoId, "aprender_servidor_descarga",
+                    new CambioCampo("dominio", null, servidor.Value.Host), new CambioCampo("correoEntranteId", null, correo.Id));
+            porBajar = servidor is { Host: var host } ? (dp, host) : null;
+        }, ct).ConfigureAwait(false);
+        // Ya quedó asignado: si quien asigna cierra la página, el PDF se baja igual.
+        if (porBajar is { } b)
+            await asociador.BajarPdfAprendidoAsync(correoId, b.Dp, b.Host, CancellationToken.None).ConfigureAwait(false);
         return Results.NoContent();
     }
 
     /// <summary>El superadmin descarta un correo que no responde ningún DP. Sus archivos siguen sin empresa.</summary>
-    private static async Task<IResult> Descartar(Guid correoId, ComparendosDb db, Auditoria auditoria, CancellationToken ct)
+    private static async Task<IResult> Descartar(Guid correoId, ComparendosDb db, AsociadorRespuesta asociador, Auditoria auditoria, CancellationToken ct)
     {
-        var correo = await db.CorreosEntrantes.FirstOrDefaultAsync(x => x.Id == correoId && (x.Estado == EstadoCorreoEntrante.SinAsociar || x.Estado == EstadoCorreoEntrante.Pendiente), ct).ConfigureAwait(false)
-            ?? throw ReglaException.NoEncontrado("El correo sin asociar");
-        var anterior = correo.Estado;
-        correo.Estado = EstadoCorreoEntrante.Descartado;
-        auditoria.Registrar(null, "correo_entrante", correo.Id, "descartar", new CambioCampo("estado", anterior.ToString(), nameof(EstadoCorreoEntrante.Descartado)));
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await EnTransaccionAsync(db, async () =>
+        {
+            if (await asociador.BloquearCorreoAsync(correoId, ct).ConfigureAwait(false) is not { Estado: EstadoCorreoEntrante.SinAsociar or EstadoCorreoEntrante.Pendiente } correo)
+                throw ReglaException.NoEncontrado("El correo sin asociar");
+            auditoria.Registrar(null, "correo_entrante", correo.Id, "descartar", new CambioCampo("estado", correo.Estado.ToString(), nameof(EstadoCorreoEntrante.Descartado)));
+            correo.Estado = EstadoCorreoEntrante.Descartado;
+        }, ct).ConfigureAwait(false);
         return Results.NoContent();
     }
+
+    private static Task EnTransaccionAsync(ComparendosDb db, Func<Task> cambio, CancellationToken ct) => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+    {
+        db.ChangeTracker.Clear();
+        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await cambio().ConfigureAwait(false);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+    });
 
     private static async Task<Dictionary<Guid, IReadOnlyList<AdjuntoCorreoDto>>> AdjuntosAsync(ComparendosDb db, List<Guid> correos, CancellationToken ct) =>
         (await db.CorreoEntranteAdjuntos.AsNoTracking().Where(a => correos.Contains(a.CorreoId)).OrderBy(a => a.Nombre)

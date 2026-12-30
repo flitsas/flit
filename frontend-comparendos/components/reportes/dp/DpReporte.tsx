@@ -9,10 +9,11 @@ import { useAbrirDetalle } from "@/components/detalle/useAbrirDetalle";
 import { Encabezado } from "@/components/Pantalla";
 import { BarrasSimples } from "@/components/inicio/BarrasSimples";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
+import { EnCartas } from "@/components/reportes/EnCartas";
 import { BarraFiltros, periodoEfectivo, useFiltrosUrl } from "@/components/reportes/gestion/filtrosUrl";
 import { apiFetch } from "@/lib/api";
 import { formatoFecha, formatoPesos } from "@/lib/format/date";
-import { formatoTasa, numeroCorto, pesosCorto, textoPeriodo, textoPorConfirmar } from "@/lib/reportes";
+import { formatoTasa, numeroCorto, pesosCorto, textoEnCartas, textoPeriodo, textoPorConfirmar } from "@/lib/reportes";
 import { useCarga } from "@/lib/useCarga";
 import { BotonExcel } from "@/components/reportes/gestion/excel";
 import { DpGerente, enTermino, textoEdad } from "@/components/reportes/gerente/DpGerente";
@@ -60,9 +61,16 @@ function Tabla<T>({ titulo, filas, columnas, clave, vacio, minWidth, onFila, pie
   );
 }
 
+const Enviados = ({ f }: { f: { enviados: number; cartas?: number | null } }) => (
+  <span>
+    {n(f.enviados)}
+    <EnCartas enviados={f.enviados} cartas={f.cartas} />
+  </span>
+);
+
 const COLUMNAS_FILA = (primera: string): DataTableColumn<FilaDp>[] => [
   { key: "nombre", header: primera, render: (f) => <span className="font-medium">{f.nombre}</span> },
-  { key: "enviados", header: "Enviados", align: "right", render: (f) => n(f.enviados) },
+  { key: "enviados", header: "Enviados", align: "right", render: (f) => <Enviados f={f} /> },
   { key: "favorables", header: "Favorables", align: "right", render: (f) => n(f.favorables) },
   { key: "desfavorables", header: "Desfavorables", align: "right", render: (f) => n(f.desfavorables) },
   { key: "sinRespuesta", header: "Sin respuesta", align: "right", render: (f) => n(f.sinRespuesta) },
@@ -166,7 +174,7 @@ export function DpReporte() {
                 pie={`${n(d.dpPorConfirmar ?? 0)} ${d.dpPorConfirmar === 1 ? "DP favorable" : "DP favorables"} sin confirmar todavía`}
               />
             )}
-            <TarjetaMetrica etiqueta="Enviados" cifra={n(d.enviados)} pie={`Radicados ${texto}`} />
+            <TarjetaMetrica etiqueta="Enviados" cifra={n(d.enviados)} pie={["Radicados", textoEnCartas(d.enviados, d.cartas), texto].filter(Boolean).join(" ")} />
             <TarjetaMetrica
               etiqueta="Esperando respuesta a hoy"
               cifra={n(d.sinRespuesta)}
@@ -326,7 +334,7 @@ export function DpReporte() {
                 columnas={[
                   { key: "empresa", header: "Empresa", render: (c) => <span className="font-medium">{c.empresa}</span> },
                   { key: "organismo", header: "Organismo", render: (c) => c.organismo },
-                  { key: "enviados", header: "Enviados", align: "right", render: (c) => n(c.enviados) },
+                  { key: "enviados", header: "Enviados", align: "right", render: (c) => <Enviados f={c} /> },
                   { key: "favorables", header: "Favorables", align: "right", render: (c) => n(c.favorables) },
                   { key: "desfavorables", header: "Desfavorables", align: "right", render: (c) => n(c.desfavorables) },
                   { key: "sinRespuesta", header: "Sin respuesta", align: "right", render: (c) => n(c.sinRespuesta) },

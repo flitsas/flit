@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect } from "react";
 import { StatusBadge, type StatusBadgeTone } from "@flit/ui";
 import { ESTADO_DOCUMENTO, progreso, type ContadoresPaquete } from "@/lib/ocr";
 
@@ -48,12 +47,3 @@ export function Progreso({ p }: { p: ContadoresPaquete }) {
 
 /** Rejilla de tarjetas de contador: 2 columnas en celular, y desde sm las del kit (`.metricas`) algo más angostas. */
 export const CONTADORES_GRID_CLS = "grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(150px,1fr))]";
-
-/** Mientras haya algo en cola se vuelve a consultar cada pocos segundos. */
-export function useSondeo(activo: boolean, recargar: () => void, ms = 4000) {
-  useEffect(() => {
-    if (!activo) return;
-    const t = setInterval(recargar, ms);
-    return () => clearInterval(t);
-  }, [activo, recargar, ms]);
-}

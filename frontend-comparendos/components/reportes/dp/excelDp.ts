@@ -27,6 +27,7 @@ export function hojasDp(d: ReporteDp, termino?: Map<string, { respondidos: numbe
         ["Ahorro por confirmar", d.ahorroPorConfirmar ?? 0],
         ["Favorables por confirmar", d.dpPorConfirmar ?? 0],
         ["Enviados (radicados en el periodo)", d.enviados],
+        ["Cartas en que salieron", d.cartas ?? null],
         ["Esperando respuesta a hoy", d.sinRespuesta],
         ["Vencidos sin respuesta a hoy", d.totalVencidos],
       ],
@@ -39,10 +40,10 @@ export function hojasDp(d: ReporteDp, termino?: Map<string, { respondidos: numbe
     {
       name: "Por organismo",
       // Epic #14971: respondidos en término y respondidos, unidos por la clave de la fila (si cargaron).
-      columns: [...COLUMNAS_FILA("Organismo"), ...(termino ? [{ header: "Respondidos en término", width: 22 }, { header: "Respondidos", width: 14 }] : [])],
+      columns: [...COLUMNAS_FILA("Organismo"), { header: "Cartas", width: 12 }, ...(termino ? [{ header: "Respondidos en término", width: 22 }, { header: "Respondidos", width: 14 }] : [])],
       rows: d.porOrganismo.map((f) => {
         const t = termino?.get(f.clave);
-        return [...fila(f, f.nombre), ...(termino ? [t ? t.aTiempo : null, t ? t.respondidos : null] : [])];
+        return [...fila(f, f.nombre), f.cartas ?? null, ...(termino ? [t ? t.aTiempo : null, t ? t.respondidos : null] : [])];
       }),
     },
     {
@@ -102,8 +103,9 @@ export function hojasDp(d: ReporteDp, termino?: Map<string, { respondidos: numbe
         { header: "Desfavorables", width: 14 },
         { header: "Sin respuesta", width: 14 },
         { header: "Tasa de éxito (%)", width: 16 },
+        { header: "Cartas", width: 12 },
       ],
-      rows: d.consolidado.map((c) => [c.empresa, c.organismo, c.enviados, c.favorables, c.desfavorables, c.sinRespuesta, porcentaje(c.tasaExito)]),
+      rows: d.consolidado.map((c) => [c.empresa, c.organismo, c.enviados, c.favorables, c.desfavorables, c.sinRespuesta, porcentaje(c.tasaExito), c.cartas ?? null]),
     });
   return hojas;
 }

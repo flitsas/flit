@@ -16,6 +16,11 @@
   * {
     border-color: var(--color-border);
   }
+
+  /* En oscuro, las barras de desplazamiento del sistema salen blancas. Se hereda: vale para la página y para lo que se desplaza dentro. */
+  .dark {
+    scrollbar-color: color-mix(in srgb, var(--kit-gris) 60%, transparent) transparent;
+  }
 }
 
 /* Las clases de Tailwind que usan los componentes de @flit/ui también se generan aquí. */

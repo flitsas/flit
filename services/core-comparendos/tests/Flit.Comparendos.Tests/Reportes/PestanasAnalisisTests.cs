@@ -116,7 +116,7 @@ public sealed class PestanasAnalisisTests(ApiConFuente api) : IClassFixture<ApiC
 
         var ids = await IngresarAsync(api, empresa, Item("D-1"), Item("D-2"), Item("D-3", valor: 1000000m) with { CodigoInfraccion = "D02" });
         foreach (var numero in new[] { "D1", "D2", "D3" })
-            (await cliente.PostAsJsonAsync($"{Base}/comparendos/{ids[numero]}/dp", new { tipologiaId = da }, ct)).EnsureSuccessStatusCode();
+            (await EnviarDpAsync(api, cliente, ids[numero], da, ct)).EnsureSuccessStatusCode();
         foreach (var (numero, sentido) in new[] { ("D1", "Favorable"), ("D2", "Desfavorable") })
         {
             using var respuesta = new MultipartFormDataContent

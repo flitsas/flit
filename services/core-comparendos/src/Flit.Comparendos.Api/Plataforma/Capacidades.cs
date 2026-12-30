@@ -60,9 +60,9 @@ public sealed class Capacidades(ComparendosDb db, Reloj reloj, CanalDeTramites c
     /// </summary>
     private async Task<bool> SeguirTramitesAsync(ConfiguracionEmpresa config, CancellationToken ct)
     {
-        if (await canalDeTramites.DeAsync(config.TenantId, ct).ConfigureAwait(false) is not { } canal)
+        if (await canalDeTramites.DeAsync(config.TenantId, ct).ConfigureAwait(false) is not { } deTramites)
             return false;
-        var conjunto = CanalDeTramites.ConjuntoDe(canal);
+        var (canal, conjunto) = (deTramites.Canal, deTramites.Conjunto ?? config.ConjuntoPlantillas);
         if (config.CanalCorreo == canal && config.ConjuntoPlantillas == conjunto)
             return false;
         (config.CanalCorreo, config.ConjuntoPlantillas) = (canal, conjunto);

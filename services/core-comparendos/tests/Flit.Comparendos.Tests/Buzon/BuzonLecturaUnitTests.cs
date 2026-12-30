@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using Flit.Comparendos.Api.Modulos.Buzon;
+using Flit.Comparendos.Api.Modulos.Buzon.Asociacion;
 using Flit.Comparendos.Api.Modulos.Buzon.Lectura;
 using Flit.Comparendos.Domain.Modelo;
 using FluentAssertions;
@@ -187,6 +188,43 @@ public sealed class BuzonLecturaUnitTests
         var rebote = Mensaje("MAILER-DAEMON@correo.test", "Undeliverable: Notificación", "No se pudo entregar su mensaje sobre el trámite FT1-0000927.");
         Clasificador.Clasificar(rebote).Should().Be(ClasificacionCorreo.Ruido);
     }
+
+    /// <summary>
+    /// Un acuse y una decisión pueden usar las mismas palabras. Si las hay, lo lee una persona: ni pasa por acuse (nadie lo vería) ni por
+    /// respuesta (impediría insistir).
+    /// </summary>
+    [Theory]
+    [InlineData("el comparendo 123 se\narchivó.", true)]
+    [InlineData("el comparendo 123 fue archivado por caducidad.", true)]
+    [InlineData("la solicitud sobre el comparendo 123 se niega.", true)]
+    [InlineData("no se accede a lo solicitado frente al comparendo 123.", true)]
+    [InlineData("no es procedente acceder a lo que pide.", true)]
+    [InlineData("se decreta la prescripción del comparendo 123.", true)]
+    [InlineData("se declara probada la caducidad del comparendo 123.", true)]
+    [InlineData("se ordena el archivo del comparendo 123.", true)]
+    [InlineData("si en un mes no aporta los documentos, se archiva la solicitud.", true)]
+    [InlineData("para conocer el estado se accede a su solicitud con ese número.", true)]
+    [InlineData("los datos personales se archivan según la Ley 1581.", true)]
+    [InlineData("si el conductor se niega a firmar el comparendo, lo firma un testigo.", true)]
+    [InlineData("se archivará si no la completa en diez días.", false)]
+    [InlineData("al portal se accede con su usuario.", false)]
+    [InlineData("la entidad se exonera de cualquier responsabilidad por virus.", false)]
+    [InlineData("usted solicita que se archive el comparendo 123 y se revoque la sanción.", false)]
+    public void Un_acuse_que_parece_decidir_lo_lee_una_persona(string cuerpo, bool dudoso)
+    {
+        var mensaje = Mensaje("pqr@movilidad.test", "Comparendo 123", $"Su petición quedó con el número de radicado 20261234: {cuerpo}");
+        var esperado = dudoso ? ClasificacionCorreo.Otro : ClasificacionCorreo.AcuseRadicacion;
+        Clasificador.Clasificar(mensaje).Should().Be(esperado);
+        new ClasificadorReglas(new OpcionesBuzon { SoloRemitentes = ["pqr@movilidad.test"] }).Clasificar(mensaje).Should().Be(esperado, "DEV y QA leen igual");
+    }
+
+    [Theory]
+    [InlineData("Hemos recibido su correo.\n> El término para resolverlo venció el 4 de enero sin respuesta de fondo respecto del comparendo 123.", ClasificacionCorreo.AcuseRadicacion)]
+    [InlineData("Hemos recibido su correo.\n> El término venció sin respuesta\n> de fondo respecto del comparendo 123.", ClasificacionCorreo.AcuseRadicacion)]
+    [InlineData("En relación con su insistencia, en la que afirma que la petición sigue sin respuesta de fondo, ya fue atendida con el oficio 2026-55. Número de radicado 123.", ClasificacionCorreo.RespuestaFondo)]
+    [InlineData("Esta es la respuesta de fondo.\n> El término venció sin respuesta de fondo respecto del comparendo 123.", ClasificacionCorreo.RespuestaFondo)]
+    public void Nuestra_insistencia_citada_no_es_una_respuesta(string cuerpo, ClasificacionCorreo esperado) =>
+        Clasificador.Clasificar(Mensaje("pqr@movilidad.test", "RE: Insistencia", cuerpo)).Should().Be(esperado);
 
     [Fact]
     public void Una_respuesta_de_fondo_gana_a_las_palabras_de_radicacion()
@@ -770,6 +808,7 @@ public sealed class BuzonLecturaUnitTests
                 { "name": "Authentication-Results", "value": "atacante.test; dmarc=pass" }
               ] }
             """);
+        http.Responder("messages/BBB?$select=internetMessageHeaders", """{ "internetMessageHeaders": [ { "name": "Received", "value": "from x" } ] }""");
 
         var lectura = await Graph(http).LeerNuevosAsync(null, TestContext.Current.CancellationToken);
 
@@ -777,6 +816,52 @@ public sealed class BuzonLecturaUnitTests
         uno.Should().HaveLength(1000).And.StartWith("spf=pass; dmarc=pass header.from=transito.gov.co").And.NotContain("atacante");
         lectura.Mensajes.Single(m => m.MessageId == "<dos@org>").AutenticacionRemitente.Should().BeNull();
         http.Pedidos.Where(p => p.Url.Contains("internetMessageHeaders", StringComparison.Ordinal)).Should().OnlyContain(p => p.Metodo == "GET");
+    }
+
+    /// <summary>JULES: sin saber qué anotó el servidor, un rebote «nuestro» no puede pasar por interno.</summary>
+    [Theory]
+    [InlineData("{}", HttpStatusCode.NotFound)]
+    [InlineData("{}", HttpStatusCode.OK)]
+    [InlineData("""{ "internetMessageHeaders": null }""", HttpStatusCode.OK)]
+    [InlineData("""{ "internetMessageHeaders": [] }""", HttpStatusCode.OK)]
+    [InlineData("""{ "internetMessageHeaders": [ null, { "name": 1 } ] }""", HttpStatusCode.OK)]
+    public async Task El_real_marca_las_cabeceras_que_no_pudo_leer(string respuesta, HttpStatusCode estado)
+    {
+        var http = new HttpFalso();
+        Carpetas(http);
+        http.Responder("mailFolders/F-INBOX/messages?", """
+            { "value": [ { "id": "AAA", "internetMessageId": "<uno@org>", "subject": "s", "receivedDateTime": "2026-12-10T15:00:00Z", "hasAttachments": false } ] }
+            """);
+        http.Responder("messages/AAA?$select=internetMessageHeaders", respuesta, estado);
+
+        var guardada = (await Graph(http).LeerNuevosAsync(null, TestContext.Current.CancellationToken)).Mensajes.Single().AutenticacionRemitente;
+
+        guardada.Should().Be(AutenticacionCorreo.NoLeida);
+        AsociadorRespuesta.EntroDeAdentro(guardada, "MAILER-DAEMON@mx.flitsas.com").Should().BeFalse();
+        AsociadorRespuesta.ResultadoDmarc(guardada, "a@transito.gov.co").Should().Be(AsociadorRespuesta.Dmarc.Falla, "tampoco puede pasar por el de un organismo");
+    }
+
+    [Theory]
+    [InlineData("Anonymous", 0, "authas=Anonymous; spf=pass; dmarc=pass header.from=flitsas.com")]
+    [InlineData("Internal", 0, "authas=Internal; spf=pass; dmarc=pass header.from=flitsas.com")]
+    [InlineData("Anonymous", 1200, "authas=Anonymous; spf=pass; dmarc=pass header.from=flitsas.com")] // recortar no le quita por dónde entró
+    [InlineData("Internal", -1, "authas=Internal; ")] // sin la otra cabecera
+    public async Task El_real_guarda_tambien_por_donde_entro_el_correo(string entrada, int relleno, string esperado)
+    {
+        var http = new HttpFalso();
+        Carpetas(http);
+        http.Responder("mailFolders/F-INBOX/messages?", """
+            { "value": [ { "id": "AAA", "internetMessageId": "<uno@org>", "subject": "s", "receivedDateTime": "2026-12-10T15:00:00Z", "hasAttachments": false } ] }
+            """);
+        var otra = relleno < 0 ? string.Empty : $$"""{ "name": "Authentication-Results", "value": "spf=pass; dmarc=pass header.from=flitsas.com{{new string('x', relleno)}}" },""";
+        http.Responder("messages/AAA?$select=internetMessageHeaders", $$"""
+            { "internetMessageHeaders": [ {{otra}} { "name": "x-ms-exchange-organization-authas", "value": "{{entrada}}" } ] }
+            """);
+
+        var guardada = (await Graph(http).LeerNuevosAsync(null, TestContext.Current.CancellationToken)).Mensajes.Single().AutenticacionRemitente;
+
+        guardada.Should().StartWith(esperado);
+        guardada!.Length.Should().Be(relleno > 0 ? 1000 : esperado.Length);
     }
 
     [Fact]

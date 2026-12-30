@@ -42,31 +42,46 @@ public static partial class AcusesEntrega
     public static HashSet<string> Correos(string? texto) =>
         CorreoRegex().Matches(Inicio(texto, MaximoTexto)).Select(m => m.Value.Trim('.').ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
 
-    private static readonly string[] RemitentesServidor = ["mailer-daemon", "postmaster", "microsoftexchange", "no-reply-dsn", "mail-daemon", "mailerdaemon"];
-
-    /// <summary>JULES: el remitente es una cuenta de servidor de correo (quien emite los rebotes de verdad).</summary>
-    public static bool RemitenteDeServidor(string? remitente)
-    {
-        var r = (remitente ?? string.Empty).Trim().ToLowerInvariant();
-        var local = r.Contains('@', StringComparison.Ordinal) ? r[..r.IndexOf('@', StringComparison.Ordinal)] : r;
-        return RemitentesServidor.Any(s => local.StartsWith(s, StringComparison.Ordinal));
-    }
+    /// <summary>
+    /// JULES: es la dirección de una cuenta de servidor de correo (quien emite los rebotes de verdad). La cuenta completa: «postmaster-x@» la
+    /// puede inventar cualquiera.
+    /// </summary>
+    public static bool RemitenteDeServidor(string? remitente) => CuentaDeServidor().IsMatch((remitente ?? string.Empty).Trim());
 
     /// <summary>
     /// A quién no se entregó, según la parte del informe (no el mensaje original citado, que trae TODOS los destinatarios):
-    /// «Final-Recipient: rfc822; x@y», «&lt;x@y&gt;:» al comienzo de línea (qmail/postfix) o, si no hay, las direcciones del
-    /// texto antes de donde empieza el mensaje original.
+    /// «Final-Recipient: rfc822; x@y», «&lt;x@y&gt;:» al comienzo de línea (qmail/postfix) o, si no hay, todas las direcciones del
+    /// informe. JULES: lo citado lo escribió quien envió; ahí no se busca nada.
     /// </summary>
-    public static HashSet<string> DestinatariosFallidos(string? cuerpo)
+    public static HashSet<string> DestinatariosFallidos(string? cuerpo, string? buzonPropio = null)
+    {
+        var todas = DelInforme(cuerpo, buzonPropio);
+        var dichos = Nombrados(Informe(cuerpo));
+        dichos.IntersectWith(todas);
+        return dichos.Count > 0 ? dichos : todas;
+    }
+
+    /// <summary>Para lo que confirma una persona, que ya leyó el correo: si el informe no nombra a nadie, lo que diga el texto entero.</summary>
+    public static HashSet<string> DestinatariosQueConfirmaAlguien(string? cuerpo, string? buzonPropio) =>
+        DestinatariosFallidos(cuerpo, buzonPropio) is { Count: > 0 } delInforme ? delInforme : Nombrados(Inicio(cuerpo, MaximoTexto));
+
+    /// <summary>
+    /// JULES: todas las direcciones del informe, también las sueltas (una línea «Final-Recipient:» puede venir del asunto de quien envió, que
+    /// sale partido en líneas). Sin las de servidor ni la nuestra, que salen en cualquier informe. Otra de nuestro dominio sí cuenta:
+    /// escribir a una que no existe es la forma más fácil de provocar un rebote.
+    /// </summary>
+    public static HashSet<string> DelInforme(string? cuerpo, string? buzonPropio) =>
+        [.. Correos(Informe(cuerpo)).Where(c => !RemitenteDeServidor(c) && !string.Equals(c, buzonPropio?.Trim(), StringComparison.OrdinalIgnoreCase))];
+
+    /// <summary>La parte que escribió el servidor: hasta donde empieza el mensaje original.</summary>
+    private static string Informe(string? cuerpo)
     {
         var texto = Inicio(cuerpo, MaximoTexto);
-        var dsn = FinalRecipient().Matches(texto).Select(m => m.Groups[1].Value.ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
-        dsn.UnionWith(LineaQmail().Matches(texto).Select(m => m.Groups[1].Value.ToLowerInvariant()));
-        if (dsn.Count > 0)
-            return dsn;
-        var corte = InicioOriginal().Match(texto);
-        return Correos(corte.Success ? texto[..corte.Index] : texto);
+        return InicioOriginal().Match(texto) is { Success: true } corte ? texto[..corte.Index] : texto;
     }
+
+    private static HashSet<string> Nombrados(string texto) =>
+        [.. FinalRecipient().Matches(texto).Concat(LineaQmail().Matches(texto)).Select(m => m.Groups[1].Value.ToLowerInvariant())];
 
     /// <summary>Motivo corto del rebote (código y texto del servidor), sin direcciones, hasta 150 caracteres.</summary>
     public static string MotivoCorto(string? cuerpo)
@@ -114,6 +129,9 @@ public static partial class AcusesEntrega
 
     [GeneratedRegex(@"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}", RegexOptions.CultureInvariant, 200)]
     private static partial Regex CorreoRegex();
+
+    [GeneratedRegex(@"^(?:mailer-daemon|mailerdaemon|mail-daemon|postmaster|no-reply-dsn|microsoftexchange[0-9a-f]+)(?:@|$)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, 200)]
+    private static partial Regex CuentaDeServidor();
 
     [GeneratedRegex(@"(?im)^\s*(?:Final|Original)-Recipient:\s*rfc822;\s*<?([A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,})>?", RegexOptions.CultureInvariant, 200)]
     private static partial Regex FinalRecipient();

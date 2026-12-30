@@ -7,6 +7,7 @@ using Flit.Comparendos.Api.Infraestructura.Archivos;
 using Flit.Comparendos.Api.Modulos.Bandeja;
 using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Modulos.ConsultasPersonalizadas;
+using Flit.Comparendos.Api.Modulos.Marca;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
 using Flit.Comparendos.Api.Plataforma;
@@ -129,7 +130,7 @@ public sealed class SuperAdminReporteTests(ApiConAlmacenQueSeVence api) : IClass
         await using var scope = api.App.Services.CreateAsyncScope();
         var s = scope.ServiceProvider;
         await new EnvioConsultasProgramadas(s.GetRequiredService<ComparendosDb>(), s.GetRequiredService<ConsultaBandeja>(), s.GetRequiredService<ServicioCorreo>(), s.GetRequiredService<Reloj>(),
-            s.GetRequiredService<IProductosHabilitados>(), new UsuariosFalsos(identidadDiceQueSigue), NullLogger.Instance).EjecutarAsync(null, CancellationToken.None);
+            s.GetRequiredService<IProductosHabilitados>(), new UsuariosFalsos(identidadDiceQueSigue), s.GetRequiredService<IMarcaEmpresa>(), NullLogger.Instance).EjecutarAsync(null, CancellationToken.None);
     }
 
     private Task<int> VencerAsync(params Guid[] ids) =>

@@ -8,7 +8,7 @@ import { BarrasSimples } from "@/components/inicio/BarrasSimples";
 import { PanelInicio } from "@/components/inicio/PanelInicio";
 import { VerComoTabla } from "@/components/reportes/gerente/VerComoTabla";
 import { formatoPesos } from "@/lib/format/date";
-import { etiquetaMes, formatoTasa, hrefBandeja, hrefTramo, PASOS_GESTION, pesosCorto, queryCalendario, queryPasoGestion, type Cifra, type Operacion } from "@/lib/reportes";
+import { etiquetaMes, formatoTasa, hrefBandeja, hrefTramo, PASOS_GESTION, pesosCorto, queryCalendario, queryPasoGestion, textoEnCartas, type Cifra, type Operacion } from "@/lib/reportes";
 
 const n = (x: number) => x.toLocaleString("es-CO");
 const comparendos = (x: number) => `${n(x)} ${x === 1 ? "comparendo" : "comparendos"}`;
@@ -355,10 +355,12 @@ export function OperacionInicio({ o, empresa, recorte = false, hrefReportes, cor
             etiqueta: d.nombre,
             valor: d.enviados,
             cifra: `${n(d.favorables)} de ${n(d.enviados)} favorables`,
-            detalle:
-              d.respondidos === 0
-                ? "Sin respuestas todavía"
-                : `${n(d.respondidos)} con respuesta${d.diasPromedio === null ? "" : ` · ${String(d.diasPromedio).replace(".", ",")} días en promedio`}`,
+            // «40 enviados en 3 cartas · 12 con respuesta · 9 días en promedio».
+            detalle: [
+              textoEnCartas(d.enviados, d.cartas) && `${n(d.enviados)} enviados ${textoEnCartas(d.enviados, d.cartas)}`,
+              d.respondidos === 0 ? "Sin respuestas todavía" : `${n(d.respondidos)} con respuesta`,
+              d.respondidos > 0 && d.diasPromedio !== null && `${String(d.diasPromedio).replace(".", ",")} días en promedio`,
+            ].filter(Boolean).join(" · "),
             // Solo el NIT: la cifra se cortó por fecha de radicación, no de imposición (REX); la bandeja no filtra por radicación.
             // activos=todos: la cifra cuenta también los DP de comparendos inactivos (p. ej. los que desaparecieron de la fuente)
             // y la bandeja, por defecto, solo muestra activos (bug #14725).
