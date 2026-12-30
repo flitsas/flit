@@ -55,6 +55,8 @@ internal sealed class CotizacionesEnMemoria : IProcedureInstanceQuoteRepository
     public string? EstadoDelTramite { get; set; } = "borrador";
     public CotizacionGuardado Respuesta { get; set; } = CotizacionGuardado.Guardada;
 
+    public Exception? AlGuardar { get; set; }
+
     /// <summary>Lo que vería la base al releer el trámite bloqueado; null = nada cambió.</summary>
     public ProcedureInstance? Releido { get; set; }
 
@@ -70,6 +72,8 @@ internal sealed class CotizacionesEnMemoria : IProcedureInstanceQuoteRepository
         ProcedureInstanceQuote nueva, Guid? vigenteEsperada, Func<ProcedureInstance, bool> conservaLosDatos, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
+        if (AlGuardar is { } fallo)
+            throw fallo;
         if (Respuesta != CotizacionGuardado.Guardada)
             return Task.FromResult(Respuesta);
         if (Vigente?.Id != vigenteEsperada || !conservaLosDatos(Releido ?? EscenarioCotizacion.Traspaso()))

@@ -38,15 +38,22 @@ public sealed class CotizarTramiteHandler(
         {
             resultado = Rechazo(CotizacionFueraDeRangoException.Codigo);
         }
+        catch (Exception ex)
+        {
+            // Pudo haber pagado consultas: queda quién la pidió. El mensaje no se registra (SF-12).
+            var motivo = $"{(ct.IsCancellationRequested ? "cancelada" : "error_inesperado")}:{ex.GetType().Name}";
+            CotizacionLog.Rechazada(logger, tramiteId, tenantId, actorId, motivo, duracion.ElapsedMilliseconds);
+            throw;
+        }
 
         if (resultado.Cotizacion is null)
         {
-            CotizacionLog.Rechazada(logger, tramiteId, tenantId, resultado.Error!, duracion.ElapsedMilliseconds);
+            CotizacionLog.Rechazada(logger, tramiteId, tenantId, actorId, resultado.Error!, duracion.ElapsedMilliseconds);
             return resultado;
         }
 
         var rubros = Resumen(resultado.Cotizacion);
-        CotizacionLog.Guardada(logger, tramiteId, tenantId, rubros, duracion.ElapsedMilliseconds);
+        CotizacionLog.Guardada(logger, tramiteId, tenantId, actorId, rubros, duracion.ElapsedMilliseconds);
         return resultado;
     }
 
