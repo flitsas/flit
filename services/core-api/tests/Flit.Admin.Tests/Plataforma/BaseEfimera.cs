@@ -15,6 +15,7 @@ internal sealed class BaseEfimera : IAsyncDisposable
     public const string Migracion229 = "20261229120000_Epica15203_CotizacionCompania";
     public const string Migracion230 = "20261229130000_Epica15203_TarifarioOtEdicionYCobros";
     public const string Migracion231 = "20261229140000_Epica15203_SoatServicioYSnapshot";
+    public const string Migracion232 = "20261229150000_Epica15203_Conciliacion";
     public const short Anio = 2097;
     private readonly string _admin;
     private readonly string _nombre;
@@ -45,7 +46,7 @@ internal sealed class BaseEfimera : IAsyncDisposable
             await b.SqlAsync(ObjetosExternos);
             await b.AplicarAsync(Migracion229);
             await b.SembrarAsync();
-            foreach (var siguiente in new[] { Migracion230, Migracion231 }.TakeWhile(m => string.CompareOrdinal(m, hasta) <= 0))
+            foreach (var siguiente in new[] { Migracion230, Migracion231, Migracion232 }.TakeWhile(m => string.CompareOrdinal(m, hasta) <= 0))
                 await b.AplicarAsync(siguiente);
             return b;
         }
