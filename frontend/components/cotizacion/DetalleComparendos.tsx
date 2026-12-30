@@ -3,6 +3,8 @@ import { formatCOP } from "@/lib/format/currency";
 import { Desplegable } from "./piezas";
 
 const ORIGEN: Record<OrigenComparendo, string> = { vehicle: "Vehículo", buyer: "Comprador", seller: "Vendedor" };
+/** Fuera de Traspaso nadie compra: el documento `buyer` es el del propietario. */
+export type RotuloComprador = "Comprador" | "Propietario";
 
 function resultadoFuente({ status, reasonCode, count, amountCop }: FuenteComparendos): string {
   if (status === "not_applicable") return "no aplica";
@@ -29,17 +31,20 @@ export function DetalleComparendos({
   resultado: { finesSources, fines, hasFines },
   sumadoCop,
   clave,
+  comprador = "Comprador",
 }: {
   resultado: ResultadoCotizacion;
   /** Importe del rubro en el total; `null` si no entró. */
   sumadoCop: number | null;
   clave: string;
+  comprador?: RotuloComprador;
 }) {
+  const origen = { ...ORIGEN, buyer: comprador };
   return (
     <>
       <ul>
         {finesSources.map((fuente) => (
-          <li key={fuente.kind}>{`${ORIGEN[fuente.kind] ?? "Otra fuente"}: ${resultadoFuente(fuente)}`}</li>
+          <li key={fuente.kind}>{`${origen[fuente.kind] ?? "Otra fuente"}: ${resultadoFuente(fuente)}`}</li>
         ))}
       </ul>
       {hasFines && sumadoCop === null && <p>Estos comparendos no se sumaron al total.</p>}

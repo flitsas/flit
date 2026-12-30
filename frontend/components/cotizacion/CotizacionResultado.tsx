@@ -9,7 +9,7 @@ import { formatCOP } from "@/lib/format/currency";
 import { formatFechaHora } from "@/lib/format/date";
 import { CobrosInformados } from "./CobrosInformados";
 import { nombreRubro, textoMotivo } from "./cotizacion-textos";
-import { DetalleComparendos } from "./DetalleComparendos";
+import { DetalleComparendos, type RotuloComprador } from "./DetalleComparendos";
 import { MatrizTarifas } from "./MatrizTarifas";
 import { Bloque, Desplegable, ParValor, SECUNDARIO_CLS, SinValor, TEXTO_LARGO_CLS, type NivelTitulo } from "./piezas";
 
@@ -22,6 +22,8 @@ export interface CotizacionResultadoProps {
   procedureTypeId?: string;
   /** Primer título, para llevarle el foco al terminar de cotizar. */
   tituloRef?: Ref<HTMLHeadingElement>;
+  /** Cómo llamar a la persona del documento `buyer` en los comparendos. Omitida = Comprador. */
+  comprador?: RotuloComprador;
 }
 
 /** Un importe que falta nunca se da por calculado: se leería como cero. */
@@ -69,11 +71,13 @@ function Rubro({
   resultado,
   conciliacion,
   clave,
+  comprador,
 }: {
   rubro: RubroCotizacion;
   resultado: ResultadoCotizacion;
   conciliacion: ConciliacionVigente | null;
   clave: string;
+  comprador?: RotuloComprador;
 }) {
   const motivo = calculado(rubro) ? null : textoMotivo(rubro.reasonCode);
   return (
@@ -97,7 +101,12 @@ function Rubro({
           </>
         )}
         {rubro.concept === "fines" && (
-          <DetalleComparendos resultado={resultado} sumadoCop={calculado(rubro) ? rubro.amountCop : null} clave={clave} />
+          <DetalleComparendos
+            resultado={resultado}
+            sumadoCop={calculado(rubro) ? rubro.amountCop : null}
+            clave={clave}
+            comprador={comprador}
+          />
         )}
       </div>
     </li>
@@ -171,6 +180,7 @@ export function CotizacionResultado({
   nivelTitulo,
   procedureTypeId,
   tituloRef,
+  comprador,
 }: CotizacionResultadoProps) {
   // Distingue una cotización de la siguiente: lo que estaba desplegado vuelve a cerrarse.
   const clave = resultado.simulatedAt ?? resultado.quotedAt ?? "";
@@ -185,6 +195,7 @@ export function CotizacionResultado({
             resultado={resultado}
             conciliacion={conciliacion ?? null}
             clave={clave}
+            comprador={comprador}
           />
         ))}
       </ul>

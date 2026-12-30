@@ -243,6 +243,15 @@ describe("Comparendos", () => {
     expect(texto).toContain("Vendedor: sin comparendos");
   });
 
+  it("con `comprador` cambia solo el rótulo de esa persona (#15311 D-6)", () => {
+    pintar(encontrados, { comprador: "Propietario" });
+    const texto = limpio(fila("Comparendos"));
+    expect(texto).toContain("Propietario: 1 comparendo por $ 90.000");
+    expect(texto).toContain("Vehículo: 2 comparendos por $ 700.000");
+    expect(texto).toContain("Vendedor: sin comparendos");
+    expect(texto).not.toContain("Comprador");
+  });
+
   it("los números no están en el DOM hasta desplegarlos (A-11)", async () => {
     pintar(encontrados);
     expect(document.body.innerHTML).not.toContain("NUM-1");

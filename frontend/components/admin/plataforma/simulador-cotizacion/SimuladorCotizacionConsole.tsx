@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { useCarga } from "@/components/admin/transit-offices/tarifario/useCarga";
 import { InlineAlert } from "@/components/atom/InlineAlert";
 import { CotizacionResultado } from "@/components/cotizacion/CotizacionResultado";
+import type { RotuloComprador } from "@/components/cotizacion/DetalleComparendos";
 import {
   listarGestorasSimulables,
   listarTiposSimulables,
@@ -121,7 +122,11 @@ function Simulacion({
   const [errores, setErrores] = useState<ErroresSimulador>({});
   const [aviso, setAviso] = useState<ErrorSimulacion | null>(null);
   const [simulando, setSimulando] = useState(false);
-  const [resultado, setResultado] = useState<{ datos: QuoteSimulationDto; enviado: string } | null>(null);
+  const [resultado, setResultado] = useState<{
+    datos: QuoteSimulationDto;
+    enviado: string;
+    comprador: RotuloComprador;
+  } | null>(null);
   const [foco, setFoco] = useState<{ destino: Destino; error?: string } | null>(
     enfocarPlaca ? { destino: "placa" } : null,
   );
@@ -187,7 +192,12 @@ function Simulacion({
     try {
       const datos = await simularCotizacion(preparado.cuerpo, control.signal);
       if (control.signal.aborted) return;
-      setResultado({ datos, enviado: JSON.stringify(preparado.cuerpo) });
+      setResultado({
+        datos,
+        enviado: JSON.stringify(preparado.cuerpo),
+        // Se guarda con el resultado: el tipo del formulario puede cambiar después.
+        comprador: valores.familia === "TRASPASO" ? "Comprador" : "Propietario",
+      });
       setFoco({ destino: "resultado" });
     } catch (err) {
       if (control.signal.aborted) return;
@@ -272,6 +282,7 @@ function Simulacion({
             contexto="simulacion"
             nivelTitulo={3}
             procedureTypeId={resultado.datos.procedureType.id}
+            comprador={resultado.comprador}
           />
         </section>
       )}
