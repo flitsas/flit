@@ -15,14 +15,14 @@ public static class CotizacionTramiteEndpoints
 
     public static IEndpointRouteBuilder MapCotizacionTramiteEndpoints(this IEndpointRouteBuilder app)
     {
-        var grupo = app.MapGroup("/api/v1/tramites/instances/{id:guid}/quote").RequireAuthorization();
+        var grupo = app.MapGroup("/api/v1/tramites/instances/{id:guid}").RequireAuthorization();
         grupo.AddEndpointFilter(async (contexto, siguiente) =>
         {
             contexto.HttpContext.Response.Headers.CacheControl = "no-store";
             return await siguiente(contexto);
         });
 
-        grupo.MapGet("", async (
+        grupo.MapGet("/quote", async (
             Guid id, [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId, GetCotizacionTramiteHandler handler, CancellationToken ct) =>
         {
             if (tenantId is not { } empresa || empresa == Guid.Empty)
@@ -32,7 +32,7 @@ public static class CotizacionTramiteEndpoints
             return error is null ? Results.Ok(cotizacion) : Error(error);
         }).WithName("GetProcedureInstanceQuote");
 
-        grupo.MapPost("", async (
+        grupo.MapPost("/quote", async (
             Guid id,
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
             CotizarTramiteRequest? request,

@@ -10924,8 +10924,12 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Quote" }
-        "400": { description: tenant_requerido (Super Admin sin X-Tenant-Id)., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+        "400": { description: tenant_requerido (Super Admin sin X-Tenant-Id) o X-Tenant-Id que no es un uuid., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
         "401": { description: Sin sesión. }
+        "403":
+          description: family_permission_denied (sin permiso de ver esa familia de trámites).
+          content:
+            application/problem+json: { schema: { $ref: "#/components/schemas/FamilyPermissionProblem" } }
         "404": { description: tramite_no_encontrado | cotizacion_no_encontrada., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
     post:
       operationId: tramiteQuoteCreate
@@ -10942,7 +10946,8 @@ paths:
         - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: Id del trámite. }
         - { $ref: "#/components/parameters/TenantIdHeader" }
       requestBody:
-        required: true
+        required: false
+        description: Sin cuerpo equivale a currentQuoteId null.
         content:
           application/json:
             schema: { $ref: "#/components/schemas/CreateQuoteRequest" }
@@ -10954,9 +10959,15 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Quote" }
-        "400": { description: tenant_requerido (Super Admin sin X-Tenant-Id)., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+        "400": { description: "tenant_requerido (Super Admin sin X-Tenant-Id), X-Tenant-Id que no es un uuid o currentQuoteId que no es un uuid.", content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
         "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona)., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
-        "403": { description: network_write_forbidden (una cabeza de red no cotiza trámites de sus hijas)., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+        "403":
+          description: >
+            family_permission_denied (sin permiso de ver esa familia de trámites) | network_write_forbidden (una cabeza
+            de red no cotiza trámites de sus hijas).
+          content:
+            application/problem+json: { schema: { $ref: "#/components/schemas/FamilyPermissionProblem" } }
+            application/json: { schema: { $ref: "#/components/schemas/QuoteError" } }
         "404": { description: tramite_no_encontrado., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
         "409":
           description: >
@@ -30421,6 +30432,15 @@ components:
       properties:
         error: { type: string }
       required: [error]
+    FamilyPermissionProblem:
+      type: object
+      description: ProblemDetails con el código en `code`.
+      properties:
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code: { type: string, enum: [family_permission_denied] }
+      required: [status, code]
     QuoteLimitError:
       type: object
       properties:
