@@ -1,4 +1,5 @@
-// HU #15296 — filtros por columna, corregir TOTAL y marca de impuesto, contra un servidor simulado (spec §4 a §8).
+// HU #15296 — filtros por columna y marca de impuesto, contra un servidor simulado (spec §4, §5 y §8). El TOTAL se corrige en
+// «Editar fila»: `OtTarifarioFilasManuales.test.tsx`.
 // Uso de ejemplo: <ToastProvider><OtTarifarioSection transitOfficeId="ot-1" /></ToastProvider>
 import { act, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -19,7 +20,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 const GET_FILAS = `GET ${rutaTarifas(2026)}`;
-const PATCH = `PATCH ${rutaTarifas(2026, "/rows/f1")}`;
+const PUT_FILA = `PUT ${rutaTarifas(2026, "/rows/f1")}`;
 const PUT = `PUT ${rutaTarifas(2026, "/settings")}`;
 const SIN_PERMISO = "No tienes permiso para administrar el tarifario de este organismo.";
 const LAPIZ = "Editar TRASPASO · Fila base · CARRO";
@@ -75,7 +76,7 @@ const filtrarOpcion = async (columna: string, opcion: string) => {
 const abrirModal = async (nombre = LAPIZ) => {
   await tabla();
   await user.click(screen.getByLabelText(nombre));
-  return screen.getByRole("dialog", { name: "Editar TOTAL" });
+  return screen.getByRole("dialog", { name: "Editar fila" });
 };
 const campoTotal = () => screen.getByLabelText<HTMLInputElement>("TOTAL (pesos)");
 const escribirTotal = async (valor: string) => {
@@ -377,303 +378,6 @@ describe("§5 — marca de impuesto", () => {
   });
 });
 
-describe("§6 — modal Editar TOTAL", () => {
-  it("A-9: cuatro secciones, las 21 columnas y un solo campo editable, con el foco puesto", async () => {
-    montar();
-    const modal = await abrirModal();
-    expect(modal).toHaveTextContent("TRASPASO · Fila base · CARRO");
-    expect(within(modal).getAllByRole("heading", { level: 3 }).map((h) => h.textContent)).toEqual([
-      "Identificación", "Conceptos", "Total y control", "Documento",
-    ]);
-    const terminos = [...modal.querySelectorAll("dt")].map((d) => d.textContent);
-    expect([...terminos, "TOTAL"].sort()).toEqual(COLUMNAS_TARIFARIO.map((c) => c.encabezado).sort());
-    expect(modal.querySelectorAll("input, select, textarea, [role=switch], [role=combobox]")).toHaveLength(1);
-    expect(campoTotal()).toHaveFocus();
-    expect(campoTotal()).toBeRequired();
-    expect(campoTotal()).toHaveValue("155000");
-    expect(campoTotal()).toHaveAttribute("inputmode", "numeric");
-    expect(campoTotal()).toHaveAccessibleDescription("Pesos enteros, sin centavos. Con 0 la tarifa queda No disponible.");
-    const total = within(modal).getByRole("region", { name: "Total y control" });
-    expect(total.textContent?.replace(/\s/g, " ")).toContain("SUMA DE CONCEPTOS$ 155.000");
-    expect(total).toHaveTextContent("CONTROLOK");
-    expect(total).toHaveTextContent("El servidor los calcula al guardar.");
-    expect(within(modal).getByRole("region", { name: "Conceptos" })).toHaveTextContent("NO APLICA");
-  });
-
-  it.each([[null, ""], [0, "0"], [279000, "279000"]])("TOTAL %s abre el campo con «%s»", async (totalCop, valor) => {
-    servidor.estado.filas[2026] = [fila({ totalCop })];
-    montar();
-    await abrirModal();
-    expect(campoTotal()).toHaveValue(valor);
-  });
-
-  it("U-1: con el foco se ve lo escrito; al salir agrupa miles, y al volver se puede editar", async () => {
-    montar();
-    await abrirModal();
-    await escribirTotal("$ 1234567,00");
-    expect(campoTotal()).toHaveValue("$ 1234567,00");
-    await user.tab();
-    expect(campoTotal()).toHaveValue("1.234.567");
-    await user.click(campoTotal());
-    expect(campoTotal()).toHaveValue("1234567");
-  });
-
-  it.each([
-    ["279000,50", "Tiene centavos. Escribe pesos enteros."],
-    ["-5", "No se reconoce el valor. Escribe solo pesos enteros, por ejemplo 279.000."],
-    ["1234567890123", "El valor máximo es 999.999.999.999."],
-  ])("U-1: «%s» conserva el texto, se explica al salir y con Enter, y no se envía", async (texto, mensaje) => {
-    montar();
-    await abrirModal();
-    await escribirTotal(texto);
-    // Enter sin salir del campo también valida.
-    await user.keyboard("{Enter}");
-    expect(campoTotal()).toHaveAccessibleDescription(new RegExp(mensaje.replace(/\./g, "\\.")));
-    expect(campoTotal()).toBeInvalid();
-    expect(campoTotal()).toHaveValue(texto);
-    // Al corregir, el error se va; al salir con el mismo texto malo, vuelve.
-    await user.type(campoTotal(), "x");
-    expect(campoTotal()).toBeValid();
-    await user.keyboard("{Backspace}");
-    await user.tab();
-    expect(campoTotal()).toBeInvalid();
-    expect(campoTotal()).toHaveValue(texto);
-    expect(cuerpos("PATCH")).toHaveLength(0);
-  });
-
-  it("U-1: «Sin cambios» compara el valor, no el texto, y Enter envía el importe interpretado", async () => {
-    montar();
-    await abrirModal();
-    await escribirTotal("155.000,00");
-    await user.keyboard("{Enter}");
-    expect(campoTotal()).toHaveAccessibleDescription(/No hay cambios por guardar\./);
-    await escribirTotal("279.000,00");
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(cuerpos("PATCH")).toEqual([{ totalCop: 279000, rowVersion: 1 }]));
-  });
-
-  it("U-1: pegar varias celdas se rechaza sin tocar el campo; una celda con su salto final se admite", async () => {
-    montar();
-    await abrirModal();
-    for (const pegado of ["279.000\n155.000", "279.000\t155.000", "279.000\r\n155.000"]) {
-      await user.clear(campoTotal());
-      await user.type(campoTotal(), "7");
-      await user.paste(pegado);
-      expect(campoTotal()).toHaveValue("7");
-      expect(campoTotal()).toHaveAccessibleDescription(/No se reconoce el valor\./);
-    }
-    await user.clear(campoTotal());
-    await user.paste("279.000\r\n");
-    expect(campoTotal()).toBeValid();
-    await guardar();
-    await waitFor(() => expect(cuerpos("PATCH")).toEqual([{ totalCop: 279000, rowVersion: 1 }]));
-  });
-
-  it("A-10, A-13: de 0 a un valor envía solo totalCop y rowVersion, pinta la respuesta y conserva filtros y página", async () => {
-    servidor.estado.filas[2026] = doceFilas().map((f) => ({ ...f, totalCop: 0, controlStatus: "TOTAL EN CERO" }));
-    servidor.fijas.set(`PATCH ${rutaTarifas(2026, "/rows/f12")}`, () =>
-      json(200, fila({ id: "f12", templateProcedureCode: "COD12", totalCop: 279000, controlStatus: "REVISAR", rowVersion: 2 })),
-    );
-    montar();
-    await tabla();
-    await filtrarTexto("CÓDIGO TRÁMITE", "cod");
-    await user.click(screen.getAllByLabelText("Página siguiente")[0]);
-    const nombre = "Editar COD12 · Fila base · CARRO";
-    await abrirModal(nombre);
-    await escribirTotal("279000");
-    await guardar();
-    expect(await screen.findByText("TOTAL actualizado. La fila ya se puede usar al cotizar.")).toBeInTheDocument();
-    expect(cuerpos("PATCH")).toEqual([{ totalCop: 279000, rowVersion: 1 }]);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(await codigos()).toEqual(["COD11", "COD12"]);
-    expect(await celdaDe("Q", 1)).toHaveTextContent(/279\.000/);
-    expect(await celdaDe("S", 1)).toHaveTextContent("REVISAR");
-    expect(screen.getByText("Se muestran 12 de 12.")).toBeInTheDocument();
-    expect(boton(nombre)).toHaveFocus();
-    expect(servidor.contar("GET", rutaTarifas(2026))).toBe(1);
-  });
-
-  it("dos correcciones seguidas: la segunda envía el rowVersion de la respuesta", async () => {
-    montar();
-    await abrirModal();
-    await escribirTotal("200000");
-    await guardar();
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await abrirModal();
-    expect(campoTotal()).toHaveValue("200000");
-    await escribirTotal("210000");
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(cuerpos("PATCH")).toEqual([{ totalCop: 200000, rowVersion: 1 }, { totalCop: 210000, rowVersion: 2 }]);
-    expect(await celdaDe("Q")).toHaveTextContent(/210\.000/);
-    expect((await screen.findAllByText("TOTAL actualizado.")).length).toBeGreaterThan(0);
-  });
-
-  it("A-11: el TOTAL vacío no se envía", async () => {
-    montar();
-    const modal = await abrirModal();
-    await escribirTotal("");
-    await guardar();
-    expect(within(modal).getByRole("alert")).toHaveTextContent("Escribe el TOTAL en pesos.");
-    expect(campoTotal()).toBeInvalid();
-    expect(campoTotal()).toHaveAccessibleDescription(/Escribe el TOTAL en pesos\./);
-    expect(campoTotal()).toHaveFocus();
-    expect(cuerpos("PATCH")).toHaveLength(0);
-  });
-
-  it("A-11: sin cambios no se llama a la API; con 0, sí", async () => {
-    montar();
-    const modal = await abrirModal();
-    await guardar();
-    expect(within(modal).getByRole("alert")).toHaveTextContent("No hay cambios por guardar.");
-    expect(cuerpos("PATCH")).toHaveLength(0);
-    await escribirTotal("0");
-    await guardar();
-    expect(await screen.findByText("TOTAL actualizado.")).toBeInTheDocument();
-    expect(cuerpos("PATCH")).toEqual([{ totalCop: 0, rowVersion: 1 }]);
-  });
-
-  it("A-11: una fila sin TOTAL admite 0, porque vacío y 0 son distintos", async () => {
-    servidor.estado.filas[2026] = [fila({ totalCop: null })];
-    montar();
-    await abrirModal();
-    await escribirTotal("0");
-    await guardar();
-    await waitFor(() => expect(cuerpos("PATCH")).toEqual([{ totalCop: 0, rowVersion: 1 }]));
-  });
-
-  it.each([
-    ["total_obligatorio", "Escribe el TOTAL en pesos."],
-    ["total_invalido", "El TOTAL debe ser un número entero de 0 en adelante."],
-  ])("el 422 %s se muestra junto al campo", async (error, texto) => {
-    servidor.fijas.set(PATCH, () => json(422, { error }));
-    montar();
-    await abrirModal();
-    await escribirTotal("5");
-    await guardar();
-    await waitFor(() => expect(campoTotal()).toHaveAccessibleDescription(new RegExp(texto)));
-    expect(campoTotal()).toBeInvalid();
-  });
-
-  it.each([
-    ["500", () => json(500), "No se pudo actualizar el TOTAL. Inténtalo de nuevo."],
-    ["row_version_obligatorio", () => json(422, { error: "row_version_obligatorio" }), "No se pudo actualizar el TOTAL. Inténtalo de nuevo."],
-    ["red", () => Promise.reject(new TypeError("Failed to fetch")), "No se pudo actualizar el TOTAL. Inténtalo de nuevo."],
-    ["403", () => json(403), SIN_PERMISO],
-  ])("A-17: un fallo %s se explica en el modal, conserva lo escrito y se puede reintentar", async (_, respuesta, texto) => {
-    servidor.fijas.set(PATCH, respuesta);
-    montar();
-    const modal = await abrirModal();
-    await escribirTotal("279000");
-    await guardar();
-    const aviso = await within(modal).findByRole("alert");
-    expect(aviso).toHaveTextContent(texto);
-    // U-2: va en el pie, junto a los botones, y no en el cuerpo, que se desplaza.
-    expect(aviso.closest("form")).toBeNull();
-    expect(aviso.parentElement).toContainElement(boton("Guardar"));
-    expect(campoTotal()).toHaveValue("279.000");
-    servidor.fijas.clear();
-    await guardar();
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  });
-
-  it("guardando: el modal no se cierra y un doble clic envía una sola corrección", async () => {
-    let soltar: (r: Response) => void = () => undefined;
-    servidor.fijas.set(PATCH, () => new Promise<Response>((r) => (soltar = r)));
-    montar();
-    const modal = await abrirModal();
-    await escribirTotal("279000");
-    await user.dblClick(enDialogo().getByRole("button", { name: "Guardar" }));
-    expect(enDialogo().getByRole("button", { name: "Guardar" })).toHaveAttribute("aria-busy", "true");
-    expect(campoTotal()).toHaveAttribute("readonly");
-    await user.keyboard("{Escape}");
-    expect(modal).toBeInTheDocument();
-    expect(cuerpos("PATCH")).toHaveLength(1);
-    soltar(json(200, fila({ totalCop: 279000, rowVersion: 2 })));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-  });
-
-  it.each([
-    [409, "conflicto_concurrencia", "Otra persona cambió esta fila. Recarga para ver los datos actuales."],
-    [404, "fila_no_encontrada", "Esta fila ya no está en el tarifario vigente."],
-  ])("A-12: un %i deja el modal abierto con su texto y solo permite recargar", async (estado, error, texto) => {
-    servidor.fijas.set(PATCH, () => {
-      servidor.estado.filas[2026] = [fila({ totalCop: 999000, rowVersion: 7 })];
-      return json(estado, { error });
-    });
-    montar();
-    const modal = await abrirModal();
-    await escribirTotal("279000");
-    await guardar();
-    expect(await within(modal).findByRole("alert")).toHaveTextContent(texto);
-    expect(within(modal).queryByRole("button", { name: "Guardar" })).not.toBeInTheDocument();
-    // Enter en el campo tampoco reenvía.
-    await user.type(campoTotal(), "{Enter}");
-    expect(cuerpos("PATCH")).toHaveLength(1);
-    await user.click(within(modal).getByRole("button", { name: "Cerrar y recargar" }));
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(await screen.findByText(/999\.000/)).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Filas del tarifario" })).toHaveFocus();
-  });
-
-  it.each([
-    ["una variante", { variant: "Bloque 2" }, "Editar TRASPASO · Bloque 2 · CARRO"],
-    ["una fila sin tipo activo", { flitTypeRaw: "SIN TIPO ACTIVO", procedureTypeId: null }, LAPIZ],
-  ])("A-14: en %s el modal avisa que no se usa al cotizar", async (_, over, nombre) => {
-    servidor.estado.filas[2026] = [fila({ ...over, totalCop: 0 })];
-    montar();
-    const modal = await abrirModal(nombre);
-    expect(within(modal).getByRole("region", { name: "Total y control" })).toHaveTextContent(
-      "Puedes corregir el TOTAL, pero esta fila no se usa al cotizar.",
-    );
-    await escribirTotal("5000");
-    await guardar();
-    expect(await screen.findByText("TOTAL actualizado.")).toBeInTheDocument();
-  });
-
-  it("A-14: en una fila base con TOTAL en cero no hay aviso", async () => {
-    servidor.estado.filas[2026] = [fila({ totalCop: 0 })];
-    montar();
-    expect(await abrirModal()).not.toHaveTextContent("no se usa al cotizar");
-  });
-
-  it("A-18: con isQuotable del servidor, manda ese valor", async () => {
-    servidor.estado.filas[2026] = [fila({ totalCop: 0, isQuotable: false })];
-    servidor.fijas.set(PATCH, () => json(200, fila({ totalCop: 5000, rowVersion: 2, isQuotable: false })));
-    montar();
-    await abrirModal();
-    await escribirTotal("5000");
-    await guardar();
-    expect(await screen.findByText("TOTAL actualizado.")).toBeInTheDocument();
-  });
-
-  it("si la fila guardada deja de cumplir el filtro, desaparece y el foco pasa al título", async () => {
-    servidor.estado.filas[2026] = [
-      fila({ totalCop: 0, controlStatus: "TOTAL EN CERO" }),
-      fila({ id: "f2", templateProcedureCode: "OTRA", totalCop: 0, controlStatus: "TOTAL EN CERO" }),
-    ];
-    montar();
-    await tabla();
-    await filtrarOpcion("CONTROL", "TOTAL EN CERO");
-    await abrirModal();
-    await escribirTotal("279000");
-    await guardar();
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(await codigos()).toEqual(["OTRA"]);
-    expect(screen.getByRole("heading", { name: "Filas del tarifario" })).toHaveFocus();
-  });
-
-  it("A-19: Escape cierra sin guardar y devuelve el foco al lápiz", async () => {
-    montar();
-    await abrirModal();
-    await escribirTotal("279000");
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(boton(LAPIZ)).toHaveFocus();
-    expect(cuerpos("PATCH")).toHaveLength(0);
-  });
-});
-
 describe("la carga en curso no se pierde", () => {
   it("corregir un TOTAL, recargar tras un 409 y cambiar la marca conservan el archivo elegido", async () => {
     montar();
@@ -686,7 +390,7 @@ describe("la carga en curso no se pierde", () => {
     await escribirTotal("279000");
     await guardar();
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    servidor.fijas.set(PATCH, () => json(409, { error: "conflicto_concurrencia" }));
+    servidor.fijas.set(PUT_FILA, () => json(409, { error: "conflicto_concurrencia" }));
     await abrirModal();
     await escribirTotal("1");
     await guardar();
@@ -696,7 +400,8 @@ describe("la carga en curso no se pierde", () => {
     expect(boton("Previsualizar carga")).toBeEnabled();
   });
 
-  describe("CR-4: guardar relee el historial y la vista previa se bloquea solo si el servidor dice que quedó atrás", () => {
+  // HU #15319 (A.6): una fila guardada la bloquea al momento; la marca, cuando el servidor lo dice.
+  describe("CR-4: guardar relee el historial y la vista previa que quedó atrás se bloquea", () => {
     const VIEJA = "El tarifario cambió después de esta vista previa. Vuelve a previsualizar el archivo.";
     const LOTES = rutaTarifas(2026, "/imports");
     const corregir = async () => {
@@ -711,9 +416,9 @@ describe("la carga en curso no se pierde", () => {
     };
 
     it.each([
-      ["una fila", corregir, true], ["una fila", corregir, undefined],
-      ["la marca", marcar, true], ["la marca", marcar, undefined],
-    ])("al guardar %s (caso %#)", async (_, cambiar, isStale) => {
+      ["una fila", corregir, true, true], ["una fila", corregir, undefined, true],
+      ["la marca", marcar, true, true], ["la marca", marcar, undefined, false],
+    ])("al guardar %s (caso %#)", async (_, cambiar, isStale, bloquea) => {
       servidor.fijas.set(`POST ${rutaTarifas(2026, "/imports/preview")}`, () => {
         servidor.estado.lotes[2026] = [lote()];
         return json(200, lote());
@@ -729,7 +434,7 @@ describe("la carga en curso no se pierde", () => {
       await cambiar();
       await waitFor(() => expect(servidor.contar("GET", LOTES)).toBe(lecturas + 1));
       const vista = screen.getByRole("region", { name: "Vista previa" });
-      if (isStale) {
+      if (bloquea) {
         expect(await within(vista).findByText(VIEJA)).toBeInTheDocument();
         expect(within(vista).queryByRole("button", { name: "Confirmar carga" })).not.toBeInTheDocument();
       } else {

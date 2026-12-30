@@ -1,4 +1,4 @@
-// HU #15295, #15296 y #15318 (Feature #15281, Épica #15203) — SuperAdmin: tarifario de compañía por organismo y año.
+// HU #15295, #15296, #15318 y #15319 (Feature #15281, Épica #15203) — SuperAdmin: tarifario de compañía por organismo y año.
 // Contrato: contracts/openapi/core-api.v1.yaml (CompanyTariffYear, OtTariffImport, OtTariffRow). Los campos opcionales
 // (`?`) son los que el servidor aún no publica: si faltan, la pantalla no los pinta.
 // No usa `apiFetch` porque convierte `{ "error": "..." }` de un 422 en una validación vacía y pierde el código.
@@ -172,6 +172,40 @@ export interface OtTariffRow {
   updatedAt?: string;
 }
 
+/**
+ * Datos que se envían al crear o reemplazar una fila (HU #15319). El tipo, la suma, el CONTROL y el origen los pone el
+ * servidor.
+ */
+export type DatosFila = Pick<
+  OtTariffRow,
+  | "templateProcedureCode"
+  | "procedureName"
+  | "vehicleTariffClassId"
+  | "documentName"
+  | "flitTypeRaw"
+  | "organismRightsCop"
+  | "ministryRightsCop"
+  | "runtRightsCop"
+  | "cuplCop"
+  | "licenseOrPlateCop"
+  | "plateSpeciesCop"
+  | "plateIssueCop"
+  | "provisionalPermitCop"
+  | "taxiStickersCop"
+  | "operationCardCop"
+  | "totalCop"
+  | "sourcePage"
+  | "observation"
+> & { variant: string | null };
+
+/** Lo que se puede elegir al escribir una fila: solo valores activos. */
+export interface OpcionesTarifario {
+  procedureCodes: { code: string; name: string }[];
+  vehicleClasses: { id: string; code: string; name: string }[];
+  /** Tipos activos, más `SIN TIPO ACTIVO` y `VARIANTE`. */
+  flitTypes: { code: string; name: string }[];
+}
+
 export interface FilasTarifario {
   transitOfficeId: string;
   year: number;
@@ -303,14 +337,35 @@ export function confirmarTarifario(transitOfficeId: string, year: number, import
   );
 }
 
-/** Corrige el TOTAL de una fila (HU #15296). La respuesta trae el `rowVersion` para la siguiente corrección. */
-export function corregirTotalTarifario(
+/** Catálogos del formulario de filas (HU #15319). */
+export function listarOpcionesTarifario(signal?: AbortSignal): Promise<OpcionesTarifario> {
+  return solicitar<OpcionesTarifario>("GET", "/api/v1/admin/plataforma/ot-tariff-options", { signal });
+}
+
+const filaUna = (transitOfficeId: string, year: number, rowId: string) =>
+  `${base(transitOfficeId, year)}/rows/${encodeURIComponent(rowId)}`;
+
+export function crearFilaTarifario(transitOfficeId: string, year: number, datos: DatosFila): Promise<OtTariffRow> {
+  return solicitar<OtTariffRow>("POST", `${base(transitOfficeId, year)}/rows`, { json: datos });
+}
+
+/** Reemplaza la fila completa. La respuesta trae el `rowVersion` para el siguiente cambio. */
+export function actualizarFilaTarifario(
   transitOfficeId: string,
   year: number,
   rowId: string,
-  cambio: { totalCop: number; rowVersion: number },
+  datos: DatosFila & { rowVersion: number },
 ): Promise<OtTariffRow> {
-  return solicitar<OtTariffRow>("PATCH", `${base(transitOfficeId, year)}/rows/${encodeURIComponent(rowId)}`, { json: cambio });
+  return solicitar<OtTariffRow>("PUT", filaUna(transitOfficeId, year, rowId), { json: datos });
+}
+
+export function retirarFilaTarifario(
+  transitOfficeId: string,
+  year: number,
+  rowId: string,
+  rowVersion: number,
+): Promise<void> {
+  return solicitar<void>("DELETE", `${filaUna(transitOfficeId, year, rowId)}?rowVersion=${rowVersion}`);
 }
 
 /** Guarda si el organismo cobra impuesto o semaforización en el año (HU #15296). */

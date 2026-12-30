@@ -18,10 +18,17 @@ import { CobroAdicionalFormModal } from "./CobroAdicionalFormModal";
 import { COLUMNAS_COBRO_VIGENTE, nombreCobro } from "./columnas-cobros";
 import { cantidad, filtrosDe, RotuloMovil } from "./columnas-tarifario";
 import { RetirarCobroModal } from "./RetirarCobroModal";
+import { useDesfase } from "./useDesfase";
 
 const ACCESORES: AccesoresFiltro<OtAdditionalCharge> = {
   columnas: Object.fromEntries(COLUMNAS_COBRO_VIGENTE.map((c) => [c.id, c.texto])),
 };
+
+/** Los que cumplen el filtro: primero los que son aviso; dentro de cada grupo se respeta el orden del servidor. */
+function ordenar(cobros: OtAdditionalCharge[], condiciones: Parameters<typeof filtrarFilas>[1]): OtAdditionalCharge[] {
+  const cumplen = filtrarFilas(cobros, condiciones, "", ACCESORES);
+  return [...cumplen.filter((c) => c.isNotice), ...cumplen.filter((c) => !c.isNotice)];
+}
 
 type Dialogo = { tipo: "crear" } | { tipo: "editar" | "retirar"; cobro: OtAdditionalCharge };
 
@@ -51,8 +58,8 @@ export function CobrosAdicionalesSection({
   onReintentar: () => void;
   /** Un cobro se guardó o se retiró en el servidor. */
   onCambio: (cobros: OtAdditionalCharge[]) => void;
-  /** Vuelve a leer los cobros porque el que se usaba cambió en el servidor. */
-  onRecargar: () => void;
+  /** Vuelve a leer los cobros porque cambiaron en el servidor. */
+  onRecargar: (cambioElTarifario: boolean) => void;
   onSinAcceso: () => void;
   /** Lleva el foco al título cuando desaparece el control que lo tenía. */
   onEnfocarTitulo: () => void;
@@ -68,13 +75,14 @@ export function CobrosAdicionalesSection({
     onCambio: useCallback(() => setPage(1), [setPage]),
   });
   const { condiciones } = filtros;
-  // Primero los que son aviso; dentro de cada grupo se respeta el orden del servidor.
-  const visibles = useMemo(() => {
-    const cumplen = filtrarFilas(cobros, condiciones, "", ACCESORES);
-    return [...cumplen.filter((c) => c.isNotice), ...cumplen.filter((c) => !c.isNotice)];
-  }, [cobros, condiciones]);
+  const visibles = useMemo(() => ordenar(cobros, condiciones), [cobros, condiciones]);
 
-  const cerrar = () => setDialogo(null);
+  const desfase = useDesfase(onRecargar);
+
+  const cerrar = () => {
+    setDialogo(null);
+    desfase.ponerAlDia();
+  };
 
   function limpiarFiltros() {
     filtros.limpiar();
@@ -82,27 +90,26 @@ export function CobrosAdicionalesSection({
   }
 
   function alGuardar(anterior: OtAdditionalCharge | null, guardado: OtAdditionalCharge) {
-    cerrar();
-    onCambio(anterior ? cobros.map((c) => (c.id === anterior.id ? guardado : c)) : [...cobros, guardado]);
+    setDialogo(null);
+    const vigentes = anterior ? cobros.map((c) => (c.id === anterior.id ? guardado : c)) : [...cobros, guardado];
+    onCambio(vigentes);
     show(anterior ? "Cobro adicional actualizado." : "Cobro adicional creado.");
-    // El control que abrió el modal desaparece con el estado vacío, o si el cobro sale del filtro.
+    // El control que abrió el modal desaparece con el estado vacío o si el cobro sale del filtro o de la página. Si cambia el
+    // nombre del cobro, que es su etiqueta, se vuelve a montar.
     const sinDisparador = anterior
-      ? filtrarFilas([guardado], condiciones, "", ACCESORES).length === 0
+      ? nombreCobro(anterior) !== nombreCobro(guardado) || !pg.paginar(ordenar(vigentes, condiciones)).includes(guardado)
       : cobros.length === 0;
     if (sinDisparador) onEnfocarTitulo();
+    desfase.ponerAlDia();
   }
 
   function alRetirar(retirado: OtAdditionalCharge) {
-    cerrar();
+    setDialogo(null);
     onCambio(cobros.filter((c) => c.id !== retirado.id));
     show("Cobro adicional retirado.");
     onEnfocarTitulo();
+    desfase.ponerAlDia();
   }
-
-  const recargar = () => {
-    cerrar();
-    onRecargar();
-  };
 
   const columnas: DataTableColumn<OtAdditionalCharge>[] = [
     ...COLUMNAS_COBRO_VIGENTE.map((c, i) => ({
@@ -221,7 +228,7 @@ export function CobrosAdicionalesSection({
           cobro={dialogo.tipo === "editar" ? dialogo.cobro : null}
           onClose={cerrar}
           onGuardado={(guardado) => alGuardar(dialogo.tipo === "editar" ? dialogo.cobro : null, guardado)}
-          onRecargar={recargar}
+          onError={desfase.anotar}
           onSinAcceso={onSinAcceso}
         />
       )}
@@ -232,7 +239,7 @@ export function CobrosAdicionalesSection({
           cobro={dialogo.cobro}
           onClose={cerrar}
           onRetirado={() => alRetirar(dialogo.cobro)}
-          onRecargar={recargar}
+          onError={desfase.anotar}
           onSinAcceso={onSinAcceso}
         />
       )}

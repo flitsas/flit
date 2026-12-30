@@ -43,7 +43,7 @@ function anioInicial(pedido: string | null, lista: AniosTarifario): number | nul
   return anios.find((a) => String(a) === pedido) ?? anios.find((a) => a === lista.currentYear) ?? anios[0] ?? null;
 }
 
-/** Pestaña Tarifario del organismo: año, marca de impuesto, carga del Excel, filas vigentes, cobros adicionales e historial (HU #15295, #15296, #15318). */
+/** Pestaña Tarifario del organismo: año, marca de impuesto, carga del Excel, filas vigentes, cobros adicionales e historial (HU #15295, #15296, #15318, #15319). */
 export function OtTarifarioSection({ transitOfficeId }: { transitOfficeId: string }) {
   const router = useRouter();
   const search = useSearchParams();
@@ -235,6 +235,12 @@ function TarifarioDelAnio({
   const enfocarFilas = () => setFoco({ destino: "filas" });
   const enfocarCobros = () => setFoco({ destino: "cobros" });
 
+  /** Una fila o un cobro cambió: la vista previa se calculó con lo anterior y no se espera a que lo diga `isStale`. */
+  function alCambiarTarifario() {
+    if (preview || retomada) setBloqueo(TEXTO_PREVIEW_DESACTUALIZADA);
+    historial.recargar();
+  }
+
   function limpiar(siguiente: File | null = null) {
     // Una lectura pendiente no puede reaparecer después sobre lo que se elige ahora.
     lecturaRef.current?.abort();
@@ -403,14 +409,16 @@ function TarifarioDelAnio({
           setAbiertaElegida(true);
           setFoco({ destino: "zona" });
         }}
-        onFilaGuardada={(guardada) => {
-          filas.actualizar((d) => ({ ...d, items: d.items.map((f) => (f.id === guardada.id ? guardada : f)) }));
-          historial.recargar();
+        onCambio={(cambiar) => {
+          filas.actualizar((d) => ({ ...d, items: cambiar(d.items) }));
+          alCambiarTarifario();
         }}
-        onRecargar={() => {
+        onRecargar={(cambioElTarifario) => {
           filas.recargar();
           enfocarFilas();
+          if (cambioElTarifario) alCambiarTarifario();
         }}
+        onSinAcceso={onSinAcceso}
         onEnfocarTitulo={enfocarFilas}
         tituloRef={filasRef}
       />
@@ -423,13 +431,12 @@ function TarifarioDelAnio({
         onReintentar={cobros.recargar}
         onCambio={(vigentes) => {
           cobros.actualizar((d) => ({ ...d, items: vigentes }));
-          // La vista previa se calculó con los cobros anteriores: no se espera a que el servidor lo diga con `isStale`.
-          if (preview || retomada) setBloqueo(TEXTO_PREVIEW_DESACTUALIZADA);
-          historial.recargar();
+          alCambiarTarifario();
         }}
-        onRecargar={() => {
+        onRecargar={(cambioElTarifario) => {
           cobros.recargar();
           enfocarCobros();
+          if (cambioElTarifario) alCambiarTarifario();
         }}
         onSinAcceso={onSinAcceso}
         onEnfocarTitulo={enfocarCobros}

@@ -3,6 +3,7 @@ import { StatusBadge, type StatusTone } from "@/components/atom/StatusBadge";
 import type { CellAlign } from "@/components/atom/DataTable";
 import type { OrigenRegistro, OtTariffRow } from "@/lib/api/admin-ot-tarifario";
 import { formatCOP, groupThousands } from "@/lib/format/currency";
+import { formatFechaHora } from "@/lib/format/date";
 import type { ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
 
 /**
@@ -23,8 +24,8 @@ export interface ColumnaTarifario {
 }
 
 const VACIO = "—";
-const SIN_TIPO_ACTIVO = "SIN TIPO ACTIVO";
-const VARIANTE = "VARIANTE";
+export const SIN_TIPO_ACTIVO = "SIN TIPO ACTIVO";
+export const VARIANTE = "VARIANTE";
 const FILA_BASE = "Fila base";
 
 const TONO_CONTROL = new Map<string, StatusTone>([
@@ -174,6 +175,24 @@ export const ORIGEN: Record<OrigenRegistro, { label: string; tone: StatusTone }>
   manual: { label: "Manual", tone: "info" },
   import_edited: { label: "Importada y editada", tone: "info" },
 };
+
+/** Origen de una fila o un cobro y, si se hizo a mano, cuándo cambió por última vez. */
+export function CeldaOrigen({ origin, updatedAt }: { origin: OrigenRegistro; updatedAt?: string | null }) {
+  return (
+    <span className="inline-flex flex-col items-start gap-1">
+      <StatusBadge {...ORIGEN[origin]} />
+      {origin !== "import" && updatedAt && (
+        <span className="text-xs text-[color:var(--di-text-tertiary)]">{`Último cambio: ${formatFechaHora(updatedAt)}`}</span>
+      )}
+    </span>
+  );
+}
+
+/** No es de la plantilla: solo se monta si el servidor informa el origen de las filas (HU #15319). */
+export const COLUMNA_ORIGEN = columna("", "Origen", "origin", (f) => (f.origin ? ORIGEN[f.origin].label : VACIO), {
+  filtro: "seleccion",
+  celda: (f) => (f.origin ? <CeldaOrigen origin={f.origin} updatedAt={f.updatedAt} /> : VACIO),
+});
 
 /** Recuento de todas las filas del año, sin importar la página. */
 export function recuentoFilas(filas: readonly OtTariffRow[]): string {

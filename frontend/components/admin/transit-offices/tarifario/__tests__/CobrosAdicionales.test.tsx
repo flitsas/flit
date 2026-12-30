@@ -615,6 +615,37 @@ describe("B.4 — crear y editar", () => {
   });
 });
 
+describe("B.4 — foco al guardar", () => {
+  it.each([
+    ["Concepto", "Estampilla", "Estampilla · Todos, menos matrícula inicial · Todas"],
+    ["Trámites", "Traspaso", "Derechos municipales · Traspaso · Todas"],
+  ])("al cambiar %s, que forma el nombre del cobro, el foco pasa al título; si no cambia, sigue en el lápiz", async (dato, texto, nombre) => {
+    montar();
+    await editar();
+    await escribir(dato, texto);
+    await pulsar("Guardar");
+    await sinDialogo();
+    expect(await screen.findByLabelText(`Editar cobro ${nombre}`)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Cobros adicionales" })).toHaveFocus();
+    await editar(nombre);
+    await escribir("Observación", "otra");
+    await pulsar("Guardar");
+    await sinDialogo();
+    expect(screen.getByLabelText(`Editar cobro ${nombre}`)).toHaveFocus();
+  });
+
+  it("si deja de ser aviso y pasa a otra página, el foco pasa al título", async () => {
+    servidor.estado.cobros[2026] = [cobro(), ...Array.from({ length: 30 }, (_, i) => cobro({ id: `x${i}`, concept: `Cobro ${i}` }))];
+    montar();
+    await editar();
+    await user.click(dialogo().getByRole("radio", { name: "No aplica" }));
+    await pulsar("Guardar");
+    await sinDialogo();
+    await waitFor(() => expect(screen.queryByLabelText(`Editar cobro ${NOMBRE}`)).not.toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "Cobros adicionales" })).toHaveFocus();
+  });
+});
+
 describe("B.5 — retirar", () => {
   it("AC2: pide confirmación, identifica el cobro y lo quita de la lista", async () => {
     servidor.estado.cobros[2026] = [cobro(), cobro({ id: "c2", concept: "Otro" })];
@@ -743,5 +774,36 @@ describe("la carga en curso", () => {
     acciones().forEach((b) => expect(b).toBeDisabled());
     soltar(json(200, lote()));
     await waitFor(() => acciones().forEach((b) => expect(b).toBeEnabled()));
+  });
+
+  it.each([
+    ["editar", 409, "conflicto_concurrencia", true],
+    ["editar", 404, "cobro_no_encontrado", true],
+    ["editar", 409, "cobro_duplicado", false],
+    ["retirar", 409, "conflicto_concurrencia", true],
+  ])("CR-3 de #15319: al %s, tras un %i %s, Cancelar vuelve a leer los cobros", async (accion, estado, error, bloquea) => {
+    servidor.estado.lotes[2026] = [lote()];
+    servidor.fijas.set(`${accion === "editar" ? "PUT" : "DELETE"} ${COBROS}/c1`, () => json(estado, { error }));
+    montar();
+    await user.click(await screen.findByRole("button", { name: /^Retomar carga/ }));
+    expect(await screen.findByRole("button", { name: "Confirmar carga" })).toBeEnabled();
+    if (accion === "editar") {
+      await editar();
+      await escribir("Observación", "mía");
+      await pulsar("Guardar");
+    } else {
+      await abrirRetiro();
+      await pulsar("Retirar cobro");
+    }
+    await dialogo().findByRole("alert");
+    await pulsar("Cancelar");
+    if (!bloquea) await pulsar("Descartar cambios");
+    await sinDialogo();
+    await waitFor(() => expect(servidor.contar("GET", COBROS)).toBe(2));
+    expect(screen.getByRole("heading", { name: "Cobros adicionales" })).toHaveFocus();
+    const vista = within(screen.getByRole("region", { name: "Vista previa" }));
+    expect(vista.queryByText(/El tarifario cambió después de esta vista previa/) !== null).toBe(bloquea);
+    // Con un cambio ajeno en el tarifario, el historial también se vuelve a leer.
+    expect(servidor.contar("GET", rutaTarifas(2026, "/imports"))).toBe(bloquea ? 2 : 1);
   });
 });
