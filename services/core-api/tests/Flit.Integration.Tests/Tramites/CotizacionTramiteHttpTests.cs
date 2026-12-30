@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Nodes;
+using Flit.Integration.Tests.MarcaBlanca;
 using Flit.Integration.Tests.Postgres;
 using Flit.Integration.Tests.Tenancy;
 using Flit.Tramites.Application.UseCases.Avaluos;
@@ -11,9 +12,7 @@ using Flit.Tramites.Application.UseCases.Consultations;
 using Flit.Tramites.Domain.Integration;
 using Flit.Tramites.Domain.Tramites.Cotizacion;
 using FluentAssertions;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
@@ -28,15 +27,14 @@ namespace Flit.Integration.Tests.Tramites;
 /// Uso de ejemplo: <c>POST …/quote { "currentQuoteId": null }</c>.
 /// </summary>
 [Trait("Feature", "15284")]
-public sealed class CotizacionTramiteHttpTests(PostgresDatabaseFixture fixture) : PostgresTestBase(fixture)
+public sealed class CotizacionTramiteHttpTests(PostgresDatabaseFixture fixture, HostsPorClase hosts, CotizacionTramiteHttpTests.Dobles dobles)
+    : PostgresTestBase(fixture), IClassFixture<HostsPorClase>, IClassFixture<CotizacionTramiteHttpTests.Dobles>
 {
     private static readonly Guid Empresa = HierarchyScenario.X;
     private static readonly Guid Tramite = HierarchyScenario.DraftProcedureOf(Empresa);
     private static readonly string[] Centinelas = ["CENTINELAPLACA", "CENTINELAVIN", "CENTINELANUMERO"];
 
-    private readonly IConsultationProviderChainResolver _vehiculos = Substitute.For<IConsultationProviderChainResolver>();
-    private Func<Task<ConsultationResult>> _runt = () => Task.FromResult(Vehiculo());
-    private Func<Task> _alConsultarLoDemas = () => Task.CompletedTask;
+    private readonly Dobles _dobles = dobles.Reiniciar();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -44,34 +42,65 @@ public sealed class CotizacionTramiteHttpTests(PostgresDatabaseFixture fixture) 
         "kyverum_runt", "green", [new ConsultationCheck("soat", "SOAT", "ok", "prueba", null)],
         [new HydratedField("vehicle_class", clase, null), new HydratedField("plate", "CENTINELAPLACA", null), new HydratedField("vin", "CENTINELAVIN", null)]);
 
-    private WebApplicationFactory<Program> ConProveedoresDePrueba(
-        WebApplicationFactory<Program> original, bool habilitada = true, bool exigirPermisos = false)
-    {
-        _vehiculos.ConsultAsync(default, null!, null, default).ReturnsForAnyArgs(_ => _runt());
-        var multas = Substitute.For<IConsultationProvider>();
-        multas.ConsultAsync(null!, default).ReturnsForAnyArgs(_ => ResponderAsync(new ConsultationResult(
-            "verifik_simit", "yellow",
-            [new ConsultationCheck("multas", "Multas", "warn", "prueba", null, [new FineDetail("CENTINELANUMERO", null, 10_000m, null, null, null)])], [])));
-        var proveedores = Substitute.For<IConsultationProviderRegistry>();
-        proveedores.Resolve(null!).ReturnsForAnyArgs(multas);
-        var avaluos = Substitute.For<IAvaluoSugeridor>();
-        avaluos.SugerirAsync(default, default, null!, default).ReturnsForAnyArgs(
-            _ => ResponderAsync(new SuggestedCommercialValue(null, null, [AvaluoResult.Ok("fasecolda", 50_000_000)])));
-        return original.WithWebHostBuilder(b => b
-            .UseSetting("Cotizacion:Habilitada", habilitada ? "true" : "false")
-            .UseSetting("Security:ModulePermissionEnforcement:Enabled", exigirPermisos ? "true" : "false")
-            .ConfigureTestServices(s =>
-            {
-                s.AddScoped(_ => _vehiculos);
-                s.AddScoped(_ => proveedores);
-                s.AddScoped(_ => avaluos);
-            }));
-    }
+    /// <summary>Uno por configuración para toda la clase. Se pide después de <see cref="PrepararAsync"/>, que fija la conexión.</summary>
+    private WebApplicationFactory<Program> Host(bool habilitada = true, bool exigirPermisos = false) => hosts.Obtener(
+        Fixture,
+        new Dictionary<string, string?>
+        {
+            ["Cotizacion:Habilitada"] = habilitada ? "true" : "false",
+            ["Security:ModulePermissionEnforcement:Enabled"] = exigirPermisos ? "true" : "false",
+        },
+        _dobles.Registrar,
+        "cotizacion");
 
-    private async Task<T> ResponderAsync<T>(T respuesta)
+    /// <summary>Proveedores de prueba del host compartido. Cada prueba empieza con las respuestas, las llamadas y los cupos en cero.</summary>
+    public sealed class Dobles
     {
-        await _alConsultarLoDemas();
-        return respuesta;
+        private readonly LimitadoresPorPrueba _limitadores = new();
+        private readonly IConsultationProviderRegistry _proveedores = Substitute.For<IConsultationProviderRegistry>();
+        private readonly IAvaluoSugeridor _avaluos = Substitute.For<IAvaluoSugeridor>();
+
+        public Dobles()
+        {
+            Vehiculos.ConsultAsync(default, null!, null, default).ReturnsForAnyArgs(_ => Runt());
+            var multas = Substitute.For<IConsultationProvider>();
+            multas.ConsultAsync(null!, default).ReturnsForAnyArgs(_ => ResponderAsync(new ConsultationResult(
+                "verifik_simit", "yellow",
+                [new ConsultationCheck("multas", "Multas", "warn", "prueba", null, [new FineDetail("CENTINELANUMERO", null, 10_000m, null, null, null)])], [])));
+            _proveedores.Resolve(null!).ReturnsForAnyArgs(multas);
+            _avaluos.SugerirAsync(default, default, null!, default).ReturnsForAnyArgs(
+                _ => ResponderAsync(new SuggestedCommercialValue(null, null, [AvaluoResult.Ok("fasecolda", 50_000_000)])));
+            Reiniciar();
+        }
+
+        public IConsultationProviderChainResolver Vehiculos { get; } = Substitute.For<IConsultationProviderChainResolver>();
+
+        public Func<Task<ConsultationResult>> Runt { get; set; } = null!;
+
+        public Func<Task> AlConsultarLoDemas { get; set; } = null!;
+
+        public Dobles Reiniciar()
+        {
+            Runt = () => Task.FromResult(Vehiculo());
+            AlConsultarLoDemas = () => Task.CompletedTask;
+            Vehiculos.ClearReceivedCalls();
+            _limitadores.Reiniciar();
+            return this;
+        }
+
+        public void Registrar(IServiceCollection servicios)
+        {
+            servicios.AddScoped(_ => Vehiculos);
+            servicios.AddScoped(_ => _proveedores);
+            servicios.AddScoped(_ => _avaluos);
+            _limitadores.Registrar(servicios);
+        }
+
+        private async Task<T> ResponderAsync<T>(T respuesta)
+        {
+            await AlConsultarLoDemas();
+            return respuesta;
+        }
     }
 
     private async Task PrepararAsync()
@@ -144,13 +173,12 @@ public sealed class CotizacionTramiteHttpTests(PostgresDatabaseFixture fixture) 
     public async Task HU15304_15305_15306_CotizarRecotizarYLeer_SinTocarElTramite()
     {
         await PrepararAsync();
-        await using var original = new WebApplicationFactory<Program>();
-        await using var host = ConProveedoresDePrueba(original);
+        var host = Host();
         using var cliente = Cliente(host, Empresa);
         var antes = await HuellaDelTramiteAsync();
         var abiertas = new System.Collections.Concurrent.ConcurrentQueue<long>();
-        _alConsultarLoDemas = async () => abiertas.Enqueue(await TransaccionesAbiertasAsync());
-        _runt = async () =>
+        _dobles.AlConsultarLoDemas = async () => abiertas.Enqueue(await TransaccionesAbiertasAsync());
+        _dobles.Runt = async () =>
         {
             abiertas.Enqueue(await TransaccionesAbiertasAsync());
             return Vehiculo();
@@ -185,7 +213,7 @@ public sealed class CotizacionTramiteHttpTests(PostgresDatabaseFixture fixture) 
             [0, 0, 0, 0, 0, 0], "ninguna transacción queda abierta mientras responden el RUNT, el avalúo y los comparendos, en las dos");
         (await HuellaDelTramiteAsync()).Should().Be(antes, "ni el trámite, ni la venta, ni los campos, ni los consolidados cambian");
 
-        _runt = () => throw new InvalidOperationException("sin servicio");
+        _dobles.Runt = () => throw new InvalidOperationException("sin servicio");
         var caida = await CotizarAsync(cliente, new { currentQuoteId = segunda.Cuerpo["id"]!.GetValue<Guid>() });
         caida.Estado.Should().Be(503);
         caida.Cuerpo!["error"]!.GetValue<string>().Should().Be("runt_no_disponible");
@@ -230,11 +258,10 @@ public sealed class CotizacionTramiteHttpTests(PostgresDatabaseFixture fixture) 
                 SELECT '{Empresa}', {anio}, procedure_type_id, 80000 FROM tramites.procedure_instances WHERE id = '{Tramite}';
             UPDATE tramites.procedure_instances SET transit_office_id = '{organismo}' WHERE id = '{Tramite}';
             """);
-        _runt = () => Task.FromResult(Vehiculo("CLASE 15306"));
+        _dobles.Runt = () => Task.FromResult(Vehiculo("CLASE 15306"));
         try
         {
-            await using var original = new WebApplicationFactory<Program>();
-            await using var host = ConProveedoresDePrueba(original);
+            var host = Host();
             using var cliente = Cliente(host, Empresa);
 
             var cotizada = await CotizarAsync(cliente, new { });
@@ -256,7 +283,7 @@ public sealed class CotizacionTramiteHttpTests(PostgresDatabaseFixture fixture) 
             var leida = await LeerAsync(cliente.GetAsync(Ruta(Tramite), Ct));
             leida.Estado.Should().Be(200);
             JsonNode.DeepEquals(leida.Cuerpo, cotizada.Cuerpo).Should().BeTrue("{0} debe ser igual a {1}", leida.Cuerpo, cotizada.Cuerpo);
-            _vehiculos.ReceivedCalls().Should().ContainSingle("leer no consulta");
+            _dobles.Vehiculos.ReceivedCalls().Should().ContainSingle("leer no consulta");
         }
         finally
         {
@@ -270,12 +297,11 @@ public sealed class CotizacionTramiteHttpTests(PostgresDatabaseFixture fixture) 
     public async Task SF14_EnCursoYLimite_ConLaEsperaEnLaCabeceraYEnElCuerpo()
     {
         await PrepararAsync();
-        await using var original = new WebApplicationFactory<Program>();
-        await using var host = ConProveedoresDePrueba(original);
+        var host = Host();
         using var cliente = Cliente(host, Empresa);
         var espera = new TaskCompletionSource<ConsultationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var consultando = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _runt = () =>
+        _dobles.Runt = () =>
         {
             consultando.TrySetResult();
             return espera.Task;
@@ -306,8 +332,7 @@ public sealed class CotizacionTramiteHttpTests(PostgresDatabaseFixture fixture) 
     public async Task Accesos_YApagada()
     {
         await PrepararAsync();
-        await using var original = new WebApplicationFactory<Program>();
-        await using var host = ConProveedoresDePrueba(original);
+        var host = Host();
 
         using (var anonimo = host.CreateClient())
         {
@@ -355,12 +380,12 @@ public sealed class CotizacionTramiteHttpTests(PostgresDatabaseFixture fixture) 
             cotizar.Cuerpo!["error"]!.GetValue<string>().Should().Be("network_write_forbidden");
         }
 
-        _vehiculos.ReceivedCalls().Should().BeEmpty();
+        _dobles.Vehiculos.ReceivedCalls().Should().BeEmpty();
         (await EscalarAsync<long>("SELECT count(*) FROM tramites.procedure_instance_quotes")).Should().Be(0);
         using (var superAdmin = Cliente(host, HierarchyScenario.S, "SuperAdmin", cabecera: Empresa))
             (await CotizarAsync(superAdmin, new { })).Estado.Should().Be(200, "elige la empresa en la cabecera");
 
-        await using var apagado = ConProveedoresDePrueba(original, habilitada: false, exigirPermisos: true);
+        var apagado = Host(habilitada: false, exigirPermisos: true);
         using (var sinVer = Cliente(apagado, Empresa, otros: new Claim("permissions", "traspasos.read")))
         {
             foreach (var negada in new[] { await LeerAsync(sinVer.GetAsync(Ruta(Tramite), Ct)), await CotizarAsync(sinVer, new { }) })
