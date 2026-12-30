@@ -40,6 +40,16 @@ public sealed record CotizacionInsumos
     /// </summary>
     public required IReadOnlyList<AvaluoResult> Avaluos { get; init; }
 
+    /// <summary>Tipo de trámite cotizado; solo marca la celda usada de la matriz.</summary>
+    public required Guid TipoTramiteId { get; init; }
+
+    /// <summary>Tarifa de la empresa del trámite para el año y el tipo; null si no la tiene. 0 es «sin costo».</summary>
+    public required CotizacionTarifa? ServicioFlit { get; init; }
+
+    public required CotizacionSoat Soat { get; init; }
+
+    public required CotizacionComparendosInsumo Comparendos { get; init; }
+
     /// <summary><c>ConsultationResult.Simulado</c> de la consulta del vehículo.</summary>
     public required bool VehiculoSimulado { get; init; }
 
@@ -57,6 +67,15 @@ public sealed record CotizacionOrganismo
 
     /// <summary>Fila base cotizable del tipo, clase, organismo y año; null si no hay.</summary>
     public required CotizacionFilaOrganismo? Fila { get; init; }
+
+    /// <summary>Marca del organismo y año. Es un aviso: no suma.</summary>
+    public bool CobraImpuestoOSemaforizacion { get; init; }
+
+    /// <summary>Cobros vigentes del organismo y año. Son avisos: no suman (D-3).</summary>
+    public IReadOnlyList<CotizacionCobroAdicional> CobrosAdicionales { get; init; } = [];
+
+    /// <summary>Tipos activos con alguna fila cotizable del organismo y año; null si no hay.</summary>
+    public CotizacionMatriz? Matriz { get; init; }
 }
 
 /// <param name="TotalCop">TOTAL de la fila; null o 0 no cotiza.</param>
@@ -68,3 +87,91 @@ public sealed record CotizacionFilaOrganismo(
     IReadOnlyList<CotizacionConceptoOrganismo> Desglose);
 
 public sealed record CotizacionConceptoOrganismo(string Concepto, long? ValorCop);
+
+/// <param name="ClaseId">Null = el cobro vale para cualquier clase.</param>
+public sealed record CotizacionCobroAdicional(
+    string Concepto,
+    string? Aplica,
+    string? TextoTramites,
+    Guid? ClaseId,
+    string TipoValor,
+    long? ValorCop,
+    decimal? Tasa);
+
+public sealed record CotizacionMatriz(
+    IReadOnlyList<CotizacionMatrizClase> Clases,
+    IReadOnlyList<CotizacionMatrizFila> Filas);
+
+public sealed record CotizacionMatrizClase(Guid Id, string Codigo, string Nombre);
+
+public sealed record CotizacionMatrizFila(Guid TipoTramiteId, string Nombre, IReadOnlyList<CotizacionMatrizCelda> Celdas);
+
+/// <param name="Usada">La pone la calculadora; el valor de entrada se ignora.</param>
+public sealed record CotizacionMatrizCelda(Guid ClaseId, long TotalCop, bool Usada = false);
+
+/// <param name="Id">Fila de tarifa usada, si se conoce.</param>
+public sealed record CotizacionTarifa(long ValorCop, Guid? Id = null);
+
+public sealed record CotizacionSoat
+{
+    /// <summary><c>Status</c> del check <c>soat</c> del RUNT, tal cual; null si no vino.</summary>
+    public required string? EstadoCheck { get; init; }
+
+    /// <summary>El RUNT trae al menos un SOAT. Un proveedor responde <c>fail</c> también cuando no hay ninguno.</summary>
+    public required bool TieneRegistro { get; init; }
+
+    /// <summary>Búsqueda de la prima con <see cref="CilindrajeSoat.Leer"/>; solo cuenta si el SOAT está vencido.</summary>
+    public required CotizacionSoatTarifaEstado EstadoTarifa { get; init; }
+
+    /// <summary>Solo con <see cref="CotizacionSoatTarifaEstado.Disponible"/>.</summary>
+    public CotizacionTarifa? Tarifa { get; init; }
+}
+
+/// <summary>Los mismos casos de <c>SoatTariffLookupStatus</c>, que este proyecto no puede referenciar.</summary>
+public enum CotizacionSoatTarifaEstado
+{
+    SinCilindraje,
+    SinTramo,
+    SinTarifa,
+    Disponible,
+}
+
+public sealed record CotizacionComparendosInsumo
+{
+    /// <summary>La empresa y el organismo tienen inhabilitados los comparendos: no se consultó a nadie (CF-8).</summary>
+    public required bool Inhabilitados { get; init; }
+
+    /// <summary>Hay placa para consultar el vehículo.</summary>
+    public required bool TienePlaca { get; init; }
+
+    /// <summary>
+    /// Una por consulta hecha, también si falló. Una persona repetida en dos roles es una sola consulta con ambos:
+    /// si se duplicara, sus comparendos sin número sumarían dos veces.
+    /// </summary>
+    public required IReadOnlyList<ComparendosConsulta> Consultas { get; init; }
+}
+
+/// <param name="EstadoMultas">
+/// <c>Status</c> del check <c>multas</c>, tal cual; null si no vino, hubo excepción o se agotó el tiempo. Cualquier
+/// valor distinto de <c>ok</c> y <c>warn</c> cuenta como consulta fallida.
+/// </param>
+/// <param name="Comparendos"><c>Details</c> de ese check; null si no vino. No incluye acuerdos de pago.</param>
+public sealed record ComparendosConsulta(
+    IReadOnlyList<ComparendosRol> Roles,
+    string? EstadoMultas,
+    bool Simulada,
+    IReadOnlyList<ComparendoReportado>? Comparendos);
+
+public enum ComparendosRol
+{
+    Vehiculo,
+    Comprador,
+    Vendedor,
+}
+
+/// <summary>Número y valor tal como los da el proveedor; null si no vienen.</summary>
+public sealed record ComparendoReportado(string? Numero, decimal? Valor)
+{
+    /// <summary>Sin el número, para que no llegue a un log.</summary>
+    public override string ToString() => nameof(ComparendoReportado);
+}

@@ -122,7 +122,13 @@ public sealed class CotizadorOrganismoRetencionTests
     [Fact]
     public void Organismo_PorEncimaDelMaximo_FueraDeRango()
     {
-        var calcular = (long total) => ConOrganismo(o => o with { Fila = Fila(total) }).Rubro(Organismo);
+        // Sin los demás rubros, para que el máximo lo alcance solo el organismo.
+        var calcular = (long total) => (ConOrganismo(o => o with { Fila = Fila(total) }) with
+        {
+            Avaluos = [],
+            ServicioFlit = null,
+            Soat = SoatVencido(0),
+        }).Rubro(Organismo);
 
         calcular(999_999_999_999).ValorCop.Should().Be(999_999_999_999);
         calcular.Invoking(c => c(1_000_000_000_000)).Should().Throw<CotizacionFueraDeRangoException>();
