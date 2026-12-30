@@ -348,6 +348,7 @@ public sealed class LicenciaTransitoHandlerTests
             Filename = "consolidado_maestro_TRM.pdf",
             Mimetype = "application/pdf",
             StoragePath = "path/maestro",
+            Source = "system",
             UploadedAt = DateTimeOffset.UtcNow,
         });
         _repo.GetByIdWithAttachmentsAsync(id, tenantId, ct).Returns(instance);
@@ -355,7 +356,7 @@ public sealed class LicenciaTransitoHandlerTests
         var (result, error) = await _descargar.HandleAsync(id, tenantId, ct);
 
         error.Should().BeNull();
-        result!.Filename.Should().Be("consolidado_maestro_TRM.pdf");
+        result!.Filename.Should().Be("consolidado_maestro_TRM-2026-000300_SIN-PLACA.pdf");
     }
 
     [Fact]

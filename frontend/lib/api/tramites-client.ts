@@ -373,6 +373,11 @@ export class TramitesApiError extends Error {
   }
 }
 
+/** Bug #15315 — 409 de «Limpiar consolidado»: hay un PDF cargado a mano y falta confirmar que se descarta. */
+export function esConsolidadoManualSinConfirmar(err: unknown): boolean {
+  return err instanceof TramitesApiError && err.problem?.error === 'consolidado_manual_sin_confirmar';
+}
+
 /**
  * Duck-typing — 409 informativo de precedencia de envío de identidad (HU #11264/#11267).
  * El cuerpo trae `motivo` (IdentitySendConflictDto), no un ProblemDetails clásico.
@@ -2956,10 +2961,15 @@ export const tramitesClient = {
   // lib/tramites/admin-tramite-permissions.ts + hooks/usePermissions) — si una llamada se cuela sin
   // el slug, el backend sigue respondiendo 403.
 
-  /** HU #12158 — descarta el consolidado vigente (aunque lo haya cargado un admin) y lo regenera. */
-  adminLimpiarConsolidado: (instanceId: string, tenantId?: string) =>
-    request<ProcedureAttachment>(
-      `/api/v1/admin/tramites/${instanceId}/consolidado/limpiar`,
+  /**
+   * HU #12158 — descarta el consolidado vigente (aunque lo haya cargado un admin) y lo regenera.
+   * Bug #15315 — si el del organismo también se cargó a mano, lo rearma; `avisos` dice si no se pudo.
+   * Descartar un PDF cargado a mano exige `descartarManual`; sin él responde 409 (ver
+   * `esConsolidadoManualSinConfirmar`) y no lo descarta.
+   */
+  adminLimpiarConsolidado: (instanceId: string, tenantId?: string, descartarManual = false) =>
+    request<AdminLimpiarConsolidadoResult>(
+      `/api/v1/admin/tramites/${instanceId}/consolidado/limpiar${descartarManual ? '?descartarManual=true' : ''}`,
       { method: 'POST', headers: tenantHeader(tenantId) },
     ),
 
@@ -2975,7 +2985,8 @@ export const tramitesClient = {
     ),
 
   /**
-   * HU #12158 — registra un PDF externo como el consolidado del trámite (Source="user"). Multipart
+   * HU #12158 — registra un PDF externo como el consolidado del trámite (Source="user"), para el gestor
+   * y para el organismo (Bug #15315); `avisos` llega si el del organismo ya se radicó. Multipart
    * (campo `file`): NO usa `request()` (fija Content-Type: application/json) — mismo patrón que
    * `analyzeDocument`/`analyzeBatch` de este archivo.
    */
@@ -2983,7 +2994,7 @@ export const tramitesClient = {
     instanceId: string,
     file: File,
     tenantId?: string,
-  ): Promise<ProcedureAttachment> => {
+  ): Promise<AdminCargarConsolidadoResult> => {
     const form = new FormData();
     form.append('file', file);
     const res = await fetch(
@@ -2994,7 +3005,7 @@ export const tramitesClient = {
       const body = await res.text().catch(() => '');
       throw new TramitesApiError(res.status, problemMessage(res, body), parseProblem(body));
     }
-    return (await res.json()) as ProcedureAttachment;
+    return (await res.json()) as AdminCargarConsolidadoResult;
   },
 
   /** Bug #14604 — tipos de documento que el admin puede cargar en el trámite. */
@@ -3135,6 +3146,22 @@ export interface RegenerarMandatoAviso {
     | 'consolidado_fallo'
     | (string & {});
   mensaje: string;
+}
+
+/** Bug #15315 — respuesta 200 de `POST /api/v1/admin/tramites/{id}/consolidado/limpiar`. */
+export type AdminLimpiarConsolidadoResult = GenerarConsolidadoResult & {
+  /** `maestro_fallo` | `maestro_radicado_conservado`; vacío = gestor y organismo ven el de FLIT. */
+  avisos?: RegenerarMandatoAviso[];
+};
+
+/** Bug #15315 — respuesta 201 de `POST /api/v1/admin/tramites/{id}/consolidado/cargar`. */
+export interface AdminCargarConsolidadoResult {
+  attachmentId: string;
+  tipo: string;
+  filename: string;
+  sha256: string;
+  /** `maestro_radicado_conservado`; vacío = el organismo ve el mismo PDF. */
+  avisos?: RegenerarMandatoAviso[];
 }
 
 /** HU #14547 — respuesta 200 de `POST /api/v1/admin/tramites/{id}/mandato/regenerar`. */
