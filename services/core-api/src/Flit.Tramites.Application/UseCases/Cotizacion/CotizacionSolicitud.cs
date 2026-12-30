@@ -40,6 +40,15 @@ public sealed record CotizacionSolicitud
 
     public CotizacionModo Modo => TramiteId is null ? CotizacionModo.Simulacion : CotizacionModo.Tramite;
 
+    /// <summary>Cotizar con <paramref name="otra"/> daría lo mismo. La igualdad del record no compara las personas de las listas.</summary>
+    public bool MismosDatosQue(CotizacionSolicitud otra)
+    {
+        ArgumentNullException.ThrowIfNull(otra);
+        return this == otra with { Compradores = Compradores, Vendedores = Vendedores }
+            && Compradores.SequenceEqual(otra.Compradores)
+            && Vendedores.SequenceEqual(otra.Vendedores);
+    }
+
     public override string ToString() => $"{nameof(CotizacionSolicitud)} {Modo} {TramiteId}";
 }
 

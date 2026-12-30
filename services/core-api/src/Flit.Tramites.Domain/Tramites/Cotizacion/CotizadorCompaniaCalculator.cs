@@ -220,7 +220,9 @@ public static class CotizadorCompaniaCalculator
             }
             : NoDisponible(rubro, CotizacionMotivos.ConsultaSimulada);
 
-    private static CotizacionRubro Rubro(string concepto)
+    /// <summary>El rubro sin calcular: da el grupo, la etiqueta y la fuente, que dependen solo del concepto.</summary>
+    /// <param name="concepto">De <see cref="CotizacionConceptos"/>.</param>
+    public static CotizacionRubro Rubro(string concepto)
     {
         var (grupo, etiqueta, fuente) = concepto switch
         {
