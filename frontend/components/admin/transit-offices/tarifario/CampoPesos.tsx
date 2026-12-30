@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ClipboardEvent, type RefObject } from "react";
+import { useState, type ClipboardEvent, type HTMLAttributes, type RefObject } from "react";
 import {
   FIELD_ERROR_CLS,
   HINT_CLS,
@@ -10,30 +10,11 @@ import {
 } from "@/components/admin/plataforma/clases-tarifario/clases-tarifario-ui";
 import { groupThousands } from "@/lib/format/currency";
 import { ERROR_FORMATO, interpretarPesos } from "./interpretar-pesos";
+import { ERROR_PORCENTAJE, interpretarPorcentaje, textoPorcentaje } from "./interpretar-porcentaje";
 
-/**
- * Campo de pesos enteros. Con el foco muestra lo escrito tal cual; al salir agrupa miles si el valor es válido y, si no,
- * conserva el texto y avisa. Entrega texto: quien lo usa lo lee con {@link interpretarPesos}, también al enviar, porque
- * Enter no saca el foco. Vacío no es un error aquí.
- */
-export function CampoPesos({
-  id,
-  etiqueta,
-  etiquetaOculta = false,
-  valor,
-  onChange,
-  onError,
-  ayuda,
-  error,
-  obligatorio = false,
-  soloLectura = false,
-  anunciarError = true,
-  campoRef,
-}: {
+interface CampoNumeroProps {
   id: string;
   etiqueta: string;
-  /** La etiqueta queda solo para lectores de pantalla: en una tabla ya la da el encabezado. */
-  etiquetaOculta?: boolean;
   valor: string;
   /** Texto escrito, sin interpretar. */
   onChange: (texto: string) => void;
@@ -43,40 +24,90 @@ export function CampoPesos({
   error?: string;
   obligatorio?: boolean;
   soloLectura?: boolean;
-  /** `false`: el error se ve y describe el campo, pero no se anuncia al aparecer. */
-  anunciarError?: boolean;
   campoRef?: RefObject<HTMLInputElement | null>;
-}) {
+}
+
+/** Cómo se lee y se escribe un tipo de número. */
+interface Formato {
+  interpretar: (texto: string) => { tipo: "vacio" } | { tipo: "valido"; valor: number } | { tipo: "error"; mensaje: string };
+  /** Texto que se conserva al salir del campo. */
+  escribir: (valor: number) => string;
+  /** Texto que se ve sin el foco. */
+  mostrar: (valor: number) => string;
+  errorFormato: string;
+  teclado: HTMLAttributes<HTMLInputElement>["inputMode"];
+}
+
+const PESOS: Formato = {
+  interpretar: interpretarPesos,
+  escribir: String,
+  mostrar: (valor) => groupThousands(String(valor)),
+  errorFormato: ERROR_FORMATO,
+  teclado: "numeric",
+};
+const PORCENTAJE: Formato = {
+  interpretar: interpretarPorcentaje,
+  escribir: textoPorcentaje,
+  mostrar: textoPorcentaje,
+  errorFormato: ERROR_PORCENTAJE,
+  teclado: "decimal",
+};
+
+/** Campo de pesos enteros. Se lee con {@link interpretarPesos}. */
+export const CampoPesos = (props: CampoNumeroProps) => <CampoNumero {...props} formato={PESOS} />;
+/** Campo de porcentaje de 0 a 100. Se lee con {@link interpretarPorcentaje}, que entrega la fracción. */
+export const CampoPorcentaje = (props: CampoNumeroProps) => <CampoNumero {...props} formato={PORCENTAJE} />;
+
+/**
+ * Con el foco muestra lo escrito tal cual; al salir le da formato si el valor es válido y, si no, conserva el texto y
+ * avisa. Entrega texto: quien lo usa lo interpreta, también al enviar, porque Enter no saca el foco. Vacío no es un error
+ * aquí.
+ */
+function CampoNumero({
+  formato,
+  id,
+  etiqueta,
+  valor,
+  onChange,
+  onError,
+  ayuda,
+  error,
+  obligatorio = false,
+  soloLectura = false,
+  campoRef,
+}: CampoNumeroProps & { formato: Formato }) {
   const [enfocado, setEnfocado] = useState(false);
-  const pesos = interpretarPesos(valor);
-  const agrupado = pesos.tipo === "valido" ? groupThousands(String(pesos.valor)) : valor;
+  const leido = formato.interpretar(valor);
+  const conFormato = leido.tipo === "valido" ? formato.mostrar(leido.valor) : valor;
 
   function alSalir() {
     setEnfocado(false);
-    if (pesos.tipo === "error") onError(pesos.mensaje);
-    else if (pesos.tipo === "valido" && String(pesos.valor) !== valor) onChange(String(pesos.valor));
+    if (leido.tipo === "error") return onError(leido.mensaje);
+    if (leido.tipo === "vacio") return;
+    const escrito = formato.escribir(leido.valor);
+    if (escrito !== valor) onChange(escrito);
   }
 
   // El navegador quita los saltos al pegar en un campo de una línea: dos celdas de Excel quedarían como un solo número.
   function alPegar(e: ClipboardEvent) {
     if (!/[\n\r\t]/.test(e.clipboardData.getData("text").trim())) return;
     e.preventDefault();
-    onError(ERROR_FORMATO);
+    onError(formato.errorFormato);
   }
 
   const descripcion = [error && `${id}-error`, ayuda && `${id}-ayuda`].filter(Boolean).join(" ");
   return (
     <div>
-      <label htmlFor={id} className={etiquetaOculta ? "sr-only" : LABEL_CLS}>
+      <label htmlFor={id} className={LABEL_CLS}>
         {etiqueta}
       </label>
       <input
         id={id}
         ref={campoRef}
         type="text"
-        inputMode="numeric"
+        inputMode={formato.teclado}
         autoComplete="off"
-        value={enfocado ? valor : agrupado}
+        value={enfocado ? valor : conFormato}
         onChange={(e) => onChange(e.target.value)}
         onFocus={() => setEnfocado(true)}
         onBlur={alSalir}
@@ -88,7 +119,7 @@ export function CampoPesos({
         className={`${INPUT_CLS} ${error ? INPUT_ERROR_CLS : ""}`}
       />
       {error && (
-        <p id={`${id}-error`} role={anunciarError ? "alert" : undefined} className={FIELD_ERROR_CLS}>
+        <p id={`${id}-error`} role="alert" className={FIELD_ERROR_CLS}>
           {error}
         </p>
       )}

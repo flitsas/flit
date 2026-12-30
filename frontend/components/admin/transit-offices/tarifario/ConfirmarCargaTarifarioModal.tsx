@@ -10,6 +10,8 @@ import {
   mensajeErrorTarifario,
   type OtTariffImport,
 } from "@/lib/api/admin-ot-tarifario";
+import { cambioDeMarca } from "./AvisosPreviewTarifario";
+import { resumenCambiosManuales } from "./CambiosManualesPreview";
 import { contar } from "./columnas-tarifario";
 
 /** Con estos códigos el lote ya no se puede confirmar: reintentar no sirve. */
@@ -64,6 +66,8 @@ export function ConfirmarCargaTarifarioModal({
   }
 
   const { rowCount: n, insertedCount, updatedCount, retiredCount } = lote;
+  const manuales = resumenCambiosManuales(lote);
+  const marca = cambioDeMarca(lote);
   return (
     <Modal
       open
@@ -93,6 +97,12 @@ export function ConfirmarCargaTarifarioModal({
         {(updatedCount > 0 || retiredCount > 0) && (
           <InlineAlert tone="warning" vivo={false}>
             {`El archivo reemplaza todo el tarifario vigente de ${anio}, también los valores corregidos a mano.`}
+          </InlineAlert>
+        )}
+        {manuales && <p>{manuales}</p>}
+        {marca && (
+          <InlineAlert tone="warning" vivo={false}>
+            {marca}
           </InlineAlert>
         )}
         {aviso && (
