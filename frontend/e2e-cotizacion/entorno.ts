@@ -22,11 +22,16 @@ if (!/^flit_e2e_[a-z0-9_]+$/.test(PG.db)) throw new Error(`Base no permitida par
 export const USUARIOS = {
   superA: { email: "e2e.super.a@flit.local", nombre: "E2E Super A", rol: "SuperAdmin" },
   superB: { email: "e2e.super.b@flit.local", nombre: "E2E Super B", rol: "SuperAdmin" },
-  salida: { email: "e2e.super.salida@flit.local", nombre: "E2E Super Salida", rol: "SuperAdmin" },
   sinPermiso: { email: "e2e.radicador@empresa.local", nombre: "E2E Radicador", rol: "Radicador" },
+  gestor: { email: "e2e.gestor@empresa.local", nombre: "E2E Gestor", rol: "Radicador" },
+  consulta: { email: "e2e.consulta@empresa.local", nombre: "E2E Solo Consulta", rol: "E2E_Consulta" },
+  ajeno: { email: "e2e.ajeno@otra.local", nombre: "E2E Gestor Ajeno", rol: "Radicador", empresa: "0ad1c0de-0000-4000-8000-000000000001" },
 } as const;
 export type Rol = keyof typeof USUARIOS;
 
+/** Empresas ficticias que siembra la API: la de los usuarios de prueba y otra distinta. */
+export const OTRA_EMPRESA = USUARIOS.ajeno.empresa;
+
 /** Organismos del catálogo RUNT que siembra la API; las tarifas de las pruebas son inventadas. */
-export const OT = { id: "ba575641-ea48-5cd2-ac51-ebba02584ba5", codigo: "5631000" };
-export const OT2 = { id: "69f48545-a7cf-5201-9198-6e3b3fab9a99", codigo: "5266000" };
+export const OT = { id: "ba575641-ea48-5cd2-ac51-ebba02584ba5", codigo: "5631000", nombre: "STRIA TTOyTTE MCPAL SABANETA" };
+export const OT2 = { id: "69f48545-a7cf-5201-9198-6e3b3fab9a99", codigo: "5266000", nombre: "STRIA TTEyTTO ENVIGADO" };

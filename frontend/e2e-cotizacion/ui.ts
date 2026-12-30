@@ -3,10 +3,16 @@ import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { CARPETA_CAPTURAS } from "./entorno";
 
-export async function capturar(page: Page, info: TestInfo, paso: string) {
+/** Con `zona` captura ese bloque completo, aunque no quepa en la ventana. */
+export async function capturar(page: Page, info: TestInfo, paso: string, zona?: Locator) {
   const dir = join(CARPETA_CAPTURAS, info.titlePath[0].replace(/\W+/g, "-"), info.title.replace(/[^\w.-]+/g, "_").slice(0, 80));
   mkdirSync(dir, { recursive: true });
-  await page.screenshot({ path: join(dir, `${paso.replace(/[^\w.-]+/g, "_")}.png`) });
+  const path = join(dir, `${paso.replace(/[^\w.-]+/g, "_")}.png`);
+  const ventana = page.viewportSize();
+  if (!zona || !ventana) return void (await page.screenshot({ path }));
+  await page.setViewportSize({ width: ventana.width, height: 3200 });
+  await zona.screenshot({ path });
+  await page.setViewportSize(ventana);
 }
 
 export async function sinDesborde(page: Page) {
@@ -47,9 +53,9 @@ export async function conPeticion(page: Page, metodo: string, ruta: RegExp, acci
 }
 
 /** Cuenta las escrituras que salen mientras dura la acción. */
-export async function escrituras(page: Page, accion: () => Promise<unknown>) {
+export async function escrituras(page: Page, accion: () => Promise<unknown>, ruta = "/api/v1/admin/") {
   const vistas: string[] = [];
-  const anotar = (r: Request) => ["POST", "PUT", "PATCH", "DELETE"].includes(r.method()) && r.url().includes("/api/v1/admin/") && vistas.push(`${r.method()} ${new URL(r.url()).pathname}`);
+  const anotar = (r: Request) => ["POST", "PUT", "PATCH", "DELETE"].includes(r.method()) && r.url().includes(ruta) && vistas.push(`${r.method()} ${new URL(r.url()).pathname}`);
   page.on("request", anotar);
   await accion();
   await page.waitForTimeout(500);
@@ -60,14 +66,15 @@ export async function escrituras(page: Page, accion: () => Promise<unknown>) {
 const PNPM = resolve(__dirname, "../../node_modules/.pnpm");
 let fuenteAxe: string | undefined;
 
-/** Violaciones de axe (WCAG 2.1 AA) del contenido propio de la pantalla: `regla: objetivo`. */
+/** Violaciones de axe (WCAG 2.1 AA) de la pantalla: `regla: objetivo`. Excluye solo el pie general de la aplicación, ajeno a esta épica. */
 export async function axe(page: Page, alcance = "main") {
   fuenteAxe ??= readFileSync(join(PNPM, readdirSync(PNPM).find((d) => d.startsWith("axe-core@"))!, "node_modules/axe-core/axe.min.js"), "utf8");
   await page.waitForTimeout(400); // transiciones de entrada: a media opacidad el contraste da falsos positivos
   await page.evaluate(fuenteAxe);
   return page.evaluate(async (sel) => {
     const motor = (window as unknown as { axe: { run: (c: unknown, o: unknown) => Promise<{ violations: { id: string; nodes: { target: string[]; failureSummary?: string }[] }[] }> } }).axe;
-    const r = await motor.run(document.querySelector(sel) ?? document, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] });
+    const pie = [...document.querySelectorAll("footer.border-t")].filter((f) => !f.closest('[role="dialog"]'));
+    const r = await motor.run({ include: [document.querySelector(sel) ?? document.documentElement], exclude: pie }, { runOnly: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] });
     return r.violations.flatMap((v) => v.nodes.slice(0, 3).map((n) => `${v.id}: ${n.target.join(" ")} :: ${(n.failureSummary ?? "").replace(/\s+/g, " ").slice(0, 220)}`));
   }, alcance);
 }

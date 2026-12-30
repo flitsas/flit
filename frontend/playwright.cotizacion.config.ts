@@ -1,7 +1,7 @@
 import { defineConfig, devices } from "playwright/test";
 
 /**
- * Épica #15203 — suite E2E de la cotización del trámite (F1 a F3): navegador, gateway, core-api y PostgreSQL reales.
+ * Épica #15203 — suite E2E de la cotización del trámite (F1 a F5): navegador, gateway, core-api y PostgreSQL reales; proveedores simulados.
  * Un worker: la sesión es única por usuario y los años tarifarios son globales. Cómo levantarla: `e2e-cotizacion/README.md`.
  */
 const SALIDA = process.env.E2E_SALIDA ?? "E:/flit/tmp/e2e-15203";
