@@ -50,7 +50,11 @@ public static class AuditoriaEndpoints
     private static Task<IResult> DeLaEmpresa(string? entidad, string? entidadId, DateOnly? desde, DateOnly? hasta, int? pagina, int? tamano, Guid? empresa, UsuarioActual usuario, ComparendosDb db, CancellationToken ct)
     {
         var tenant = usuario.EmpresaLectura(empresa, obligatoria: true);
-        return Listar(Filtrar(db.AuditoriasConfiguracion.AsNoTracking().Where(a => a.TenantId == tenant), entidad, entidadId, desde, hasta), pagina, tamano, ct);
+        var q = db.AuditoriasConfiguracion.AsNoTracking().Where(a => a.TenantId == tenant);
+        // Lo que FLIT mira o programa desde sus pantallas de administración (plataforma, seguimiento diario) queda registrado, pero es interno.
+        if (!usuario.EsSuperAdmin)
+            q = q.Where(a => a.Entidad != LecturasSuperAdmin.Entidad || !a.EntidadId.Contains("/admin/"));
+        return Listar(Filtrar(q, entidad, entidadId, desde, hasta), pagina, tamano, ct);
     }
 
     /// <summary><c>empresa</c> vacía y <c>global=true</c>: solo lo global; con empresa: esa empresa; sin nada: todo.</summary>

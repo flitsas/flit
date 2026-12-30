@@ -50,7 +50,7 @@ public sealed partial class ServicioReportes
             .GroupBy(l => new { Dia = l.InicioEn.AddHours(ColombiaTime.Offset.TotalHours).Date, l.Canal, l.TenantId })
             .Select(g => new
             {
-                g.Key.Dia, g.Key.Canal, g.Key.TenantId, N = g.Count(), Error = g.Count(l => l.Resultado == ResultadoCiclo.Fallido),
+                g.Key.Dia, g.Key.Canal, g.Key.TenantId, N = g.Count(), Error = g.Count(l => l.Resultado != ResultadoCiclo.Exitoso),
                 Obtenidos = g.Sum(l => l.CantidadObtenidas), Nuevos = g.Sum(l => l.CantidadNuevas),
             })
             .ToListAsync(ct).ConfigureAwait(false);

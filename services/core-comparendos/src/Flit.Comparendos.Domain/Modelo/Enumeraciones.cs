@@ -319,6 +319,9 @@ public enum TipoComunicacion
 
     /// <summary>Frente 6: el informe gerencial en PDF que la empresa programó por correo.</summary>
     InformeProgramado,
+
+    /// <summary>HU #15277: el seguimiento diario de una empresa. Interno de FLIT: va sin empresa, como las alertas.</summary>
+    SeguimientoDiario,
 }
 
 /// <summary>Solo correo en la primera entrega; WhatsApp y SMS quedan en el backlog [Excel C11].</summary>

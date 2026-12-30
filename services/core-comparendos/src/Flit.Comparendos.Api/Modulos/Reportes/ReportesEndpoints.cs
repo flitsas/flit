@@ -22,6 +22,7 @@ public static class ReportesEndpoints
         g.MapGet("/gestion", Gestion).RequirePermiso(Permisos.ReportesVer);
         g.MapGet("/dp", Dp).RequirePermiso(Permisos.ReportesVer);
         api.MapGet("/admin/reportes/plataforma", Plataforma).RequireAuthorization(AutorizacionExtensions.PoliticaSuperAdmin);
+        SeguimientoDiario.SeguimientoEndpoints.Map(api);
         OperacionEndpoints.Map(api);
         InformeGerencialEndpoints.Map(g);
         GerenteEndpoints.Map(g);

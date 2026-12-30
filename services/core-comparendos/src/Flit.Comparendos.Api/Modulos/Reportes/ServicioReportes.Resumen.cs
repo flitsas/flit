@@ -60,8 +60,9 @@ public sealed partial class ServicioReportes
         var ingesta = await db.LogMigracion.AsNoTracking().Where(l => l.InicioEn >= hace24h).GroupBy(_ => 1).Select(g => new
         {
             N = g.Count(),
-            Error = g.Count(l => l.Resultado == ResultadoCiclo.Fallido),
-            Empresas = g.Where(l => l.Resultado == ResultadoCiclo.Fallido).Select(l => l.TenantId).Distinct().Count(),
+            // HU #15276: «Parcial» también es una consulta con error (falló una parte y no se sabe si faltan comparendos).
+            Error = g.Count(l => l.Resultado != ResultadoCiclo.Exitoso),
+            Empresas = g.Where(l => l.Resultado != ResultadoCiclo.Exitoso).Select(l => l.TenantId).Distinct().Count(),
         }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
 
         // Por día de Colombia, como filtra /mensajes?desde=: así la cifra es la que muestra la lista al hacer clic.

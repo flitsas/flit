@@ -72,12 +72,23 @@ public sealed class ConsultaProgramada
 
 /// <summary>
 /// Frente 6 — envío periódico por correo del informe gerencial en PDF de UNA empresa. Es una tabla aparte de
-/// <see cref="ConsultaProgramada"/>: no depende de ninguna consulta guardada.
+/// <see cref="ConsultaProgramada"/>: no depende de ninguna consulta guardada. Desde la HU #15277 también guarda los envíos del
+/// seguimiento diario, que son internos de FLIT: quien lea esta tabla filtra siempre por <see cref="Tipo"/>.
 /// </summary>
 public sealed class InformeProgramado
 {
+    public const string Gerencial = "gerencial";
+    public const string Seguimiento = "seguimiento";
+
     public Guid Id { get; set; }
     public Guid TenantId { get; set; }
+
+    /// <summary><see cref="Gerencial"/> (lo programa la empresa) o <see cref="Seguimiento"/> (solo el SuperAdmin de FLIT).</summary>
+    public string Tipo { get; set; } = Gerencial;
+
+    /// <summary>Solo seguimiento: hasta dónde llegó el último envío programado que quedó en la cola de salida. El siguiente empieza ahí.</summary>
+    public DateTimeOffset? CubiertoHasta { get; set; }
+
     public Guid CreadoPor { get; set; }
 
     /// <summary>«semanal» o «mensual».</summary>

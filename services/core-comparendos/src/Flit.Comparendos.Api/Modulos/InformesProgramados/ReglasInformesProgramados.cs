@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Flit.Comparendos.Api.Modulos.ConsultasPersonalizadas;
 using Flit.Comparendos.Api.Modulos.Plantillas;
 using Flit.Comparendos.Api.Persistence.Modelo;
+using Flit.Comparendos.Api.Plataforma;
 using Flit.Comparendos.Domain.Tiempo;
 
 namespace Flit.Comparendos.Api.Modulos.InformesProgramados;
@@ -16,15 +17,21 @@ public static partial class ReglasInformes
     public const int MaxPorEmpresa = 10;
     public const string AsuntoPorDefecto = "Informe gerencial · {{empresa}} · {{fecha}}";
     public const string CuerpoPorDefecto = "Adjuntamos el informe gerencial de {{empresa}} ({{periodo}}).";
+    public const string AsuntoSeguimiento = "Seguimiento de Comparendos · {{empresa}} · {{fecha}}";
     public const string FalloGeneracion = "No se pudo generar el informe gerencial.";
 
     /// <summary>Cuánto puede atrasarse el trabajo y seguir contando el envío con la fecha en que estaba programado.</summary>
     internal static readonly TimeSpan AtrasoMaximo = TimeSpan.FromHours(6);
 
-    public static ProgramacionValida Validar(GuardarInformeProgramadoRequest? p) =>
-        Programaciones.Validar(p is null
+    public static ProgramacionValida Validar(GuardarInformeProgramadoRequest? p, string tipo = InformeProgramado.Gerencial)
+    {
+        // El seguimiento cubre pocos días y su texto es el mensaje del día: ni mensual ni con un cuerpo propio.
+        if (tipo == InformeProgramado.Seguimiento && p is not null)
+            p = p.Periodicidad == Programaciones.Mensual ? throw new ReglaException("PERIODICIDAD_INVALIDA", "El seguimiento se programa por días de la semana.") : p with { Cuerpo = null };
+        return Programaciones.Validar(p is null
             ? null
             : new GuardarProgramacionRequest(p.Id, Guid.Empty, p.Periodicidad, DiaSemana: null, p.DiaMes, p.Hora, p.Destinatarios, p.Activa, p.Cc, p.DiasSemana, p.Asunto, p.Cuerpo));
+    }
 
     public static DateTimeOffset Proxima(InformeProgramado p, DateTimeOffset ahora) =>
         Programaciones.ProximaConDias(p.Periodicidad, p.DiasSemana, p.DiaMes, p.Hora, ahora);
@@ -67,11 +74,11 @@ public static partial class ReglasInformes
     };
 
     /// <summary>El asunto con sus variables, en texto plano y de una sola línea (se limpia también después de reemplazar).</summary>
-    public static string Asunto(string? asunto, string empresa, DateOnly desde, DateOnly hasta)
+    public static string Asunto(string? asunto, string empresa, DateOnly desde, DateOnly hasta, string porDefecto = AsuntoPorDefecto)
     {
         var valores = Valores(empresa, desde, hasta);
         string Armar(string texto) => Variable().Replace(texto, m => valores[m.Groups[1].Value]);
-        return CuerpoCorreo.LimpiarAsunto(Armar(CuerpoCorreo.LimpiarAsunto(asunto) ?? AsuntoPorDefecto)) ?? "Informe gerencial";
+        return CuerpoCorreo.LimpiarAsunto(Armar(CuerpoCorreo.LimpiarAsunto(asunto) ?? porDefecto)) ?? (porDefecto == AsuntoSeguimiento ? "Seguimiento de Comparendos" : "Informe gerencial");
     }
 
     /// <summary>El cuerpo saneado (como el del Frente 7) con sus variables ya codificadas, en una sola pasada.</summary>
@@ -85,6 +92,6 @@ public static partial class ReglasInformes
     {
         ArgumentNullException.ThrowIfNull(p);
         return new(p.Id, p.Periodicidad, p.DiaMes, p.DiasSemana, p.Hora.ToString("HH:mm", CultureInfo.InvariantCulture), p.Destinatarios, p.Cc, p.Asunto, p.Cuerpo,
-            p.Activa, PeriodoTexto(p.Periodicidad, p.DiasSemana), p.UltimaEjecucion, p.ProximaEjecucion, p.UltimoResultado, programadoPor);
+            p.Activa, p.Tipo == InformeProgramado.Seguimiento ? "Desde el envío anterior" : PeriodoTexto(p.Periodicidad, p.DiasSemana), p.UltimaEjecucion, p.ProximaEjecucion, p.UltimoResultado, programadoPor);
     }
 }
