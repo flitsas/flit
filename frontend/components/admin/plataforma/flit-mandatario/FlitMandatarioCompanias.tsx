@@ -265,7 +265,12 @@ function Confirmacion({
         {cambio && <p className="font-semibold">{cambio}</p>}
         {preview.operation === "none" && <p>{preview.companyName} ya está asociada a {mandatario}.</p>}
         {preview.offices.length === 0 ? (
-          <p>{preview.companyName} no tiene organismos hoy. La asignación valdrá para los que se agreguen.</p>
+          <p>
+            {preview.companyName} no tiene organismos hoy.{" "}
+            {quitar
+              ? "Si se le agregan, el Mandatario de FLIT ya no firmará allí."
+              : "La asignación valdrá para los que se agreguen."}
+          </p>
         ) : (
           <table className={`${CARDLIST_TABLE} table-fixed`} aria-label="Quién firma hoy y quién firmará">
             <thead>
@@ -294,6 +299,7 @@ function Confirmacion({
                     {!o.replaced && (
                       <StatusBadge
                         tone="neutral"
+                        wrap
                         label={`No se reemplaza: ${o.assignmentMode === "open" ? "abierto" : "institucional"}`}
                       />
                     )}

@@ -1187,6 +1187,7 @@ export function MandatoOtConfigForm({
     {resetRuleRow ? (
       <CompanyVolverDefaultModal
         companyName={resetRuleRow.companyName}
+        officeAssignmentMode={office.assignmentMode}
         busy={savingCompanyId !== null}
         error={ruleError}
         onConfirm={() => void handleResetCompanyRule(resetRuleRow)}
