@@ -1,7 +1,7 @@
 import { expect, type Page } from "playwright/test";
 import { cargar, crearAnio, llamar } from "./api";
 import { lit, sql } from "./db";
-import { OT, OTRA_EMPRESA } from "./entorno";
+import { OT, OTRA_EMPRESA, type Rol } from "./entorno";
 import { ponerPersona, ponerVehiculo, type Vehiculo } from "./escenarios";
 import { excelLibro, type FilaExcel } from "./excel";
 import { conPeticion } from "./ui";
@@ -19,8 +19,8 @@ const filas = (organismo: number): FilaExcel[] => [
   { codigo: "CAMBIO_COLOR", tipo: "CAMBIO_COLOR", organismo: 95_000, runt: 20_000 },
 ];
 
-const empresaPropia = () => sql("SELECT home_tenant_id FROM identity.users WHERE email = 'e2e.gestor@empresa.local'")[0][0];
-const tipo = (codigo: string) => sql(`SELECT id FROM tramites.procedure_types WHERE code = ${lit(codigo)}`)[0][0];
+export const empresaPropia = () => sql("SELECT home_tenant_id FROM identity.users WHERE email = 'e2e.gestor@empresa.local'")[0][0];
+export const tipo = (codigo: string) => sql(`SELECT id FROM tramites.procedure_types WHERE code = ${lit(codigo)}`)[0][0];
 
 async function exigir(que: string, r: Promise<{ status: number; texto: string }>) {
   const { status, texto } = await r;
@@ -76,9 +76,10 @@ let consecutivo = 0;
 /**
  * Traspaso de un automóvil con los pasos previos al Resumen completos, para abrir el asistente en él. Placa, documentos y
  * nombres son inventados. `vehiculo` cambia lo que responden los proveedores; por omisión: SOAT vencido, sin comparendos.
+ * Fuera de Traspaso no hay vendedor: el dueño es el comprador. Con `vin` el trámite no lleva placa, como una matrícula nueva.
  */
 export function crearTramite(o: {
-  vehiculo?: Vehiculo; venta?: number | null; estado?: string; empresa?: string; tipo?: string; vendedorNit?: boolean; paso?: string;
+  vehiculo?: Vehiculo; venta?: number | null; estado?: string; empresa?: string; tipo?: string; vendedorNit?: boolean; paso?: string; vin?: string;
 } = {}): TramitePrueba {
   consecutivo += 1;
   const n = String((Date.now() + consecutivo) % 100_000).padStart(5, "0");
@@ -86,8 +87,11 @@ export function crearTramite(o: {
   const placa = `Z${String.fromCharCode(65 + Math.floor(letras / 26), 65 + (letras % 26))}${n.slice(2)}`;
   const [comprador, vendedor] = [`9001${n}`, `9002${n}`];
   const empresa = o.empresa ?? empresaPropia();
-  ponerVehiculo(placa, {
-    clase: "AUTOMOVIL", organismo: OT.nombre, cilindraje: 1300, modelo: 2020, soat: "vencido", fasecolda: 38_000_000, ...o.vehiculo,
+  const idTipo = tipo(o.tipo ?? "TRASPASO_STANDARD");
+  const traspaso = (o.tipo ?? "TRASPASO_STANDARD").startsWith("TRASPASO");
+  const dueno = traspaso ? vendedor : comprador;
+  ponerVehiculo(o.vin ?? placa, {
+    vin: o.vin, clase: "AUTOMOVIL", organismo: OT.nombre, cilindraje: 1300, modelo: 2020, soat: "vencido", fasecolda: 38_000_000, ...o.vehiculo,
   });
   ponerPersona(comprador, []);
   ponerPersona(vendedor, []);
@@ -100,18 +104,20 @@ export function crearTramite(o: {
   const [[id, radicado]] = sql(`BEGIN;
     CREATE TEMP TABLE nuevo ON COMMIT DROP AS SELECT uuidv7() AS id;
     INSERT INTO tramites.procedure_instances (id, tenant_id, procedure_type_id, status, transit_office_id, created_by_user_id, external_ref, origin, reference_number, consecutivo, current_step)
-      SELECT id, ${lit(empresa)}, ${lit(tipo(o.tipo ?? "TRASPASO_STANDARD"))}, 'borrador', ${lit(OT.id)},
+      SELECT id, ${lit(empresa)}, ${lit(idTipo)}, 'borrador', ${lit(OT.id)},
         (SELECT id FROM identity.users WHERE email = 'e2e.gestor@empresa.local'), ${lit(`E2E-${n}`)}, NULL, '', NULL, ${lit(o.paso ?? "fur")} FROM nuevo;
     ${actor("comprador", "BUYER", comprador)};
-    ${actor("vendedor", "OWNER", vendedor, o.vendedorNit)};
+    ${traspaso ? `${actor("vendedor", "OWNER", vendedor, o.vendedorNit)};` : ""}
     INSERT INTO tramites.procedure_instance_field_values (tenant_id, procedure_instance_id, field_key, value_text)
-      SELECT ${lit(empresa)}, id, k, v FROM nuevo, (VALUES ('plate', ${lit(placa)}), ('owner_document_type', ${lit(o.vendedorNit ? "NIT" : "CC")}), ('owner_document_number', ${lit(vendedor)}),
+      SELECT ${lit(empresa)}, id, k, v FROM nuevo, (VALUES (${o.vin ? `'vin', ${lit(o.vin)}` : `'plate', ${lit(placa)}`}), ('owner_document_type', ${lit(o.vendedorNit ? "NIT" : "CC")}), ('owner_document_number', ${lit(dueno)}),
         ('vehicle_class', 'AUTOMOVIL'), ('vehicle_year', '2020'), ('vehicle_engine_displacement', '1300'), ('transit_office_name', ${lit(OT.nombre)}), ('transit_office_id', ${lit(OT.id)})) c(k, v);
     ${o.venta === null ? "" : `INSERT INTO tramites.procedure_instance_commercial (tenant_id, procedure_instance_id, valor_venta, causal) SELECT ${lit(empresa)}, id, ${o.venta ?? 40_000_000}, 'COMPRAVENTA' FROM nuevo;`}
     INSERT INTO tramites.procedure_instance_preflight_snapshots (tenant_id, procedure_instance_id, overall, checks) SELECT ${lit(empresa)}, id, 'green', '[]' FROM nuevo;
     INSERT INTO tramites.procedure_instance_prenda (tenant_id, procedure_instance_id, decision) SELECT ${lit(empresa)}, id, 'sin_prenda' FROM nuevo;
     INSERT INTO tramites.procedure_instance_attachments (tenant_id, procedure_instance_id, tipo, filename, mimetype, size_bytes, sha256, storage_path)
-      SELECT ${lit(empresa)}, id, t, t || '.pdf', 'application/pdf', 1, repeat('0', 64), 'e2e/' || t FROM nuevo, unnest(ARRAY[${documentos.map(lit).join(",")}]) t;
+      SELECT ${lit(empresa)}, id, t, t || '.pdf', 'application/pdf', 1, repeat('0', 64), 'e2e/' || t FROM nuevo, (SELECT unnest(ARRAY[${documentos.map(lit).join(",")}]) UNION
+        SELECT d.code FROM tramites.procedure_document_requirements r JOIN tramites.document_types d ON d.id = r.document_type_id
+        WHERE r.is_mandatory AND r.procedure_type_id = ${lit(idTipo)}) x(t);
     INSERT INTO tramites.procedure_instance_biometric_validations (tenant_id, procedure_instance_id, party_role, name, document_type, document_number, email, status, token_hash, expires_at, validated_at, valid_until)
       SELECT ${lit(empresa)}, nuevo.id, a.actor_type, a.full_name, a.document_type, a.document_number, a.email, 'aprobado', md5(random()::text) || md5(random()::text), now() + interval '1 day', now(), now() + interval '30 days'
       FROM nuevo JOIN tramites.procedure_instance_actors a ON a.procedure_instance_id = nuevo.id;
@@ -159,3 +165,19 @@ export const sumar = (q: { lines: { status: string; amountCop: number | null }[]
 export const rubro = (q: { lines: { concept: string; status: string; amountCop: number | null; reasonCode: string | null; warning: string | null }[] }, concepto: string) =>
   q.lines.find((l) => l.concept === concepto)!;
 export const pesos = (n: number) => `$ ${n.toLocaleString("es-CO")}`;
+
+export const rutaConciliacion = (id: string) => `${rutaCotizacion(id)}/reconciliations`;
+
+/** Trámite aprobado con su cotización guardada. */
+export async function crearAprobado(o?: Parameters<typeof crearTramite>[0]) {
+  const t = crearTramite(o);
+  const r = await llamar("superA", "POST", rutaCotizacion(t.id), { currentQuoteId: null }, t.empresa);
+  if (r.status !== 200) throw new Error(`cotizar: HTTP ${r.status} ${r.texto}`);
+  ponerEstado(t.id, "aprobado");
+  return { t, cotizacion: r.json };
+}
+
+export const conciliar = (t: TramitePrueba, quoteId: string, invoiceAmountCop: number | null, currentReconciliationId: string | null = null, rol: Rol = "superA") =>
+  llamar(rol, "POST", rutaConciliacion(t.id), { quoteId, currentReconciliationId, invoiceAmountCop }, t.empresa);
+
+export const conciliacion = (p: Page) => p.getByRole("group", { name: "Conciliación con el organismo" });

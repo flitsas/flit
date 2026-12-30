@@ -86,3 +86,27 @@ export async function elegir(campo: Locator, texto: string | RegExp) {
   const lista = campo.page().getByRole("option", { name: texto });
   await lista.first().click();
 }
+
+/** Anchos de los bloques de la cotización, en claro y oscuro. */
+export const VISTAS_TRAMITE = [
+  { nombre: "375", ancho: 375, alto: 667 },
+  { nombre: "768", ancho: 768, alto: 1024 },
+  { nombre: "1023", ancho: 1023, alto: 768 },
+  { nombre: "1024", ancho: 1024, alto: 768 },
+  { nombre: "1440", ancho: 1440, alto: 900 },
+  { nombre: "zoom-200", ancho: 720, alto: 450 }, // 1440x900 al 200 %
+  { nombre: "1440-oscuro", ancho: 1440, alto: 900, oscuro: true },
+  { nombre: "375-oscuro", ancho: 375, alto: 667, oscuro: true },
+];
+
+/** Partes del bloque que se salen de él sin estar en una caja con desplazamiento propio. */
+export const salidos = (p: Page, selector: string) =>
+  p.evaluate((sel) => {
+    const zona = document.querySelector(sel)!;
+    const borde = zona.getBoundingClientRect().right + 1;
+    return [...zona.querySelectorAll<HTMLElement>("*")].filter((e) => {
+      const r = e.getBoundingClientRect();
+      const caja = e.parentElement?.closest('[role="region"][tabindex="0"]');
+      return r.width > 1 && r.right > borde && !(caja && zona.contains(caja));
+    }).map((e) => `${e.tagName} ${(e.textContent ?? "").trim().slice(0, 50)} ${Math.round(e.getBoundingClientRect().right - borde)}px`).slice(0, 5);
+  }, selector);
