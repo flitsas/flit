@@ -223,22 +223,7 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
         oldRows.ForEach(x => OtTariffRowMapping.Retire(x, now, actorId, import.Id));
-
-        // Sin hoja de cobros, o con la hoja vacía, los cobros vigentes no se tocan (§3.6).
-        List<TransitOfficeAdditionalCharge> newCharges = [];
-        if (import.AdditionalChargeCount > 0)
-        {
-            newCharges = await _context.TransitOfficeAdditionalCharges
-                .Where(x => x.ImportId == import.Id)
-                .ToListAsync(cancellationToken)
-                .ConfigureAwait(false);
-            var oldCharges = await _context.TransitOfficeAdditionalCharges
-                .Where(x => x.TransitOfficeId == import.TransitOfficeId && x.TariffYear == import.TariffYear && x.IsCurrent)
-                .ToListAsync(cancellationToken)
-                .ConfigureAwait(false);
-            oldCharges.ForEach(x => OtAdditionalChargeRepository.Retire(x, now, actorId, import.Id));
-        }
-
+        var newCharges = await ReplaceChargesAsync(import, actorId, now, cancellationToken).ConfigureAwait(false);
         await SaveAsync(cancellationToken).ConfigureAwait(false);
 
         foreach (var row in newRows)
@@ -256,7 +241,39 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
         }
 
         await ApplyTaxFlagAsync(import, actorId, now, cancellationToken).ConfigureAwait(false);
+        MarkConfirmed(import, newRows, oldRows, actorId, now);
+        await SaveAsync(cancellationToken).ConfigureAwait(false);
+    }
 
+    /// <summary>
+    /// Retira los cobros vigentes y devuelve los del lote, aún sin publicar. Sin hoja de cobros, o con la hoja
+    /// vacía, los vigentes no se tocan (§3.6).
+    /// </summary>
+    private async Task<List<TransitOfficeAdditionalCharge>> ReplaceChargesAsync(
+        TransitOfficeTariffImport import, Guid? actorId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (import.AdditionalChargeCount is null or 0)
+            return [];
+
+        var newCharges = await _context.TransitOfficeAdditionalCharges
+            .Where(x => x.ImportId == import.Id)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var oldCharges = await _context.TransitOfficeAdditionalCharges
+            .Where(x => x.TransitOfficeId == import.TransitOfficeId && x.TariffYear == import.TariffYear && x.IsCurrent)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        oldCharges.ForEach(x => OtAdditionalChargeRepository.Retire(x, now, actorId, import.Id));
+        return newCharges;
+    }
+
+    private static void MarkConfirmed(
+        TransitOfficeTariffImport import,
+        List<TransitOfficeTariffRow> newRows,
+        List<TransitOfficeTariffRow> oldRows,
+        Guid? actorId,
+        DateTimeOffset now)
+    {
         var current = oldRows.Select(Grain).ToHashSet();
         var updated = newRows.Count(r => current.Contains(Grain(r)));
         import.Status = "confirmed";
@@ -268,7 +285,6 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
         import.ConfirmedBy = actorId;
         import.UpdatedAt = now;
         import.UpdatedBy = actorId;
-        await SaveAsync(cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>SI o NO actualizan la marca; POR_CONFIRMAR, o un archivo sin ella, la conservan (AC4).</summary>
@@ -343,59 +359,16 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
         Guid id, Guid transitOfficeId, short year, OtTariffPreviewDraft draft, CancellationToken cancellationToken)
     {
         var parsed = draft.Parsed;
-        var currentRows = await (
-                from row in _context.TransitOfficeTariffRows.AsNoTracking()
-                join cls in _context.VehicleTariffClasses.AsNoTracking() on row.VehicleTariffClassId equals cls.Id
-                where row.TransitOfficeId == transitOfficeId && row.TariffYear == year && row.IsCurrent
-                orderby row.TemplateProcedureCode, row.Variant, cls.Code
-                select new { row, cls.Code })
-            .ToListAsync(cancellationToken)
-            .ConfigureAwait(false);
+        var currentRows = await LoadCurrentRowsAsync(transitOfficeId, year, cancellationToken).ConfigureAwait(false);
         var chargesTax = await _context.TransitOfficeYearSettings.AsNoTracking()
             .AnyAsync(
                 x => x.TransitOfficeId == transitOfficeId && x.TariffYear == year && x.ChargesTaxOrSemaforizacion,
                 cancellationToken)
             .ConfigureAwait(false);
-
-        var manual = OtTariffImportComparison
-            .ManualRowChanges(
-                currentRows.Select(x => new OtTariffCurrent<OtTariffRowDraft>(x.row.Id, x.row.Origin, x.Code, OtTariffRowMapping.ToDraft(x.row))),
-                draft.Rows)
-            .ToList();
-        if (draft.Charges.Count > 0)
-        {
-            var currentCharges = await OtAdditionalChargeRepository
-                .LoadAsync(
-                    _context,
-                    x => x.TransitOfficeId == transitOfficeId && x.TariffYear == year && x.IsCurrent,
-                    cancellationToken)
-                .ConfigureAwait(false);
-            manual.AddRange(OtTariffImportComparison.ManualChargeChanges(
-                currentCharges.Select(x =>
-                    new OtTariffCurrent<OtAdditionalChargeDraft>(x.Id, x.Origin, x.VehicleClassCode, x.Data)),
-                draft.Charges));
-        }
-
+        var manual = await ManualChangesAsync(transitOfficeId, year, currentRows, draft, cancellationToken)
+            .ConfigureAwait(false);
         var incoming = draft.Rows.Select(r => r.Grain).ToHashSet();
-        var updated = currentRows.Count(x => incoming.Contains(Grain(x.row)));
-        var byControl = draft.Rows.CountBy(r => r.Parsed.ControlStatus, StringComparer.Ordinal)
-            .ToDictionary(StringComparer.Ordinal);
-        var fileFlag = ToBool(parsed.TaxFlag);
-        var notices = new OtTariffPreviewNotices
-        {
-            ControlCounts = new(
-                byControl.GetValueOrDefault(OtTariffControl.Ok),
-                byControl.GetValueOrDefault(OtTariffControl.SinDesglose),
-                byControl.GetValueOrDefault(OtTariffControl.TotalEnCero),
-                byControl.GetValueOrDefault(OtTariffControl.FaltaTotal),
-                byControl.GetValueOrDefault(OtTariffControl.Revisar)),
-            TaxFlag = new(parsed.TaxFlag, chargesTax, fileFlag is { } value && value != chargesTax),
-            UnrecognizedTypes = draft.UnrecognizedTypes.Take(OtTariffTemplateCatalog.MaxUnrecognizedTypes).ToList(),
-            UnrecognizedTypesTruncated = draft.UnrecognizedTypes.Count > OtTariffTemplateCatalog.MaxUnrecognizedTypes,
-            ManualChanges = manual.Take(OtTariffTemplateCatalog.MaxManualChanges).ToList(),
-            ManualChangesTruncated = manual.Count > OtTariffTemplateCatalog.MaxManualChanges,
-            Warnings = Warnings(draft),
-        };
+        var updated = currentRows.Count(x => incoming.Contains(x.Data.Grain));
 
         return new TransitOfficeTariffImport
         {
@@ -422,7 +395,71 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
             BaseFingerprint = await OtTariffLock
                 .FingerprintAsync(_context, transitOfficeId, year, cancellationToken)
                 .ConfigureAwait(false),
-            PreviewNotices = JsonSerializer.Serialize(notices, NoticesJson),
+            PreviewNotices = JsonSerializer.Serialize(Notices(draft, manual, chargesTax), NoticesJson),
+        };
+    }
+
+    private async Task<List<OtTariffCurrent<OtTariffRowDraft>>> LoadCurrentRowsAsync(
+        Guid transitOfficeId, short year, CancellationToken cancellationToken)
+    {
+        var rows = await (
+                from row in _context.TransitOfficeTariffRows.AsNoTracking()
+                join cls in _context.VehicleTariffClasses.AsNoTracking() on row.VehicleTariffClassId equals cls.Id
+                where row.TransitOfficeId == transitOfficeId && row.TariffYear == year && row.IsCurrent
+                orderby row.TemplateProcedureCode, row.Variant, cls.Code
+                select new { row, cls.Code })
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return rows
+            .Select(x => new OtTariffCurrent<OtTariffRowDraft>(x.row.Id, x.row.Origin, x.Code, OtTariffRowMapping.ToDraft(x.row)))
+            .ToList();
+    }
+
+    /// <summary>Lo hecho o editado a mano que el archivo cambia o retira: primero filas, luego cobros.</summary>
+    private async Task<List<OtTariffManualChange>> ManualChangesAsync(
+        Guid transitOfficeId,
+        short year,
+        List<OtTariffCurrent<OtTariffRowDraft>> currentRows,
+        OtTariffPreviewDraft draft,
+        CancellationToken cancellationToken)
+    {
+        var manual = OtTariffImportComparison.ManualRowChanges(currentRows, draft.Rows).ToList();
+        if (draft.Charges.Count == 0)
+            return manual;
+
+        var currentCharges = await OtAdditionalChargeRepository
+            .LoadAsync(
+                _context,
+                x => x.TransitOfficeId == transitOfficeId && x.TariffYear == year && x.IsCurrent,
+                cancellationToken)
+            .ConfigureAwait(false);
+        manual.AddRange(OtTariffImportComparison.ManualChargeChanges(
+            currentCharges.Select(x =>
+                new OtTariffCurrent<OtAdditionalChargeDraft>(x.Id, x.Origin, x.VehicleClassCode, x.Data)),
+            draft.Charges));
+        return manual;
+    }
+
+    private static OtTariffPreviewNotices Notices(
+        OtTariffPreviewDraft draft, List<OtTariffManualChange> manual, bool chargesTax)
+    {
+        var byControl = draft.Rows.CountBy(r => r.Parsed.ControlStatus, StringComparer.Ordinal)
+            .ToDictionary(StringComparer.Ordinal);
+        var taxFlag = draft.Parsed.TaxFlag;
+        return new OtTariffPreviewNotices
+        {
+            ControlCounts = new(
+                byControl.GetValueOrDefault(OtTariffControl.Ok),
+                byControl.GetValueOrDefault(OtTariffControl.SinDesglose),
+                byControl.GetValueOrDefault(OtTariffControl.TotalEnCero),
+                byControl.GetValueOrDefault(OtTariffControl.FaltaTotal),
+                byControl.GetValueOrDefault(OtTariffControl.Revisar)),
+            TaxFlag = new(taxFlag, chargesTax, ToBool(taxFlag) is { } value && value != chargesTax),
+            UnrecognizedTypes = draft.UnrecognizedTypes.Take(OtTariffTemplateCatalog.MaxUnrecognizedTypes).ToList(),
+            UnrecognizedTypesTruncated = draft.UnrecognizedTypes.Count > OtTariffTemplateCatalog.MaxUnrecognizedTypes,
+            ManualChanges = manual.Take(OtTariffTemplateCatalog.MaxManualChanges).ToList(),
+            ManualChangesTruncated = manual.Count > OtTariffTemplateCatalog.MaxManualChanges,
+            Warnings = Warnings(draft),
         };
     }
 
