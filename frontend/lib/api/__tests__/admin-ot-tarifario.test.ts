@@ -3,16 +3,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as sesion from "@/lib/auth/session";
 import {
+  actualizarCobroAdicional,
   confirmarTarifario,
   corregirTotalTarifario,
+  crearCobroAdicional,
   crearAnioTarifario,
   detallesError,
   guardarMarcaImpuesto,
   listarAniosTarifario,
   listarCargasTarifario,
+  listarCobrosAdicionales,
   listarFilasTarifario,
   mensajeErrorTarifario,
+  obtenerCargaTarifario,
   previsualizarTarifario,
+  retirarCobroAdicional,
 } from "../admin-ot-tarifario";
 import { ApiError } from "../types";
 
@@ -76,6 +81,37 @@ describe("rutas del contrato", () => {
     expect(ultima().ruta).toBe("/api/v1/admin/transit-offices/ot-1/tariffs/2026/settings");
     expect(ultima().init.method).toBe("PUT");
     expect(ultima().init.body).toBe('{"chargesTaxOrSemaforizacion":true}');
+  });
+});
+
+describe("HU #15318 — cobros adicionales y detalle de la carga", () => {
+  const BASE = "/api/v1/admin/transit-offices/ot-1/tariffs/2026";
+  const datos = {
+    concept: "Sistematización", applies: "SI", valueType: "FIJO", proceduresText: null, vehicleTariffClassId: null,
+    amountCop: 100, rate: null, observation: null,
+  } as const;
+
+  it("GET, POST y PUT de cobros y GET del detalle usan las rutas del contrato", async () => {
+    responder(200, { items: [] });
+    await listarCobrosAdicionales("ot-1", 2026);
+    expect([ultima().init.method, ultima().ruta]).toEqual(["GET", `${BASE}/additional-charges`]);
+    await crearCobroAdicional("ot-1", 2026, datos);
+    expect([ultima().init.method, ultima().ruta]).toEqual(["POST", `${BASE}/additional-charges`]);
+    expect(JSON.parse(String(ultima().init.body))).toEqual(datos);
+    await actualizarCobroAdicional("ot-1", 2026, "c/1", { ...datos, rowVersion: 4 });
+    expect([ultima().init.method, ultima().ruta]).toEqual(["PUT", `${BASE}/additional-charges/c%2F1`]);
+    expect(JSON.parse(String(ultima().init.body))).toEqual({ ...datos, rowVersion: 4 });
+    await obtenerCargaTarifario("ot-1", 2026, "l/1");
+    expect([ultima().init.method, ultima().ruta]).toEqual(["GET", `${BASE}/imports/l%2F1`]);
+  });
+
+  it("retirar manda rowVersion en la consulta y admite el 204 sin cuerpo", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+    await expect(retirarCobroAdicional("ot-1", 2026, "c1", 4)).resolves.toBeUndefined();
+    const [url, init] = vi.mocked(fetch).mock.calls[0] as [string, RequestInit];
+    expect(init.method).toBe("DELETE");
+    expect(new URL(url).pathname + new URL(url).search).toBe(`${BASE}/additional-charges/c1?rowVersion=4`);
+    expect(init.body).toBeUndefined();
   });
 });
 

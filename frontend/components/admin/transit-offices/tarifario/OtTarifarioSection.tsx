@@ -2,66 +2,36 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Button } from "@flit/ui/Button";
 import { useToast } from "@/components/admin/Toast";
 import { UiStateBoundary } from "@/components/admin/UiStateBoundary";
-import { INPUT_CLS, LABEL_CLS, esAborto } from "@/components/admin/plataforma/clases-tarifario/clases-tarifario-ui";
+import { INPUT_CLS, LABEL_CLS } from "@/components/admin/plataforma/clases-tarifario/clases-tarifario-ui";
 import { CreateButton } from "@/components/atom/CreateButton";
 import { InlineAlert } from "@/components/atom/InlineAlert";
 import {
   detallesError,
   listarAniosTarifario,
   listarCargasTarifario,
+  listarCobrosAdicionales,
   listarFilasTarifario,
   mensajeErrorTarifario,
+  obtenerCargaTarifario,
   previsualizarTarifario,
   TEXTO_PREVIEW_DESACTUALIZADA,
+  TEXTO_SIN_ACCESO_TARIFARIO,
   type AniosTarifario,
+  type OtAdditionalCharge,
   type OtTariffImport,
 } from "@/lib/api/admin-ot-tarifario";
 import { CargaTarifarioCard, type ErrorArchivo } from "./CargaTarifarioCard";
+import { CobrosAdicionalesSection } from "./CobrosAdicionalesSection";
 import { ConfirmarCargaTarifarioModal } from "./ConfirmarCargaTarifarioModal";
 import { MarcaImpuesto } from "./MarcaImpuesto";
 import { NuevoAnioModal } from "./NuevoAnioModal";
 import { OtTarifarioFilas } from "./OtTarifarioFilas";
 import { estaDesactualizado, OtTarifarioHistorial } from "./OtTarifarioHistorial";
-import { VistaPreviaTarifario } from "./VistaPreviaTarifario";
-
-interface Carga<T> {
-  status: "loading" | "error" | "ready";
-  datos: T | null;
-}
-
-/** Lectura cancelable de un bloque. Al recargar conserva los datos anteriores en `datos`. */
-function useCarga<T>(pedir: (signal: AbortSignal) => Promise<T>) {
-  const [estado, setEstado] = useState<Carga<T>>({ status: "loading", datos: null });
-  const [intento, setIntento] = useState(0);
-
-  useEffect(() => {
-    const control = new AbortController();
-    pedir(control.signal).then(
-      (datos) => {
-        if (!control.signal.aborted) setEstado({ status: "ready", datos });
-      },
-      (err: unknown) => {
-        if (!control.signal.aborted && !esAborto(err)) setEstado((e) => ({ ...e, status: "error" }));
-      },
-    );
-    return () => control.abort();
-  }, [pedir, intento]);
-
-  const recargar = useCallback(() => {
-    setEstado((e) => ({ ...e, status: "loading" }));
-    setIntento((n) => n + 1);
-  }, []);
-  const reemplazar = useCallback((datos: T) => setEstado({ status: "ready", datos }), []);
-  /** Cambia una parte de lo leído sin tocar el estado de la lectura. */
-  const actualizar = useCallback(
-    (cambiar: (datos: T) => T) => setEstado((e) => (e.datos === null ? e : { ...e, datos: cambiar(e.datos) })),
-    [],
-  );
-
-  return { ...estado, recargar, reemplazar, actualizar };
-}
+import { useCarga } from "./useCarga";
+import { MarcoVistaPrevia, VistaPreviaTarifario } from "./VistaPreviaTarifario";
 
 const deMayorAMenor = (lista: AniosTarifario) => lista.items.map((a) => a.year).sort((a, b) => b - a);
 
@@ -71,14 +41,17 @@ function anioInicial(pedido: string | null, lista: AniosTarifario): number | nul
   return anios.find((a) => String(a) === pedido) ?? anios.find((a) => a === lista.currentYear) ?? anios[0] ?? null;
 }
 
-/** Pestaña Tarifario del organismo: año, marca de impuesto, carga del Excel, filas vigentes e historial (HU #15295, #15296). */
+/** Pestaña Tarifario del organismo: año, marca de impuesto, carga del Excel, filas vigentes, cobros adicionales e historial (HU #15295, #15296, #15318). */
 export function OtTarifarioSection({ transitOfficeId }: { transitOfficeId: string }) {
   const router = useRouter();
   const search = useSearchParams();
   const { show } = useToast();
   const idAnio = useId();
   const selectorRef = useRef<HTMLSelectElement>(null);
-  const { status, datos: lista, recargar, reemplazar } = useCarga(listarAniosTarifario);
+  /** El servidor negó el permiso: no queda nada que ver ni que hacer en la pestaña. */
+  const [sinAcceso, setSinAcceso] = useState(false);
+  const negarAcceso = useCallback(() => setSinAcceso(true), []);
+  const { status, datos: lista, recargar, reemplazar } = useCarga(listarAniosTarifario, negarAcceso);
   const [elegido, setElegido] = useState<number | null>(null);
   /** Se está leyendo el archivo. */
   const [ocupado, setOcupado] = useState(false);
@@ -97,6 +70,8 @@ export function OtTarifarioSection({ transitOfficeId }: { transitOfficeId: strin
     url.searchParams.set("year", String(anio));
     router.replace(`${url.pathname}${url.search}`, { scroll: false });
   }
+
+  if (sinAcceso) return <InlineAlert tone="error">{TEXTO_SIN_ACCESO_TARIFARIO}</InlineAlert>;
 
   const anios = lista ? deMayorAMenor(lista) : [];
   const anio = lista ? (elegido ?? anioInicial(search.get("year"), lista)) : null;
@@ -148,6 +123,7 @@ export function OtTarifarioSection({ transitOfficeId }: { transitOfficeId: strin
               onOcupado={setOcupado}
               guardandoMarca={guardandoMarca}
               onGuardandoMarca={setGuardandoMarca}
+              onSinAcceso={negarAcceso}
             />
           </>
         )}
@@ -175,7 +151,10 @@ export function OtTarifarioSection({ transitOfficeId }: { transitOfficeId: strin
   );
 }
 
-type DestinoFoco = "preview" | "error" | "zona" | "filas";
+/** Referencia estable: la tabla memoriza sus filtros por lista. */
+const SIN_COBROS: OtAdditionalCharge[] = [];
+
+type DestinoFoco = "preview" | "error" | "zona" | "filas" | "cobros";
 
 function TarifarioDelAnio({
   transitOfficeId,
@@ -184,6 +163,7 @@ function TarifarioDelAnio({
   onOcupado,
   guardandoMarca,
   onGuardandoMarca,
+  onSinAcceso,
 }: {
   transitOfficeId: string;
   anio: number;
@@ -192,17 +172,26 @@ function TarifarioDelAnio({
   /** Se está guardando la marca de impuesto; no cuenta como lectura del archivo. */
   guardandoMarca: boolean;
   onGuardandoMarca: (guardando: boolean) => void;
+  onSinAcceso: () => void;
 }) {
   const { show } = useToast();
   const filas = useCarga(
     useCallback((signal: AbortSignal) => listarFilasTarifario(transitOfficeId, anio, signal), [transitOfficeId, anio]),
+    onSinAcceso,
   );
   const historial = useCarga(
     useCallback((signal: AbortSignal) => listarCargasTarifario(transitOfficeId, anio, signal), [transitOfficeId, anio]),
+    onSinAcceso,
+  );
+  const cobros = useCarga(
+    useCallback((signal: AbortSignal) => listarCobrosAdicionales(transitOfficeId, anio, signal), [transitOfficeId, anio]),
+    onSinAcceso,
   );
   const [archivo, setArchivo] = useState<File | null>(null);
   const [error, setError] = useState<ErrorArchivo | null>(null);
   const [preview, setPreview] = useState<OtTariffImport | null>(null);
+  /** Carga del historial cuyo detalle se está pidiendo o no se pudo leer; `error` es el motivo. */
+  const [retomada, setRetomada] = useState<{ lote: OtTariffImport; error: string | null } | null>(null);
   /** Motivo que dio el servidor al rechazar la confirmación. */
   const [bloqueo, setBloqueo] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState(false);
@@ -214,6 +203,7 @@ function TarifarioDelAnio({
   const errorRef = useRef<HTMLDivElement>(null);
   const zonaRef = useRef<HTMLFieldSetElement>(null);
   const filasRef = useRef<HTMLHeadingElement>(null);
+  const cobrosRef = useRef<HTMLHeadingElement>(null);
   const lecturaRef = useRef<AbortController | null>(null);
 
   useEffect(() => () => lecturaRef.current?.abort(), []);
@@ -224,6 +214,7 @@ function TarifarioDelAnio({
     if (foco.destino === "preview") previewRef.current?.focus();
     else if (foco.destino === "error") errorRef.current?.focus();
     else if (foco.destino === "filas") filasRef.current?.focus();
+    else if (foco.destino === "cobros") cobrosRef.current?.focus();
     // «Elegir archivo» es el primer botón de la zona de arrastre.
     else zonaRef.current?.querySelector("button")?.focus();
   }, [foco]);
@@ -235,22 +226,26 @@ function TarifarioDelAnio({
     [preview, ...lotes.filter((l) => l.id === preview.id)].some((l) => estaDesactualizado(l, lotes));
   /** Único motivo de bloqueo de la vista previa y del modal de confirmar. */
   const motivoBloqueo = bloqueo ?? (desactualizada ? TEXTO_PREVIEW_DESACTUALIZADA : null);
-  const abierta = abiertaElegida ?? (preview !== null || (filas.status === "ready" && items.length === 0));
+  const abierta = abiertaElegida ?? (preview !== null || retomada !== null || (filas.status === "ready" && items.length === 0));
 
   const enfocarFilas = () => setFoco({ destino: "filas" });
+  const enfocarCobros = () => setFoco({ destino: "cobros" });
 
   function limpiar(siguiente: File | null = null) {
+    // Una lectura pendiente no puede reaparecer después sobre lo que se elige ahora.
+    lecturaRef.current?.abort();
     setArchivo(siguiente);
     setError(null);
     setPreview(null);
+    setRetomada(null);
     setBloqueo(null);
   }
 
   async function previsualizar() {
     if (!archivo) return;
+    limpiar(archivo);
     const control = new AbortController();
     lecturaRef.current = control;
-    limpiar(archivo);
     setAbiertaElegida(true);
     onOcupado(true);
     try {
@@ -272,11 +267,27 @@ function TarifarioDelAnio({
     historial.recargar();
   }
 
-  function retomar(lote: OtTariffImport) {
+  /** El historial trae el resumen: la vista previa necesita el detalle completo (HU #15318). */
+  async function retomar(lote: OtTariffImport) {
     limpiar();
-    setPreview(lote);
+    const control = new AbortController();
+    lecturaRef.current = control;
+    setRetomada({ lote, error: null });
     setAbiertaElegida(true);
     setFoco({ destino: "preview" });
+    try {
+      const detalle = await obtenerCargaTarifario(transitOfficeId, anio, lote.id, control.signal);
+      if (control.signal.aborted) return;
+      setRetomada(null);
+      setPreview(detalle);
+      if (detalle.status === "preview") return;
+      // Otra persona ya la confirmó: el historial que se ve también quedó atrás.
+      setBloqueo("Esta vista previa ya no se puede confirmar.");
+      historial.recargar();
+    } catch (err) {
+      if (control.signal.aborted) return;
+      setRetomada({ lote, error: mensajeErrorTarifario(err, "No se pudo cargar la vista previa. Inténtalo de nuevo.") });
+    }
   }
 
   function alConfirmar() {
@@ -285,6 +296,7 @@ function TarifarioDelAnio({
     setAbiertaElegida(false);
     show("Tarifario cargado.");
     filas.recargar();
+    cobros.recargar();
     historial.recargar();
     enfocarFilas();
   }
@@ -292,6 +304,7 @@ function TarifarioDelAnio({
   function alBloquear(motivo: string) {
     setBloqueo(motivo);
     filas.recargar();
+    cobros.recargar();
     historial.recargar();
   }
 
@@ -301,7 +314,7 @@ function TarifarioDelAnio({
     if (motivoBloqueo) setFoco({ destino: "preview" });
   }
 
-  const pasoActual = confirmando ? 3 : preview ? 2 : archivo ? 1 : 0;
+  const pasoActual = confirmando ? 3 : preview || retomada ? 2 : archivo ? 1 : 0;
 
   return (
     <>
@@ -331,20 +344,40 @@ function TarifarioDelAnio({
         errorRef={errorRef}
         zonaRef={zonaRef}
         vistaPrevia={
-          preview && (
-            <VistaPreviaTarifario
-              lote={preview}
-              bloqueo={motivoBloqueo}
-              ocupado={guardandoMarca}
-              tituloRef={previewRef}
-              onDescartar={() => {
-                setPreview(null);
-                setBloqueo(null);
-                setAbiertaElegida(true);
-                setFoco({ destino: "zona" });
-              }}
-              onConfirmar={() => setConfirmando(true)}
-            />
+          (preview || retomada) && (
+            <MarcoVistaPrevia tituloRef={previewRef}>
+              {retomada && !retomada.error && (
+                <p role="status" className="text-sm">
+                  Cargando la vista previa…
+                </p>
+              )}
+              {retomada?.error && (
+                <InlineAlert
+                  tone="error"
+                  action={
+                    <Button size="sm" variant="secondary" onClick={() => void retomar(retomada.lote)}>
+                      Reintentar
+                    </Button>
+                  }
+                >
+                  {retomada.error}
+                </InlineAlert>
+              )}
+              {preview && (
+                <VistaPreviaTarifario
+                  lote={preview}
+                  bloqueo={motivoBloqueo}
+                  ocupado={guardandoMarca}
+                  onDescartar={() => {
+                    setPreview(null);
+                    setBloqueo(null);
+                    setAbiertaElegida(true);
+                    setFoco({ destino: "zona" });
+                  }}
+                  onConfirmar={() => setConfirmando(true)}
+                />
+              )}
+            </MarcoVistaPrevia>
           )
         }
       />
@@ -370,13 +403,31 @@ function TarifarioDelAnio({
         onEnfocarTitulo={enfocarFilas}
         tituloRef={filasRef}
       />
+      <CobrosAdicionalesSection
+        transitOfficeId={transitOfficeId}
+        anio={anio}
+        status={cobros.status}
+        cobros={cobros.datos?.items ?? SIN_COBROS}
+        ocupado={ocupado || guardandoMarca}
+        onReintentar={cobros.recargar}
+        onCambio={(vigentes) => {
+          cobros.actualizar((d) => ({ ...d, items: vigentes }));
+          historial.recargar();
+        }}
+        onRecargar={() => {
+          cobros.recargar();
+          enfocarCobros();
+        }}
+        onEnfocarTitulo={enfocarCobros}
+        tituloRef={cobrosRef}
+      />
       <OtTarifarioHistorial
         anio={anio}
         status={historial.status}
         lotes={lotes}
         ocupado={ocupado}
         onReintentar={historial.recargar}
-        onRetomar={retomar}
+        onRetomar={(lote) => void retomar(lote)}
       />
       {confirmando && preview && (
         <ConfirmarCargaTarifarioModal

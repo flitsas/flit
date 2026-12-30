@@ -7,6 +7,8 @@ import { METRICAS_GRID_CLS, TarjetaMetrica } from "@flit/ui/TarjetaMetrica";
 import { InlineAlert } from "@/components/atom/InlineAlert";
 import type { OtTariffImport } from "@/lib/api/admin-ot-tarifario";
 import { formatFechaHora } from "@/lib/format/date";
+import { AvisosPreviewTarifario } from "./AvisosPreviewTarifario";
+import { CambiosManualesPreview } from "./CambiosManualesPreview";
 import { cantidad, contar } from "./columnas-tarifario";
 
 interface Metrica {
@@ -32,29 +34,19 @@ function metricas(lote: OtTariffImport): Metrica[] {
   ];
 }
 
-/** Resultado de leer el Excel, sin publicar (HU #15295 §6.5). Un campo que el servidor no manda no se pinta. */
-export function VistaPreviaTarifario({
-  lote,
-  bloqueo,
-  ocupado,
+const FORMATO = { single_sheet: "Excel de una hoja", workbook: "Excel de varias hojas" };
+
+/** Panel con su título. Sigue montado mientras se lee el detalle de una carga retomada, para no perder el foco. */
+export function MarcoVistaPrevia({
   tituloRef,
-  onDescartar,
-  onConfirmar,
+  children,
 }: {
-  lote: OtTariffImport;
-  /** Motivo por el que ya no se puede confirmar. */
-  bloqueo: ReactNode | null;
-  /** Hay un guardado en curso: hay que esperar para confirmar. */
-  ocupado: boolean;
   tituloRef: RefObject<HTMLHeadingElement | null>;
-  onDescartar: () => void;
-  onConfirmar: () => void;
+  children: ReactNode;
 }) {
   const idTitulo = useId();
-  const motivo = lote.rowCount === 0 ? "El archivo no trae filas de tarifas. No se puede confirmar." : bloqueo;
-  const control = lote.controlCounts;
   return (
-    <section aria-labelledby={idTitulo} className="flex flex-col gap-4">
+    <section aria-labelledby={idTitulo} className="flex min-w-0 flex-col gap-4">
       <h3
         id={idTitulo}
         ref={tituloRef}
@@ -63,12 +55,38 @@ export function VistaPreviaTarifario({
       >
         Vista previa
       </h3>
+      {children}
+    </section>
+  );
+}
+
+/** Resultado de leer el Excel, sin publicar (HU #15295 §6.5). Un campo que el servidor no manda no se pinta. */
+export function VistaPreviaTarifario({
+  lote,
+  bloqueo,
+  ocupado,
+  onDescartar,
+  onConfirmar,
+}: {
+  lote: OtTariffImport;
+  /** Motivo por el que ya no se puede confirmar. */
+  bloqueo: ReactNode | null;
+  /** Hay un guardado en curso: hay que esperar para confirmar. */
+  ocupado: boolean;
+  onDescartar: () => void;
+  onConfirmar: () => void;
+}) {
+  const motivo = lote.rowCount === 0 ? "El archivo no trae filas de tarifas. No se puede confirmar." : bloqueo;
+  const control = lote.controlCounts;
+  return (
+    <>
       <ListaDefinicion
         columnas={2}
         items={[
           { termino: "Archivo", valor: lote.sourceFilename },
           { termino: "Título", valor: lote.sourceTitle },
           { termino: "Leído el", valor: formatFechaHora(lote.createdAt) },
+          ...(lote.sourceFormat ? [{ termino: "Formato", valor: FORMATO[lote.sourceFormat] }] : []),
         ]}
       />
       <div className={METRICAS_GRID_CLS}>
@@ -104,6 +122,8 @@ export function VistaPreviaTarifario({
           )}
         </InlineAlert>
       )}
+      <AvisosPreviewTarifario lote={lote} />
+      <CambiosManualesPreview lote={lote} />
       {motivo && <InlineAlert tone="warning">{motivo}</InlineAlert>}
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="ghost" size="sm" onClick={onDescartar}>
@@ -115,6 +135,6 @@ export function VistaPreviaTarifario({
           </Button>
         )}
       </div>
-    </section>
+    </>
   );
 }

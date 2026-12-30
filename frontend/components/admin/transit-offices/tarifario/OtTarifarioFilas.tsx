@@ -11,26 +11,14 @@ import { usePaginacion } from "@/components/atom/usePaginacion";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
 import { HINT_CLS } from "@/components/admin/plataforma/clases-tarifario/clases-tarifario-ui";
 import type { OtTariffRow } from "@/lib/api/admin-ot-tarifario";
-import { filtrarFilas, type AccesoresFiltro, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
+import { filtrarFilas, type AccesoresFiltro } from "@/lib/tablas/filtrar-filas";
 import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
-import { cantidad, COLUMNAS_TARIFARIO, esCotizable, nombreFila, recuentoFilas } from "./columnas-tarifario";
+import { cantidad, COLUMNAS_TARIFARIO, esCotizable, filtrosDe, nombreFila, recuentoFilas } from "./columnas-tarifario";
 import { FilaTarifarioFormModal } from "./FilaTarifarioFormModal";
 
 const ACCESORES: AccesoresFiltro<OtTariffRow> = {
   columnas: Object.fromEntries(COLUMNAS_TARIFARIO.map((c) => [c.id, c.texto])),
 };
-
-/** Filtros de las 21 columnas; las opciones de selección son los valores que hay en el año. */
-const filtrosDe = (filas: OtTariffRow[]): ColumnaFiltro[] =>
-  COLUMNAS_TARIFARIO.map(({ id, encabezado, filtro, texto }) => ({
-    id,
-    label: encabezado,
-    tipo: filtro,
-    opciones:
-      filtro === "seleccion"
-        ? [...new Set(filas.map(texto))].sort((a, b) => a.localeCompare(b, "es")).map((v) => ({ value: v, label: v }))
-        : undefined,
-  }));
 
 /**
  * Tarifario vigente del año: las 21 columnas de la plantilla, en el orden del servidor, con filtro por columna y la
@@ -70,7 +58,7 @@ export function OtTarifarioFilas({
   const pg = usePaginacion("ot.tarifario.filas");
   const { setPage } = pg;
   const filtros = useTablaFiltros({
-    columnas: useMemo(() => filtrosDe(filas), [filas]),
+    columnas: useMemo(() => filtrosDe(COLUMNAS_TARIFARIO, filas), [filas]),
     onCambio: useCallback(() => setPage(1), [setPage]),
   });
   const { condiciones } = filtros;
