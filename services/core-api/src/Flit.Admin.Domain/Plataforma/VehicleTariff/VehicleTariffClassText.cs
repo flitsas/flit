@@ -14,6 +14,16 @@ public static class VehicleTariffClassText
         "CAR", "MOTORCYCLE", "TRAILER",
     };
 
+    /// <summary>
+    /// Un salto de línea o un U+0000 en medio del texto no es un nombre: se rechaza en vez de limpiarse,
+    /// porque dos etiquetas distintas quedarían iguales. PostgreSQL, además, no admite U+0000.
+    /// </summary>
+    public static bool HasControlCharacters(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        return value.Any(char.IsControl);
+    }
+
     public static string Normalize(string? raw)
     {
         var value = (raw ?? string.Empty).Trim();

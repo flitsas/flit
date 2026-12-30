@@ -17750,7 +17750,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/VehicleTariffClass" }
-        "401": { description: Sin sesión. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "409": { description: codigo_duplicado. }
         "422": { description: codigo_obligatorio | nombre_obligatorio | codigo_invalido. }
@@ -17774,7 +17774,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/VehicleTariffClass" }
-        "401": { description: Sin sesión. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "404": { description: clase_no_encontrada. }
         "422": { description: nombre_obligatorio. }
@@ -17799,7 +17799,10 @@ paths:
       operationId: adminPlataformaRuntVehicleClassMapsUpsert
       tags: [Admin · Plataforma · Cotización]
       summary: Crea o actualiza mapeos RUNT a clase canónica — HU #15289
-      description: Upsert por `runtClass` normalizado (trim, mayúsculas, sin tildes).
+      description: >
+        Upsert por `runtClass` normalizado (trim, mayúsculas, sin tildes). Sin
+        `vehicleTariffClassId` cambia solo `isActive` del mapeo existente y conserva su clase.
+        Un mapeo activo exige una clase activa.
       security:
         - bearerAuth: []
       requestBody:
@@ -17808,6 +17811,7 @@ paths:
           application/json:
             schema:
               type: array
+              maxItems: 500
               items: { $ref: "#/components/schemas/RuntVehicleClassMapRequest" }
       responses:
         "200":
@@ -17817,10 +17821,11 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/RuntVehicleClassMap" }
-        "401": { description: Sin sesión. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
-        "404": { description: clase_no_encontrada. }
-        "422": { description: mapa_vacio | clase_runt_obligatoria | clase_tarifario_obligatoria. }
+        "404": { description: clase_no_encontrada | mapa_no_encontrado. }
+        "409": { description: mapa_duplicado. }
+        "422": { description: mapa_vacio | limite_mapeos | clase_runt_obligatoria | clase_tarifario_obligatoria | estado_obligatorio | clase_inactiva. }
   /api/v1/admin/transit-offices/{id}/vehicle-class-maps:
     get:
       operationId: adminTransitOfficeVehicleClassMapsList
@@ -17845,6 +17850,9 @@ paths:
       operationId: adminTransitOfficeVehicleClassMapsUpsert
       tags: [Admin · Plataforma · Cotización]
       summary: Crea o actualiza mapeos de denominación del organismo — HU #15289
+      description: >
+        Upsert por `otClass` normalizado. Sin `vehicleTariffClassId` cambia solo `isActive` del
+        mapeo existente y conserva su clase. Un mapeo activo exige una clase activa.
       security:
         - bearerAuth: []
       parameters:
@@ -17855,6 +17863,7 @@ paths:
           application/json:
             schema:
               type: array
+              maxItems: 500
               items: { $ref: "#/components/schemas/TransitOfficeVehicleClassMapRequest" }
       responses:
         "200":
@@ -17864,10 +17873,11 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/TransitOfficeVehicleClassMap" }
-        "401": { description: Sin sesión. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
-        "404": { description: organismo_no_encontrado | clase_no_encontrada. }
-        "422": { description: mapa_vacio | clase_ot_obligatoria | clase_tarifario_obligatoria. }
+        "404": { description: organismo_no_encontrado | clase_no_encontrada | mapa_no_encontrado. }
+        "409": { description: mapa_duplicado. }
+        "422": { description: mapa_vacio | limite_mapeos | clase_ot_obligatoria | clase_tarifario_obligatoria | estado_obligatorio | clase_inactiva. }
   /api/v1/admin/plataforma/company-tariff-years:
     get:
       operationId: adminPlataformaCompanyTariffYearsList
@@ -17907,7 +17917,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/CompanyTariffYear" }
-        "401": { description: Sin sesión. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "409": { description: anio_duplicado. }
         "422": { description: anio_obligatorio | anio_invalido. }
@@ -17935,9 +17945,10 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TransitOfficeYearSettings" }
-        "401": { description: Sin sesión. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "404": { description: organismo_no_encontrado | anio_no_encontrado. }
+        "409": { description: conflicto_concurrencia (otra persona cambió la marca a la vez). }
         "422": { description: flag_obligatorio | anio_invalido. }
   /api/v1/admin/plataforma/ot-tariff-template:
     get:
@@ -17990,6 +18001,9 @@ paths:
         `Tarifas {OT} {año} (código {codigo_ot})`. El código debe coincidir con
         `catalogs.transit_offices.code`. El preview no publica filas vigentes.
         Código OT distinto o archivo inválido → 422 y no persiste filas.
+        Máximo 5 MiB y 2000 filas. Los valores son pesos sin centavos, de 0 a 999999999999;
+        no se redondean ni se evalúan fórmulas. Dos hojas que se llamen Tarifas salvo mayúsculas,
+        tildes o espacios → archivo_invalido.
       security:
         - bearerAuth: []
       parameters:
@@ -18010,10 +18024,18 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/OtTariffImport" }
-        "401": { description: Sin sesión. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "404": { description: organismo_no_encontrado | anio_no_encontrado. }
-        "422": { description: archivo_invalido | codigo_ot_no_coincide | anio_no_coincide | archivo_requerido. }
+        "409": { description: conflicto_concurrencia. }
+        "422":
+          description: >
+            archivo_requerido | archivo_invalido | codigo_ot_no_coincide | anio_no_coincide |
+            anio_invalido | codigo_tramite_desconocido | clase_desconocida | grano_duplicado |
+            celda_invalida | limite_filas | archivo_sin_filas.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OtTariffImportError" }
   /api/v1/admin/transit-offices/{id}/tariffs/{year}/imports/{importId}/confirm:
     post:
       operationId: adminTransitOfficeTariffImportsConfirm
@@ -18037,11 +18059,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/OtTariffImport" }
-        "401": { description: Sin sesión. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "404": { description: organismo_no_encontrado | importacion_no_encontrada. }
         "409": { description: conflicto_concurrencia (unique del grano o row_version). }
-        "422": { description: archivo_invalido | importacion_no_pendiente | anio_invalido. }
+        "422": { description: importacion_no_pendiente | archivo_sin_filas | anio_invalido. }
   /api/v1/admin/transit-offices/{id}/tariffs/{year}:
     get:
       operationId: adminTransitOfficeTariffRowsList
@@ -18094,7 +18116,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/OtTariffRow" }
-        "401": { description: Sin sesión. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "404": { description: organismo_no_encontrado | anio_no_encontrado | fila_no_encontrada. }
         "409": { description: conflicto_concurrencia (row_version). }
@@ -29846,6 +29868,7 @@ components:
       properties:
         code: { type: string, maxLength: 40 }
         name: { type: string, maxLength: 80 }
+        isActive: { type: boolean, default: true }
       required: [code, name]
     UpdateVehicleTariffClassRequest:
       type: object
@@ -29865,9 +29888,9 @@ components:
       type: object
       properties:
         runtClass: { type: string }
-        vehicleTariffClassId: { type: string, format: uuid }
+        vehicleTariffClassId: { type: string, format: uuid, nullable: true, description: Omitido o null conserva la clase guardada y exige isActive. }
         isActive: { type: boolean }
-      required: [runtClass, vehicleTariffClassId]
+      required: [runtClass]
     TransitOfficeVehicleClassMap:
       type: object
       properties:
@@ -29882,9 +29905,9 @@ components:
       type: object
       properties:
         otClass: { type: string }
-        vehicleTariffClassId: { type: string, format: uuid }
+        vehicleTariffClassId: { type: string, format: uuid, nullable: true, description: Omitido o null conserva la clase guardada y exige isActive. }
         isActive: { type: boolean }
-      required: [otClass, vehicleTariffClassId]
+      required: [otClass]
     CompanyTariffYear:
       type: object
       properties:
@@ -29936,9 +29959,27 @@ components:
         retiredCount: { type: integer }
         sinTipoActivoCount: { type: integer }
         varianteCount: { type: integer }
+        controlNoOkCount: { type: integer, description: "Filas con CONTROL distinto de OK. Incluye SIN DESGLOSE, que es válido." }
         createdAt: { type: string, format: date-time }
         confirmedAt: { type: string, format: date-time, nullable: true }
-      required: [id, importId, transitOfficeId, year, status, rowCount]
+      required: [id, importId, transitOfficeId, year, status, rowCount, controlNoOkCount]
+    OtTariffImportError:
+      type: object
+      properties:
+        error: { type: string }
+        details:
+          type: array
+          maxItems: 50
+          description: Celdas rechazadas. Nunca incluye el contenido de la celda. Ausente si el error no es de celda.
+          items:
+            type: object
+            properties:
+              sheet: { type: string, example: Tarifas }
+              row: { type: integer, description: Número de fila en el Excel. }
+              column: { type: string, example: G }
+              reason: { type: string, enum: [no_numerico, con_centavos, negativo, fuera_de_rango, error_excel, formula_sin_valor, obligatorio, fuera_de_lista, duplicado, desconocido] }
+            required: [sheet, row, column, reason]
+      required: [error]
     OtTariffImportList:
       type: object
       properties:
@@ -29990,6 +30031,6 @@ components:
     PatchOtTariffRowTotalRequest:
       type: object
       properties:
-        totalCop: { type: integer, format: int64, minimum: 0 }
+        totalCop: { type: integer, format: int64, minimum: 0, maximum: 999999999999 }
         rowVersion: { type: integer, format: int64 }
       required: [totalCop, rowVersion]

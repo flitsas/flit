@@ -8,11 +8,26 @@ public sealed class DownloadOtTariffTemplateHandler(IOtTariffXlsxTemplate templa
     public OtTariffTemplateFile Handle() => template.Build();
 }
 
+/// <summary>Resultado de la vista previa: el lote, o el código de error con las celdas implicadas.</summary>
+public sealed record OtTariffPreviewOutcome(
+    OtTariffImportResponse? Preview,
+    string? Error,
+    bool NotFound,
+    IReadOnlyList<OtTariffCellIssue> Issues)
+{
+    public static OtTariffPreviewOutcome Ok(OtTariffImportResponse preview) => new(preview, null, false, []);
+
+    public static OtTariffPreviewOutcome Rejected(string error, IReadOnlyList<OtTariffCellIssue>? issues = null) =>
+        new(null, error, false, issues ?? []);
+
+    public static OtTariffPreviewOutcome Missing(string error) => new(null, error, true, []);
+}
+
 public sealed class PreviewOtTariffImportHandler(
     IOtTariffImportRepository repository,
     IOtTariffXlsxParser parser)
 {
-    public async Task<(OtTariffImportResponse? Preview, string? Error, bool NotFound)> HandleAsync(
+    public async Task<OtTariffPreviewOutcome> HandleAsync(
         Guid transitOfficeId,
         int year,
         Stream? xlsx,
@@ -21,68 +36,35 @@ public sealed class PreviewOtTariffImportHandler(
         CancellationToken cancellationToken = default)
     {
         if (year < CompanyTariffCalendar.MinYear || year > CompanyTariffCalendar.MaxYear)
-            return (null, OtTariffImportErrors.AnioInvalido, false);
+            return OtTariffPreviewOutcome.Rejected(OtTariffImportErrors.AnioInvalido);
 
         var tariffYear = (short)year;
         var (officeExists, officeCode) = await repository
             .GetTransitOfficeAsync(transitOfficeId, cancellationToken)
             .ConfigureAwait(false);
         if (!officeExists)
-            return (null, OtTariffImportErrors.OrganismoNoEncontrado, true);
+            return OtTariffPreviewOutcome.Missing(OtTariffImportErrors.OrganismoNoEncontrado);
         if (!await repository.YearExistsAsync(tariffYear, cancellationToken).ConfigureAwait(false))
-            return (null, OtTariffImportErrors.AnioNoEncontrado, true);
+            return OtTariffPreviewOutcome.Missing(OtTariffImportErrors.AnioNoEncontrado);
 
-        var safeName = Truncate(string.IsNullOrWhiteSpace(filename) ? "tarifas.xlsx" : filename.Trim(), 200);
-
+        var safeName = SafeFilename(filename);
         if (xlsx is null)
-        {
-            await RejectAsync(transitOfficeId, tariffYear, safeName, officeCode!, actorId, cancellationToken)
-                .ConfigureAwait(false);
-            return (null, OtTariffImportErrors.ArchivoRequerido, false);
-        }
+            return await RejectAsync(OtTariffImportErrors.ArchivoRequerido, officeCode!, null).ConfigureAwait(false);
 
-        var parsed = parser.Parse(xlsx);
+        var parsed = parser.Parse(xlsx, cancellationToken);
         if (!parsed.Succeeded)
         {
-            await RejectAsync(
-                    transitOfficeId,
-                    tariffYear,
-                    safeName,
-                    officeCode!,
-                    actorId,
-                    cancellationToken,
-                    parsed.Title)
+            return await RejectAsync(
+                    parsed.Error ?? OtTariffImportErrors.ArchivoInvalido, officeCode!, null, parsed.Issues)
                 .ConfigureAwait(false);
-            return (null, parsed.Error ?? OtTariffImportErrors.ArchivoInvalido, false);
         }
 
         if (!string.Equals(parsed.OfficeCode, officeCode, StringComparison.Ordinal))
-        {
-            await RejectAsync(
-                    transitOfficeId,
-                    tariffYear,
-                    safeName,
-                    parsed.OfficeCode,
-                    actorId,
-                    cancellationToken,
-                    parsed.Title)
-                .ConfigureAwait(false);
-            return (null, OtTariffImportErrors.CodigoOtNoCoincide, false);
-        }
-
+            return await RejectParsedAsync(OtTariffImportErrors.CodigoOtNoCoincide).ConfigureAwait(false);
         if (parsed.Year != tariffYear)
-        {
-            await RejectAsync(
-                    transitOfficeId,
-                    tariffYear,
-                    safeName,
-                    parsed.OfficeCode,
-                    actorId,
-                    cancellationToken,
-                    parsed.Title)
-                .ConfigureAwait(false);
-            return (null, OtTariffImportErrors.AnioNoCoincide, false);
-        }
+            return await RejectParsedAsync(OtTariffImportErrors.AnioNoCoincide).ConfigureAwait(false);
+        if (parsed.Rows.Count == 0)
+            return await RejectParsedAsync(OtTariffImportErrors.ArchivoSinFilas).ConfigureAwait(false);
 
         var classes = await repository.GetClassIdsByCodeAsync(cancellationToken).ConfigureAwait(false);
         var templateCodes = await repository.GetTemplateProcedureCodesAsync(cancellationToken).ConfigureAwait(false);
@@ -90,50 +72,31 @@ public sealed class PreviewOtTariffImportHandler(
             .GetActiveProcedureTypeIdsByCodeAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        var drafts = new List<OtTariffRowDraft>(parsed.Rows.Count);
-        var grains = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var row in parsed.Rows)
-        {
-            if (!templateCodes.Contains(row.TemplateProcedureCode))
-            {
-                await RejectAsync(
-                        transitOfficeId, tariffYear, safeName, parsed.OfficeCode, actorId, cancellationToken, parsed.Title)
-                    .ConfigureAwait(false);
-                return (null, OtTariffImportErrors.CodigoTramiteDesconocido, false);
-            }
+        var unknownCodes = Issues(
+            parsed.Rows.Where(r => !templateCodes.Contains(r.TemplateProcedureCode)), OtTariffIssueReasons.Desconocido);
+        if (unknownCodes.Count > 0)
+            return await RejectParsedAsync(OtTariffImportErrors.CodigoTramiteDesconocido, unknownCodes).ConfigureAwait(false);
 
-            if (!classes.TryGetValue(row.VehicleClassCode, out var classId))
-            {
-                await RejectAsync(
-                        transitOfficeId, tariffYear, safeName, parsed.OfficeCode, actorId, cancellationToken, parsed.Title)
-                    .ConfigureAwait(false);
-                return (null, OtTariffImportErrors.ClaseDesconocida, false);
-            }
+        var unknownClasses = Issues(
+            parsed.Rows.Where(r => !classes.ContainsKey(r.VehicleClassCode)), OtTariffIssueReasons.Desconocido, ClassColumn);
+        if (unknownClasses.Count > 0)
+            return await RejectParsedAsync(OtTariffImportErrors.ClaseDesconocida, unknownClasses).ConfigureAwait(false);
 
-            var grain = $"{row.TemplateProcedureCode}\u001f{row.Variant}\u001f{classId}";
-            if (!grains.Add(grain))
-            {
-                await RejectAsync(
-                        transitOfficeId, tariffYear, safeName, parsed.OfficeCode, actorId, cancellationToken, parsed.Title)
-                    .ConfigureAwait(false);
-                return (null, OtTariffImportErrors.GranoDuplicado, false);
-            }
+        var grains = new HashSet<(string Code, string Variant, string Class)>();
+        var duplicates = Issues(
+            parsed.Rows.Where(r => !grains.Add((r.TemplateProcedureCode, r.Variant, r.VehicleClassCode))),
+            OtTariffIssueReasons.Duplicado);
+        if (duplicates.Count > 0)
+            return await RejectParsedAsync(OtTariffImportErrors.GranoDuplicado, duplicates).ConfigureAwait(false);
 
-            Guid? procedureTypeId = null;
-            if (!string.Equals(row.FlitTypeRaw, OtTariffTemplateCatalog.SinTipoActivo, StringComparison.Ordinal)
-                && !string.Equals(row.FlitTypeRaw, OtTariffTemplateCatalog.Variante, StringComparison.Ordinal)
-                && procedureTypes.TryGetValue(row.FlitTypeRaw, out var typeId))
-            {
-                procedureTypeId = typeId;
-            }
-
-            drafts.Add(new OtTariffRowDraft
+        var drafts = parsed.Rows
+            .Select(row => new OtTariffRowDraft
             {
                 Parsed = row,
-                VehicleTariffClassId = classId,
-                ProcedureTypeId = procedureTypeId,
-            });
-        }
+                VehicleTariffClassId = classes[row.VehicleClassCode],
+                ProcedureTypeId = ResolveProcedureType(row.FlitTypeRaw, procedureTypes),
+            })
+            .ToList();
 
         try
         {
@@ -148,45 +111,67 @@ public sealed class PreviewOtTariffImportHandler(
                     actorId,
                     cancellationToken)
                 .ConfigureAwait(false);
-            return (ToResponse(saved), null, false);
+            return OtTariffPreviewOutcome.Ok(ToResponse(saved));
         }
         catch (OtTariffImportReferenceException)
         {
-            return (null, OtTariffImportErrors.OrganismoNoEncontrado, true);
+            return OtTariffPreviewOutcome.Missing(OtTariffImportErrors.OrganismoNoEncontrado);
         }
         catch (OtTariffImportDuplicateException)
         {
-            return (null, OtTariffImportErrors.ConflictoConcurrencia, false);
+            return OtTariffPreviewOutcome.Rejected(OtTariffImportErrors.ConflictoConcurrencia);
+        }
+
+        Task<OtTariffPreviewOutcome> RejectParsedAsync(
+            string error, IReadOnlyList<OtTariffCellIssue>? issues = null) =>
+            RejectAsync(error, parsed.OfficeCode, parsed.Title, issues);
+
+        // Deja constancia del rechazo en el historial, sin filas.
+        async Task<OtTariffPreviewOutcome> RejectAsync(
+            string error, string sourceOfficeCode, string? title, IReadOnlyList<OtTariffCellIssue>? issues = null)
+        {
+            try
+            {
+                await repository
+                    .SaveRejectedAsync(
+                        transitOfficeId,
+                        tariffYear,
+                        safeName,
+                        OtTariffText.Truncate(string.IsNullOrWhiteSpace(title) ? "(invalido)" : title, 200),
+                        OtTariffText.Truncate(sourceOfficeCode, 10),
+                        actorId,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OtTariffImportReferenceException)
+            {
+                // El rechazo de negocio ya está decidido; no persistir filas es lo que exige el AC2.
+            }
+
+            return OtTariffPreviewOutcome.Rejected(error, issues);
         }
     }
 
-    private async Task RejectAsync(
-        Guid transitOfficeId,
-        short year,
-        string filename,
-        string officeCode,
-        Guid? actorId,
-        CancellationToken cancellationToken,
-        string? title = null)
+    private const int ClassColumn = 3;
+
+    private static string SafeFilename(string? filename)
     {
-        try
-        {
-            await repository
-                .SaveRejectedAsync(
-                    transitOfficeId,
-                    year,
-                    filename,
-                    Truncate(string.IsNullOrWhiteSpace(title) ? "(invalido)" : title, 200),
-                    Truncate(officeCode, 10),
-                    actorId,
-                    cancellationToken)
-                .ConfigureAwait(false);
-        }
-        catch (OtTariffImportReferenceException)
-        {
-            // El rechazo de negocio ya está decidido; no persistir filas es lo que exige el AC2.
-        }
+        var name = OtTariffText.Truncate((filename ?? string.Empty).Trim(), 200);
+        return name.Length == 0 ? "tarifas.xlsx" : name;
     }
+
+    private static Guid? ResolveProcedureType(string flitType, IReadOnlyDictionary<string, Guid> activeTypes) =>
+        flitType is not (OtTariffTemplateCatalog.SinTipoActivo or OtTariffTemplateCatalog.Variante)
+        && activeTypes.TryGetValue(flitType, out var typeId)
+            ? typeId
+            : null;
+
+    private static List<OtTariffCellIssue> Issues(
+        IEnumerable<OtTariffParsedRow> rows, string reason, int column = 0) =>
+        rows.Take(OtTariffTemplateCatalog.MaxCellIssues)
+            .Select(r => new OtTariffCellIssue(
+                OtTariffTemplateCatalog.SheetName, r.SourceRow, OtTariffTemplateCatalog.ColumnLetter(column), reason))
+            .ToList();
 
     internal static OtTariffImportResponse ToResponse(OtTariffImportItem item) =>
         new(
@@ -204,11 +189,9 @@ public sealed class PreviewOtTariffImportHandler(
             item.RetiredCount,
             item.SinTipoActivoCount,
             item.VarianteCount,
+            item.ControlNoOkCount,
             item.CreatedAt,
             item.ConfirmedAt);
-
-    private static string Truncate(string value, int max) =>
-        value.Length <= max ? value : value[..max];
 }
 
 public sealed class ConfirmOtTariffImportHandler(IOtTariffImportRepository repository)
@@ -235,8 +218,6 @@ public sealed class ConfirmOtTariffImportHandler(IOtTariffImportRepository repos
             .ConfigureAwait(false);
         if (existing is null)
             return (null, OtTariffImportErrors.ImportacionNoEncontrada, true);
-        if (existing.Status == "rejected")
-            return (null, OtTariffImportErrors.ArchivoInvalido, false);
         if (existing.Status == "confirmed")
             return (PreviewOtTariffImportHandler.ToResponse(existing), null, false);
 
@@ -250,6 +231,14 @@ public sealed class ConfirmOtTariffImportHandler(IOtTariffImportRepository repos
         catch (OtTariffImportReferenceException)
         {
             return (null, OtTariffImportErrors.ImportacionNoEncontrada, true);
+        }
+        catch (OtTariffImportNotPendingException)
+        {
+            return (null, OtTariffImportErrors.ImportacionNoPendiente, false);
+        }
+        catch (OtTariffImportEmptyException)
+        {
+            return (null, OtTariffImportErrors.ArchivoSinFilas, false);
         }
         catch (OtTariffImportDuplicateException)
         {

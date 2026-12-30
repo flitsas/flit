@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Flit.Admin.Application.Plataforma.VehicleTariff;
 using Flit.Api.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -29,12 +28,14 @@ public static class AdminPlataformaVehicleTariffEndpoints
         classes.MapPost("", CreateClassAsync)
             .WithName("AdminPlataformaVehicleTariffClassesCreate")
             .Produces<VehicleTariffClassResponse>(StatusCodes.Status201Created)
+            .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status422UnprocessableEntity);
 
         classes.MapPatch("/{id:guid}", UpdateClassAsync)
             .WithName("AdminPlataformaVehicleTariffClassesUpdate")
             .Produces<VehicleTariffClassResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status422UnprocessableEntity);
 
@@ -49,7 +50,9 @@ public static class AdminPlataformaVehicleTariffEndpoints
         runt.MapPut("", UpsertRuntMapsAsync)
             .WithName("AdminPlataformaRuntVehicleClassMapsUpsert")
             .Produces<IReadOnlyList<RuntVehicleClassMapResponse>>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status422UnprocessableEntity);
 
         var office = app.MapGroup("/api/v1/admin/transit-offices/{id:guid}/vehicle-class-maps")
@@ -64,7 +67,9 @@ public static class AdminPlataformaVehicleTariffEndpoints
         office.MapPut("", UpsertOfficeMapsAsync)
             .WithName("AdminTransitOfficeVehicleClassMapsUpsert")
             .Produces<IReadOnlyList<TransitOfficeVehicleClassMapResponse>>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status422UnprocessableEntity);
 
         return app;
@@ -81,8 +86,11 @@ public static class AdminPlataformaVehicleTariffEndpoints
         [FromServices] CreateVehicleTariffClassHandler handler,
         CancellationToken cancellationToken)
     {
+        if (!CotizacionActor.TryResolve(httpContext.User, out var actorId))
+            return CotizacionActor.Requerido();
+
         var (created, error) = await handler
-            .HandleAsync(request, ResolveUserId(httpContext.User), cancellationToken)
+            .HandleAsync(request, actorId, cancellationToken)
             .ConfigureAwait(false);
         if (error == VehicleTariffErrors.CodigoDuplicado)
             return Results.Json(new ErrorResponse(error), statusCode: StatusCodes.Status409Conflict);
@@ -98,8 +106,11 @@ public static class AdminPlataformaVehicleTariffEndpoints
         [FromServices] UpdateVehicleTariffClassHandler handler,
         CancellationToken cancellationToken)
     {
+        if (!CotizacionActor.TryResolve(httpContext.User, out var actorId))
+            return CotizacionActor.Requerido();
+
         var (updated, error, notFound) = await handler
-            .HandleAsync(id, request, ResolveUserId(httpContext.User), cancellationToken)
+            .HandleAsync(id, request, actorId, cancellationToken)
             .ConfigureAwait(false);
         if (notFound)
             return Results.NotFound(new ErrorResponse(error!));
@@ -119,8 +130,11 @@ public static class AdminPlataformaVehicleTariffEndpoints
         [FromServices] UpsertRuntVehicleClassMapsHandler handler,
         CancellationToken cancellationToken)
     {
+        if (!CotizacionActor.TryResolve(httpContext.User, out var actorId))
+            return CotizacionActor.Requerido();
+
         var (maps, error, notFound) = await handler
-            .HandleAsync(request, ResolveUserId(httpContext.User), cancellationToken)
+            .HandleAsync(request, actorId, cancellationToken)
             .ConfigureAwait(false);
         if (notFound)
             return Results.NotFound(new ErrorResponse(error!));
@@ -149,8 +163,11 @@ public static class AdminPlataformaVehicleTariffEndpoints
         [FromServices] UpsertTransitOfficeVehicleClassMapsHandler handler,
         CancellationToken cancellationToken)
     {
+        if (!CotizacionActor.TryResolve(httpContext.User, out var actorId))
+            return CotizacionActor.Requerido();
+
         var (maps, error, notFound) = await handler
-            .HandleAsync(id, request, ResolveUserId(httpContext.User), cancellationToken)
+            .HandleAsync(id, request, actorId, cancellationToken)
             .ConfigureAwait(false);
         if (notFound)
             return Results.NotFound(new ErrorResponse(error!));
@@ -159,12 +176,6 @@ public static class AdminPlataformaVehicleTariffEndpoints
         if (error is not null)
             return Results.Json(new ErrorResponse(error), statusCode: StatusCodes.Status422UnprocessableEntity);
         return Results.Ok(maps);
-    }
-
-    private static Guid? ResolveUserId(ClaimsPrincipal user)
-    {
-        var raw = user.FindFirst("sub")?.Value ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        return Guid.TryParse(raw, out var id) ? id : null;
     }
 
     private sealed record ErrorResponse(string Error);

@@ -23,7 +23,8 @@ namespace Flit.Admin.Tests.Plataforma;
 public sealed class CompanyTariffYearTests : IClassFixture<WebApplicationFactory<Program>>
 {
     private const string YearsPath = "/api/v1/admin/plataforma/company-tariff-years";
-    private const short TariffYear = 2027;
+    /// <summary>Año reservado de esta clase: 2093 y 2094 son de las otras, 2095 debe faltar. Nunca un año real.</summary>
+    private const short TariffYear = 2096;
     private const string BogotaZone = "America/Bogota";
 
     private readonly WebApplicationFactory<Program> _factory;
@@ -33,7 +34,7 @@ public sealed class CompanyTariffYearTests : IClassFixture<WebApplicationFactory
     // ── AC1 positivo ────────────────────────────────────────────────────────────────────────────
 
     [Fact]
-    public async Task AC1_SuperAdmin_CreaAnio2027_InsertaCabeceraSinFilasDeTarifario()
+    public async Task AC1_SuperAdmin_CreaAnio_InsertaCabeceraSinFilasDeTarifario()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var db = await OpenDbAsync(ct);
@@ -158,8 +159,9 @@ public sealed class CompanyTariffYearTests : IClassFixture<WebApplicationFactory
     {
         var ct = TestContext.Current.CancellationToken;
         await using var db = await OpenDbAsync(ct);
-        using var client = SuperAdminClient();
-        var pnBefore = await ScalarAsync<long>(db, "SELECT COUNT(*) FROM admin.persona_natural_tariffs", ct);
+        var captura = new CapturaSql();
+        await using var factory = CotizacionTestSupport.ConInterceptores(_factory, captura);
+        using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
         var officeId = Guid.NewGuid();
         var suffix = UniqueSuffix();
         var settingsPath = $"/api/v1/admin/transit-offices/{officeId}/tariffs/{TariffYear}/settings";
@@ -184,7 +186,8 @@ public sealed class CompanyTariffYearTests : IClassFixture<WebApplicationFactory
             (await client.PutAsJsonAsync(settingsPath, new { chargesTaxOrSemaforizacion = true }, ct))
                 .StatusCode.Should().Be(HttpStatusCode.OK);
 
-            (await ScalarAsync<long>(db, "SELECT COUNT(*) FROM admin.persona_natural_tariffs", ct)).Should().Be(pnBefore);
+            captura.Sql.Should().Contain(q => q.Contains("company_tariff_years", StringComparison.Ordinal));
+            captura.Sql.Should().NotContain(q => q.Contains("persona_natural_tariffs", StringComparison.Ordinal));
             (await ScalarAsync<long>(db, "SELECT COUNT(*) FROM admin.company_tariff_years WHERE year = {0}", ct, TariffYear))
                 .Should().Be(1);
         }
@@ -260,9 +263,10 @@ public sealed class CompanyTariffYearTests : IClassFixture<WebApplicationFactory
     {
         var ct = TestContext.Current.CancellationToken;
         await using var db = await OpenDbAsync(ct);
-        using var client = ClientWith(TestTokenFactory.CreateToken("Gerente"));
-        var pnBefore = await ScalarAsync<long>(db, "SELECT COUNT(*) FROM admin.persona_natural_tariffs", ct);
-        var yearsBefore = await ScalarAsync<long>(db, "SELECT COUNT(*) FROM admin.company_tariff_years", ct);
+        var captura = new CapturaSql();
+        await using var factory = CotizacionTestSupport.ConInterceptores(_factory, captura);
+        using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("Gerente"));
+        await CleanupYearAsync(db, TariffYear, ct);
 
         (await client.PostAsJsonAsync(YearsPath, new { year = TariffYear }, ct))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
@@ -272,8 +276,133 @@ public sealed class CompanyTariffYearTests : IClassFixture<WebApplicationFactory
                 ct))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
-        (await ScalarAsync<long>(db, "SELECT COUNT(*) FROM admin.persona_natural_tariffs", ct)).Should().Be(pnBefore);
-        (await ScalarAsync<long>(db, "SELECT COUNT(*) FROM admin.company_tariff_years", ct)).Should().Be(yearsBefore);
+        captura.Sql.Should().NotContain(q =>
+            q.Contains("persona_natural_tariffs", StringComparison.Ordinal)
+            || q.Contains("company_tariff_years", StringComparison.Ordinal)
+            || q.Contains("transit_office_year_settings", StringComparison.Ordinal));
+        (await ScalarAsync<long>(db, "SELECT COUNT(*) FROM admin.company_tariff_years WHERE year = {0}", ct, TariffYear))
+            .Should().Be(0, "AC2: el rechazo no crea el año");
+    }
+
+    // ── Correcciones de la revisión ─────────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task CR7_DosPersonasCambianLaMismaMarca_LaSegundaRecibe409()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        var officeId = await ArrangeOfficeAndYearAsync(db, ct);
+        var settingsPath = $"/api/v1/admin/transit-offices/{officeId}/tariffs/{TariffYear}/settings";
+
+        try
+        {
+            using var primera = SuperAdminClient();
+            (await primera.PutAsJsonAsync(settingsPath, new { chargesTaxOrSemaforizacion = false }, ct))
+                .StatusCode.Should().Be(HttpStatusCode.OK);
+
+            var carrera = new AccionAntesDeGuardar(
+                "transit_office_year_settings",
+                EntityState.Modified,
+                AccionAntesDeGuardar.CambioAjeno(
+                    $"UPDATE admin.transit_office_year_settings SET updated_at = now() WHERE transit_office_id = '{officeId}'"));
+            await using var factory = CotizacionTestSupport.ConInterceptores(_factory, carrera);
+            using var segunda = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
+
+            var response = await segunda.PutAsJsonAsync(settingsPath, new { chargesTaxOrSemaforizacion = true }, ct);
+
+            await CotizacionTestSupport.EsperarErrorAsync(
+                response, HttpStatusCode.Conflict, "conflicto_concurrencia", ct);
+            carrera.Disparos.Should().Be(1);
+        }
+        finally
+        {
+            await CleanupOfficeAsync(db, officeId, ct);
+            await CleanupYearAsync(db, TariffYear, ct);
+        }
+    }
+
+    [Fact]
+    public async Task CR7_DosPersonasCreanLaMismaMarcaALaVez_QuedaUnaSolaFilaConLoUltimo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        var officeId = await ArrangeOfficeAndYearAsync(db, ct);
+
+        try
+        {
+            var carrera = new AccionAntesDeGuardar(
+                "transit_office_year_settings",
+                EntityState.Added,
+                AccionAntesDeGuardar.CambioAjeno(
+                    $"""
+                    INSERT INTO admin.transit_office_year_settings (tariff_year, transit_office_id, charges_tax_or_semaforizacion)
+                    VALUES ({TariffYear}, '{officeId}', false)
+                    """));
+            await using var factory = CotizacionTestSupport.ConInterceptores(_factory, carrera);
+            using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
+
+            var response = await client.PutAsJsonAsync(
+                $"/api/v1/admin/transit-offices/{officeId}/tariffs/{TariffYear}/settings",
+                new { chargesTaxOrSemaforizacion = true },
+                ct);
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+            carrera.Disparos.Should().Be(1);
+            (await ScalarAsync<string>(
+                    db,
+                    """
+                    SELECT string_agg(charges_tax_or_semaforizacion::text, ',')
+                    FROM admin.transit_office_year_settings WHERE transit_office_id = {0}
+                    """,
+                    ct,
+                    officeId))
+                .Should().Be("true");
+        }
+        finally
+        {
+            await CleanupOfficeAsync(db, officeId, ct);
+            await CleanupYearAsync(db, TariffYear, ct);
+        }
+    }
+
+    [Fact]
+    public async Task C4_EscrituraSinActorValido_Recibe401YNoEscribe()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        var officeId = await ArrangeOfficeAndYearAsync(db, ct);
+
+        try
+        {
+            foreach (var sub in CotizacionTestSupport.SubsSinActor)
+            {
+                using var client = ClientWith(CotizacionTestSupport.TokenConSub("SuperAdmin", sub));
+                await CotizacionTestSupport.EsperarErrorAsync(
+                    await client.PostAsJsonAsync(YearsPath, new { year = 2097 }, ct),
+                    HttpStatusCode.Unauthorized, "actor_requerido", ct);
+                await CotizacionTestSupport.EsperarErrorAsync(
+                    await client.PutAsJsonAsync(
+                        $"/api/v1/admin/transit-offices/{officeId}/tariffs/{TariffYear}/settings",
+                        new { chargesTaxOrSemaforizacion = true },
+                        ct),
+                    HttpStatusCode.Unauthorized, "actor_requerido", ct);
+            }
+
+            (await ScalarAsync<long>(db, "SELECT COUNT(*) FROM admin.company_tariff_years WHERE year = 2097", ct))
+                .Should().Be(0);
+            (await ScalarAsync<long>(
+                    db,
+                    "SELECT COUNT(*) FROM admin.transit_office_year_settings WHERE transit_office_id = {0}",
+                    ct,
+                    officeId))
+                .Should().Be(0);
+        }
+        finally
+        {
+            await CleanupOfficeAsync(db, officeId, ct);
+            await CleanupYearAsync(db, TariffYear, ct);
+            await CleanupYearAsync(db, 2097, ct);
+        }
     }
 
     // ── Soporte ─────────────────────────────────────────────────────────────────────────────────
@@ -292,11 +421,39 @@ public sealed class CompanyTariffYearTests : IClassFixture<WebApplicationFactory
             ? root.EnumerateArray()
             : root.GetProperty("items").EnumerateArray();
 
-    private async Task CleanupYearAsync(FlitDbContext db, short year, CancellationToken ct)
-    {
-        await ExecuteAsync(db, "DELETE FROM admin.transit_office_year_settings WHERE tariff_year = {0}", ct, year);
-        await ExecuteAsync(db, "DELETE FROM admin.transit_office_tariff_rows WHERE tariff_year = {0}", ct, year);
+    /// <summary>
+    /// Borra solo la cabecera del año reservado. No toca marcas ni filas de ningún organismo: si alguna
+    /// lo referencia, la FK lo impide y la prueba falla en vez de borrar datos ajenos.
+    /// </summary>
+    private static async Task CleanupYearAsync(FlitDbContext db, short year, CancellationToken ct) =>
         await ExecuteAsync(db, "DELETE FROM admin.company_tariff_years WHERE year = {0}", ct, year);
+
+    private static async Task CleanupOfficeAsync(FlitDbContext db, Guid officeId, CancellationToken ct)
+    {
+        await ExecuteAsync(db, "DELETE FROM admin.transit_office_year_settings WHERE transit_office_id = {0}", ct, officeId);
+        await ExecuteAsync(db, "DELETE FROM catalogs.transit_offices WHERE id = {0}", ct, officeId);
+    }
+
+    private static async Task<Guid> ArrangeOfficeAndYearAsync(FlitDbContext db, CancellationToken ct)
+    {
+        var officeId = Guid.NewGuid();
+        var suffix = UniqueSuffix();
+        await ExecuteAsync(
+            db,
+            "INSERT INTO admin.company_tariff_years (year) VALUES ({0}) ON CONFLICT (year) DO NOTHING",
+            ct,
+            TariffYear);
+        await ExecuteAsync(
+            db,
+            """
+            INSERT INTO catalogs.transit_offices (id, code, name, department_code, city_code, city_name, department_name)
+            VALUES ({0}, {1}, {2}, '99', '999', 'Municipio de prueba', 'Departamento de prueba')
+            """,
+            ct,
+            officeId,
+            "CY" + suffix,
+            "Organismo prueba 15292 " + suffix);
+        return officeId;
     }
 
     private async Task<DbScope> OpenDbAsync(CancellationToken ct)

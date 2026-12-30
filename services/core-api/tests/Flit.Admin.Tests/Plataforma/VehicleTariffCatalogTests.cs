@@ -198,9 +198,9 @@ public sealed class VehicleTariffCatalogTests : IClassFixture<WebApplicationFact
     {
         var ct = TestContext.Current.CancellationToken;
         await using var db = await OpenDbAsync(ct);
-        using var client = SuperAdminClient();
-        var pnBefore = await ScalarAsync<long>(db, "SELECT COUNT(*) FROM admin.persona_natural_tariffs", ct);
-        var furBefore = await ScalarAsync<long>(db, "SELECT COUNT(*) FROM tramites.vehicle_classification_fur", ct);
+        var captura = new CapturaSql();
+        await using var factory = CotizacionTestSupport.ConInterceptores(_factory, captura);
+        using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
         var suffix = UniqueSuffix();
         var code = "N15289" + suffix;
         Guid? createdId = null;
@@ -215,8 +215,10 @@ public sealed class VehicleTariffCatalogTests : IClassFixture<WebApplicationFact
             (await client.GetAsync(ClassesPath, ct)).StatusCode.Should().Be(HttpStatusCode.OK);
             (await client.GetAsync(RuntMapsPath, ct)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-            (await ScalarAsync<long>(db, "SELECT COUNT(*) FROM admin.persona_natural_tariffs", ct)).Should().Be(pnBefore);
-            (await ScalarAsync<long>(db, "SELECT COUNT(*) FROM tramites.vehicle_classification_fur", ct)).Should().Be(furBefore);
+            captura.Sql.Should().Contain(q => q.Contains("vehicle_tariff_classes", StringComparison.Ordinal));
+            captura.Sql.Should().NotContain(q =>
+                q.Contains("persona_natural_tariffs", StringComparison.Ordinal)
+                || q.Contains("vehicle_classification_fur", StringComparison.Ordinal));
             (await ScalarAsync<long>(db, "SELECT COUNT(*) FROM catalogs.vehicle_tariff_classes WHERE code = {0}", ct, code))
                 .Should().Be(1);
         }
@@ -328,7 +330,316 @@ public sealed class VehicleTariffCatalogTests : IClassFixture<WebApplicationFact
             .Should().Be(0);
     }
 
+    // ── Contrato de clases y mapeos (CR-5, CR-6, C-4) ───────────────────────────────────────────
+
+    [Fact]
+    public async Task CR5_CrearClase_ConIsActiveFalse_NaceInactiva_YOmitidoNaceActiva()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        using var client = SuperAdminClient();
+        var suffix = UniqueSuffix();
+        string[] codes = ["I15289" + suffix, "A15289" + suffix];
+
+        try
+        {
+            var inactiva = await client.PostAsJsonAsync(ClassesPath, new { code = codes[0], name = "Inactiva", isActive = false }, ct);
+            inactiva.StatusCode.Should().Be(HttpStatusCode.Created, await inactiva.Content.ReadAsStringAsync(ct));
+            using var doc = JsonDocument.Parse(await inactiva.Content.ReadAsStringAsync(ct));
+            doc.RootElement.GetProperty("isActive").GetBoolean().Should().BeFalse();
+            (await ScalarAsync<bool>(db, "SELECT is_active FROM catalogs.vehicle_tariff_classes WHERE code = {0}", ct, codes[0]))
+                .Should().BeFalse();
+
+            var activa = await client.PostAsJsonAsync(ClassesPath, new { code = codes[1], name = "Activa" }, ct);
+            activa.StatusCode.Should().Be(HttpStatusCode.Created);
+            (await ScalarAsync<bool>(db, "SELECT is_active FROM catalogs.vehicle_tariff_classes WHERE code = {0}", ct, codes[1]))
+                .Should().BeTrue();
+        }
+        finally
+        {
+            foreach (var code in codes)
+                await ExecuteAsync(db, "DELETE FROM catalogs.vehicle_tariff_classes WHERE code = {0}", ct, code);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CR6_PutSinClase_CambiaSoloElEstado_YConservaLaClaseGuardada(bool organismo)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        using var client = SuperAdminClient();
+        await using var mapa = await ArrangeMapaAsync(db, organismo, ct);
+        var carroId = await CanonicalIdAsync(client, "CARRO", ct);
+        var motoId = await CanonicalIdAsync(client, "MOTO", ct);
+
+        (await client.PutAsJsonAsync(mapa.Path, new[] { mapa.Item(carroId) }, ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+        // Otra persona cambia la clase; la pantalla vieja solo desactiva.
+        (await client.PutAsJsonAsync(mapa.Path, new[] { mapa.Item(motoId) }, ct)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var off = await client.PutAsJsonAsync(mapa.Path, new[] { mapa.Item(null, isActive: false) }, ct);
+        off.StatusCode.Should().Be(HttpStatusCode.OK, await off.Content.ReadAsStringAsync(ct));
+        (await mapa.LeerAsync(ct)).Should().Be((motoId, false), "CR-6: desactivar no revierte la clase que cambió otra persona");
+
+        var on = await client.PutAsJsonAsync(mapa.Path, new[] { mapa.Item(null, isActive: true) }, ct);
+        on.StatusCode.Should().Be(HttpStatusCode.OK, await on.Content.ReadAsStringAsync(ct));
+        (await mapa.LeerAsync(ct)).Should().Be((motoId, true));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CR6_PutSinClase_SinEstado422_YSinMapeo404(bool organismo)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        using var client = SuperAdminClient();
+        await using var mapa = await ArrangeMapaAsync(db, organismo, ct);
+
+        await CotizacionTestSupport.EsperarErrorAsync(
+            await client.PutAsJsonAsync(mapa.Path, new[] { mapa.Item(null) }, ct),
+            HttpStatusCode.UnprocessableEntity, "estado_obligatorio", ct);
+        await CotizacionTestSupport.EsperarErrorAsync(
+            await client.PutAsJsonAsync(mapa.Path, new[] { mapa.Item(null, isActive: false) }, ct),
+            HttpStatusCode.NotFound, "mapa_no_encontrado", ct);
+        (await mapa.LeerAsync(ct)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("\0")]
+    [InlineData("\u0007")]
+    [InlineData("\n")]
+    [InlineData("\u0085")]
+    public async Task SN4_CaracterDeControlEnNombreCodigoOEtiqueta_422DelCampo(string control)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        using var client = SuperAdminClient();
+        await using var runt = await ArrangeMapaAsync(db, organismo: false, ct);
+        await using var organismo = await ArrangeMapaAsync(db, organismo: true, ct);
+        var carroId = await CanonicalIdAsync(client, "CARRO", ct);
+        var code = "K15289" + UniqueSuffix();
+        var malo = code + control + "B";
+
+        try
+        {
+            await CotizacionTestSupport.EsperarErrorAsync(
+                await client.PostAsJsonAsync(ClassesPath, new { code, name = malo }, ct),
+                HttpStatusCode.UnprocessableEntity, "nombre_obligatorio", ct);
+            await CotizacionTestSupport.EsperarErrorAsync(
+                await client.PostAsJsonAsync(ClassesPath, new { code = code[..^2] + control + "XY", name = "Valido" }, ct),
+                HttpStatusCode.UnprocessableEntity, "codigo_invalido", ct);
+            await CotizacionTestSupport.EsperarErrorAsync(
+                await client.PatchAsJsonAsync($"{ClassesPath}/{Guid.NewGuid()}", new { name = malo }, ct),
+                HttpStatusCode.UnprocessableEntity, "nombre_obligatorio", ct);
+            await CotizacionTestSupport.EsperarErrorAsync(
+                await client.PutAsJsonAsync(
+                    runt.Path, new[] { new { runtClass = malo, vehicleTariffClassId = carroId, isActive = false } }, ct),
+                HttpStatusCode.UnprocessableEntity, "clase_runt_obligatoria", ct);
+            await CotizacionTestSupport.EsperarErrorAsync(
+                await client.PutAsJsonAsync(
+                    organismo.Path, new[] { new { otClass = malo, vehicleTariffClassId = carroId, isActive = false } }, ct),
+                HttpStatusCode.UnprocessableEntity, "clase_ot_obligatoria", ct);
+        }
+        finally
+        {
+            // Si la validación fallara, lo escrito no debe quedar en el catálogo compartido.
+            await ExecuteAsync(db, "DELETE FROM catalogs.vehicle_tariff_classes WHERE code LIKE {0}", ct, code[..^2] + "%");
+            await ExecuteAsync(db, "DELETE FROM catalogs.runt_vehicle_class_maps WHERE runt_class_normalized LIKE {0}", ct, code + "%");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SN5_MasDe500Mapeos_422LimiteMapeos_Y500SeValidanConUnaConsultaDeClases(bool organismo)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        var captura = new CapturaSql();
+        await using var factory = CotizacionTestSupport.ConInterceptores(_factory, captura);
+        using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
+        await using var mapa = await ArrangeMapaAsync(db, organismo, ct);
+        var carroId = await CanonicalIdAsync(client, "CARRO", ct);
+
+        await CotizacionTestSupport.EsperarErrorAsync(
+            await client.PutAsJsonAsync(mapa.Path, Enumerable.Repeat(mapa.Item(carroId), 501), ct),
+            HttpStatusCode.UnprocessableEntity, "limite_mapeos", ct);
+        (await mapa.LeerAsync(ct)).Should().BeNull();
+
+        // 499 válidos y el último con una clase que no existe: valida los 500 y no escribe ninguno.
+        captura.Reiniciar();
+        await CotizacionTestSupport.EsperarErrorAsync(
+            await client.PutAsJsonAsync(
+                mapa.Path, Enumerable.Repeat(mapa.Item(carroId), 499).Append(mapa.Item(Guid.NewGuid())), ct),
+            HttpStatusCode.NotFound, "clase_no_encontrada", ct);
+        // El listado de mapeos guardados también une con las clases; no es una consulta por elemento.
+        captura.Sql.Count(q =>
+                q.Contains("FROM catalogs.vehicle_tariff_classes", StringComparison.Ordinal)
+                && !q.Contains("vehicle_class_maps", StringComparison.Ordinal))
+            .Should().Be(1, "S-N5: las clases se cargan de una vez");
+        (await mapa.LeerAsync(ct)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CR5_MapeoActivoConClaseInactiva_422_YDesactivadoSeAcepta(bool organismo)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        using var client = SuperAdminClient();
+        var code = "X15289" + UniqueSuffix();
+        var claseId = Guid.NewGuid();
+        await ExecuteAsync(
+            db,
+            "INSERT INTO catalogs.vehicle_tariff_classes (id, code, name, is_active) VALUES ({0}, {1}, 'Inactiva', false)",
+            ct,
+            claseId,
+            code);
+
+        try
+        {
+            await using var mapa = await ArrangeMapaAsync(db, organismo, ct);
+            await CotizacionTestSupport.EsperarErrorAsync(
+                await client.PutAsJsonAsync(mapa.Path, new[] { mapa.Item(claseId) }, ct),
+                HttpStatusCode.UnprocessableEntity, "clase_inactiva", ct);
+            (await mapa.LeerAsync(ct)).Should().BeNull();
+
+            (await client.PutAsJsonAsync(mapa.Path, new[] { mapa.Item(claseId, isActive: false) }, ct))
+                .StatusCode.Should().Be(HttpStatusCode.OK, "un mapeo desactivado puede apuntar a una clase inactiva");
+            await CotizacionTestSupport.EsperarErrorAsync(
+                await client.PutAsJsonAsync(mapa.Path, new[] { mapa.Item(null, isActive: true) }, ct),
+                HttpStatusCode.UnprocessableEntity, "clase_inactiva", ct);
+            (await mapa.LeerAsync(ct)).Should().Be((claseId, false));
+        }
+        finally
+        {
+            await ExecuteAsync(db, "DELETE FROM catalogs.vehicle_tariff_classes WHERE id = {0}", ct, claseId);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CR12_MismaEtiquetaDosVecesEnLaPeticion_409MapaDuplicado(bool organismo)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        using var client = SuperAdminClient();
+        await using var mapa = await ArrangeMapaAsync(db, organismo, ct);
+        var carroId = await CanonicalIdAsync(client, "CARRO", ct);
+
+        await CotizacionTestSupport.EsperarErrorAsync(
+            await client.PutAsJsonAsync(mapa.Path, new[] { mapa.Item(carroId), mapa.Item(carroId) }, ct),
+            HttpStatusCode.Conflict, "mapa_duplicado", ct);
+        (await mapa.LeerAsync(ct)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task C4_EscrituraSinActorValido_Recibe401YNoEscribe()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        using var superAdmin = SuperAdminClient();
+        var carroId = await CanonicalIdAsync(superAdmin, "CARRO", ct);
+        var code = "Z15289" + UniqueSuffix();
+        await using var runt = await ArrangeMapaAsync(db, organismo: false, ct);
+        await using var ot = await ArrangeMapaAsync(db, organismo: true, ct);
+
+        try
+        {
+            foreach (var sub in CotizacionTestSupport.SubsSinActor)
+            {
+                using var client = ClientWith(CotizacionTestSupport.TokenConSub("SuperAdmin", sub));
+                HttpResponseMessage[] respuestas =
+                [
+                    await client.PostAsJsonAsync(ClassesPath, new { code, name = "Sin actor" }, ct),
+                    // Id inexistente: aun sin la guarda, no altera el catálogo sembrado.
+                    await client.PatchAsJsonAsync($"{ClassesPath}/{Guid.NewGuid()}", new { name = "Sin actor" }, ct),
+                    await client.PutAsJsonAsync(runt.Path, new[] { runt.Item(carroId) }, ct),
+                    await client.PutAsJsonAsync(ot.Path, new[] { ot.Item(carroId) }, ct),
+                ];
+                foreach (var respuesta in respuestas)
+                    await CotizacionTestSupport.EsperarErrorAsync(respuesta, HttpStatusCode.Unauthorized, "actor_requerido", ct);
+            }
+
+            (await ScalarAsync<long>(db, "SELECT COUNT(*) FROM catalogs.vehicle_tariff_classes WHERE code = {0}", ct, code))
+                .Should().Be(0);
+            (await runt.LeerAsync(ct)).Should().BeNull();
+            (await ot.LeerAsync(ct)).Should().BeNull();
+        }
+        finally
+        {
+            await ExecuteAsync(db, "DELETE FROM catalogs.vehicle_tariff_classes WHERE code = {0}", ct, code);
+        }
+    }
+
     // ── Soporte ─────────────────────────────────────────────────────────────────────────────────
+
+    private static async Task<MapaDePrueba> ArrangeMapaAsync(FlitDbContext db, bool organismo, CancellationToken ct)
+    {
+        var etiqueta = "ETIQUETA 15289 " + UniqueSuffix();
+        if (!organismo)
+            return new MapaDePrueba(db, etiqueta, null);
+
+        var officeId = Guid.NewGuid();
+        var suffix = UniqueSuffix();
+        await ExecuteAsync(
+            db,
+            """
+            INSERT INTO catalogs.transit_offices (id, code, name, department_code, city_code, city_name, department_name)
+            VALUES ({0}, {1}, {2}, '99', '999', 'Municipio de prueba', 'Departamento de prueba')
+            """,
+            ct,
+            officeId,
+            "VM" + suffix,
+            "Organismo prueba 15289 " + suffix);
+        return new MapaDePrueba(db, etiqueta, officeId);
+    }
+
+    /// <summary>Un mapeo RUNT o de organismo con etiqueta única; al cerrar borra solo lo suyo.</summary>
+    private sealed class MapaDePrueba(FlitDbContext db, string etiqueta, Guid? officeId) : IAsyncDisposable
+    {
+        public string Path => officeId is { } id
+            ? $"/api/v1/admin/transit-offices/{id}/vehicle-class-maps"
+            : RuntMapsPath;
+
+        public Dictionary<string, object?> Item(Guid? classId, bool? isActive = null)
+        {
+            var item = new Dictionary<string, object?> { [officeId is null ? "runtClass" : "otClass"] = etiqueta };
+            if (classId is not null)
+                item["vehicleTariffClassId"] = classId;
+            if (isActive is not null)
+                item["isActive"] = isActive;
+            return item;
+        }
+
+        public async Task<(Guid ClassId, bool IsActive)?> LeerAsync(CancellationToken ct)
+        {
+            var items = officeId is { } id
+                ? await db.TransitOfficeVehicleClassMaps.AsNoTracking()
+                    .Where(x => x.TransitOfficeId == id && x.OtClassNormalized == etiqueta)
+                    .Select(x => new { x.VehicleTariffClassId, x.IsActive }).ToListAsync(ct)
+                : await db.RuntVehicleClassMaps.AsNoTracking()
+                    .Where(x => x.RuntClassNormalized == etiqueta)
+                    .Select(x => new { x.VehicleTariffClassId, x.IsActive }).ToListAsync(ct);
+            return items.Count == 0 ? null : (items.Single().VehicleTariffClassId, items.Single().IsActive);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (officeId is not { } id)
+            {
+                await ExecuteAsync(db, "DELETE FROM catalogs.runt_vehicle_class_maps WHERE runt_class_normalized = {0}", default, etiqueta);
+                return;
+            }
+
+            await ExecuteAsync(db, "DELETE FROM catalogs.transit_office_vehicle_class_maps WHERE transit_office_id = {0}", default, id);
+            await ExecuteAsync(db, "DELETE FROM catalogs.transit_offices WHERE id = {0}", default, id);
+        }
+    }
 
     private HttpClient SuperAdminClient() => ClientWith(TestTokenFactory.CreateToken("SuperAdmin"));
 

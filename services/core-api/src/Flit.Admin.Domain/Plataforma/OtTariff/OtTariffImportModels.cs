@@ -2,6 +2,9 @@ namespace Flit.Admin.Domain.Plataforma.OtTariff;
 
 public sealed class OtTariffParsedRow
 {
+    /// <summary>Número de fila en el Excel, para ubicar los rechazos.</summary>
+    public int SourceRow { get; init; }
+
     public required string TemplateProcedureCode { get; init; }
 
     public string? ProcedureName { get; init; }
@@ -45,6 +48,9 @@ public sealed class OtTariffParsedRow
     public string? Observation { get; init; }
 }
 
+/// <summary>Ubicación y motivo de una celda rechazada. Nunca lleva el contenido de la celda (SP-17).</summary>
+public sealed record OtTariffCellIssue(string Sheet, int Row, string Column, string Reason);
+
 public sealed class OtTariffParseResult
 {
     public bool Succeeded { get; init; }
@@ -61,7 +67,11 @@ public sealed class OtTariffParseResult
 
     public IReadOnlyList<OtTariffParsedRow> Rows { get; init; } = [];
 
-    public static OtTariffParseResult Rejected(string error) => new() { Succeeded = false, Error = error };
+    /// <summary>Celdas rechazadas; como máximo <see cref="OtTariffTemplateCatalog.MaxCellIssues"/>.</summary>
+    public IReadOnlyList<OtTariffCellIssue> Issues { get; init; } = [];
+
+    public static OtTariffParseResult Rejected(string error, IReadOnlyList<OtTariffCellIssue>? issues = null) =>
+        new() { Succeeded = false, Error = error, Issues = issues ?? [] };
 
     public static OtTariffParseResult Ok(
         string title,
@@ -107,6 +117,9 @@ public sealed class OtTariffImportItem
     public int SinTipoActivoCount { get; init; }
 
     public int VarianteCount { get; init; }
+
+    /// <summary>Filas con CONTROL distinto de OK, incluido SIN DESGLOSE, que es válido.</summary>
+    public int ControlNoOkCount { get; init; }
 
     public DateTimeOffset CreatedAt { get; init; }
 
