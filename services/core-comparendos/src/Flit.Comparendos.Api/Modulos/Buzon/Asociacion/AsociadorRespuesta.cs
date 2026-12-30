@@ -754,9 +754,9 @@ public sealed partial class AsociadorRespuesta(
             yield return new(MetodoAsociacionCorreo.RadicadoOrganismo, a, "adjunto");
         if (l.RadicadoDp is { } b)
             yield return new(MetodoAsociacionCorreo.RadicadoDp, b, "adjunto");
-        if (NumeroComparendo.Normalizar(l.NumeroComparendo) is { } c)
+        foreach (var c in l.NumerosComparendo)
             yield return new(MetodoAsociacionCorreo.NumeroComparendo, c, "adjunto");
-        if (l.Placa is { } d)
+        foreach (var d in l.Placas)
             yield return new(MetodoAsociacionCorreo.Placa, d, "adjunto");
         if (l.DocumentoPeticionario is { } e)
             yield return new(MetodoAsociacionCorreo.DocumentoPeticionario, e, "adjunto");
@@ -1252,7 +1252,7 @@ public sealed partial class AsociadorRespuesta(
             lectura = lectura is null ? null : new
             {
                 tipo = lectura.Tipo.ToString(), sentidoSugerido = lectura.SentidoSugerido?.ToString(), fechaRespuesta = lectura.FechaRespuesta,
-                lectura.RadicadoOrganismo, lectura.RadicadoDp, lectura.NumeroComparendo, lectura.Placa,
+                lectura.RadicadoOrganismo, lectura.RadicadoDp, lectura.NumerosComparendo, lectura.Placas,
                 documentoPeticionario = lectura.DocumentoPeticionario is { } d ? Enmascarar(d) : null,
             },
             modelo,

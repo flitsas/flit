@@ -23,12 +23,15 @@ public enum TipoRespuestaLeida
     Otro,
 }
 
-/// <summary>Lo que se leyó, ya validado contra el esquema cerrado y normalizado. Todo es opcional salvo el tipo.</summary>
+/// <summary>
+/// Lo que se leyó, ya validado contra el esquema cerrado y normalizado. Todo es opcional salvo el tipo. Los comparendos y las placas son
+/// varios porque un oficio contesta la carta entera.
+/// </summary>
 public sealed record LecturaRespuestaDp(
     string? RadicadoOrganismo,
     string? RadicadoDp,
-    string? NumeroComparendo,
-    string? Placa,
+    IReadOnlyList<string> NumerosComparendo,
+    IReadOnlyList<string> Placas,
     string? DocumentoPeticionario,
     TipoRespuestaLeida Tipo,
     SentidoRespuestaOt? SentidoSugerido,
@@ -64,7 +67,7 @@ public interface ILectorRespuestaDp
 public static class PromptLecturaRespuesta
 {
     public const string Codigo = "lectura_respuesta_dp";
-    public const string Version = "2";
+    public const string Version = "3";
     public const int MaxCuerpo = 6000;
 
     public const string Instrucciones = """
@@ -80,15 +83,16 @@ public static class PromptLecturaRespuesta
         QUÉ EXTRAER:
         - radicadoOrganismo: número de radicado que el organismo asignó a la petición (por ejemplo «Radicado No. 2025...»).
         - radicadoDp: radicado del derecho de petición que se envió, con forma PREFIJO-AAMMDDHHMMSS-mmm (por ejemplo DA-261009090000-123).
-        - numeroComparendo: número del comparendo o de la orden de comparendo citado.
-        - placa: placa del vehículo citada.
+        - numeroComparendo: número del comparendo o de la orden de comparendo citado. Si cita varios, los primeros 10 en un solo
+          texto, separados por coma y sin nada más.
+        - placa: placa del vehículo citada. Si cita varias, las primeras 10 en un solo texto, separadas por coma y sin nada más.
         - documentoPeticionario: número de documento (cédula o NIT, solo dígitos) de quien presentó la petición.
         - tipo: "acuse_radicacion" (confirma que recibió o radicó la petición), "en_estudio" (avisa que la está estudiando o
           que amplía el plazo), "fondo" (decide de fondo lo pedido) u "otro".
         - sentidoSugerido: si tipo es "fondo": "favorable" si concede lo pedido (por ejemplo declara la caducidad, la
           prescripción, revoca o archiva el comparendo) o "desfavorable" si lo niega. Si tipo es "otro" y contesta la petición
-          sin decidir lo pedido (por ejemplo la remite a otra dependencia o solo da información general): "sin_fondo". En los
-          demás casos, o si no es claro, null.
+          sin decidir lo pedido (por ejemplo la remite a otra dependencia o solo da información general): "sin_fondo". Si concede
+          lo pedido para unos comparendos y lo niega para otros, null. En los demás casos, o si no es claro, null.
         - fechaRespuesta: fecha del documento en formato AAAA-MM-DD, o null.
 
         FORMATO DE SALIDA: responde SOLO un objeto JSON, sin texto antes ni después, con exactamente estas claves:
@@ -126,6 +130,9 @@ public static partial class EsquemaLecturaRespuesta
 {
     private static readonly string[] Claves =
         ["radicadoOrganismo", "radicadoDp", "numeroComparendo", "placa", "documentoPeticionario", "tipo", "sentidoSugerido", "fechaRespuesta"];
+
+    /// <summary>Cuántos comparendos y placas se conservan: sirven para saber de qué carta es, no para saber qué contestó de cada uno.</summary>
+    public const int MaxCitados = 10;
 
     public static LecturaRespuestaDp? Validar(string? texto, out string? motivo)
     {
@@ -199,24 +206,33 @@ public static partial class EsquemaLecturaRespuesta
             var radDp = S("radicadoDp")?.ToUpperInvariant();
             if (radDp is not null && !RadicadoDpValido().IsMatch(radDp))
                 return Invalida("La lectura trae un radicado de DP con forma imposible.", out motivo);
-            var numero = S("numeroComparendo");
-            if (numero is not null && (numero.Length > NumeroComparendo.LargoMaximo || NumeroComparendo.Normalizar(numero) is null))
+            if (Citados(S("numeroComparendo"), n => n.Length > NumeroComparendo.LargoMaximo ? null : NumeroComparendo.Normalizar(n)) is not { } numeros)
                 return Invalida("La lectura trae un número de comparendo con forma imposible.", out motivo);
-            var placaLeida = S("placa");
-            string? placa = null;
-            if (placaLeida is not null && (placa = Placa.Normalizar(placaLeida)) is null)
+            if (Citados(S("placa"), Placa.Normalizar) is not { } placas)
                 return Invalida("La lectura trae una placa con forma imposible.", out motivo);
             var documento = S("documentoPeticionario") is { } doc0 ? SoloDigitos(doc0) : null;
             if (documento is not null && documento.Length is < 5 or > 15)
                 return Invalida("La lectura trae un documento con forma imposible.", out motivo);
             // Un acuse o un aviso de que está en estudio no trae sentido, y «otro» solo puede ser sin fondo: lo demás se ignora (no invalida).
             var cabe = tipo == TipoRespuestaLeida.Fondo || (tipo == TipoRespuestaLeida.Otro && sentido == SentidoRespuestaOt.SinFondo);
-            return new LecturaRespuestaDp(radOrg?.ToUpperInvariant(), radDp, numero, placa, documento, tipo.Value, cabe ? sentido : null, fecha);
+            return new LecturaRespuestaDp(radOrg?.ToUpperInvariant(), radDp, numeros, placas, documento, tipo.Value, cabe ? sentido : null, fecha);
         }
         catch (JsonException)
         {
             return Invalida("La lectura no es un JSON válido.", out motivo);
         }
+    }
+
+    /// <summary>
+    /// Uno o varios valores separados, ya normalizados, o vacío si no hay. Null = alguno tiene forma imposible: como en el resto del esquema,
+    /// uno solo invalida la lectura y no se rescatan los demás.
+    /// </summary>
+    private static List<string>? Citados(string? valor, Func<string, string?> normalizar)
+    {
+        if (valor is null)
+            return [];
+        var citados = Separadores().Split(valor).Select(v => v.Trim()).Where(v => v.Length > 0).Select(normalizar).ToList();
+        return citados.Count == 0 || citados.Contains(null) ? null : [.. citados.OfType<string>().Distinct(StringComparer.Ordinal).Take(MaxCitados)];
     }
 
     public static string SoloDigitos(string s) => new(s.Where(char.IsAsciiDigit).ToArray());
@@ -226,6 +242,9 @@ public static partial class EsquemaLecturaRespuesta
         motivo = m;
         return null;
     }
+
+    [GeneratedRegex(@"[,;\r\n]|\sy\s", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
+    private static partial Regex Separadores();
 
     [GeneratedRegex(@"^[A-Za-z0-9][A-Za-z0-9\-/\.]{4,39}$", RegexOptions.CultureInvariant)]
     private static partial Regex RadicadoOrganismoValido();
@@ -306,7 +325,7 @@ public sealed class LectorRespuestaSimulado : ILectorRespuestaDp
         var p = PistasDeTexto.Extraer(texto);
         var tipo = PistasDeTexto.TipoProbable(texto);
         var lectura = new LecturaRespuestaDp(
-            Primero(p.RadicadosOrganismo), Primero(p.RadicadosDp), null, Primero(p.Placas), null, tipo, null, null);
+            Primero(p.RadicadosOrganismo), Primero(p.RadicadosDp), [], [.. p.Placas.Take(1)], null, tipo, null, null);
         return Task.FromResult(new ResultadoLecturaRespuesta(lectura, null, false, "simulado:lectura_respuesta_dp"));
     }
 
