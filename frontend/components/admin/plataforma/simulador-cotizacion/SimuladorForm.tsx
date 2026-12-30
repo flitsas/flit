@@ -18,9 +18,11 @@ import { familiaLabel } from "@/lib/api/types/familia-labels";
 import type { ProcedureTypeSummary } from "@/lib/api/types/procedure-parametrization";
 import type { CompanyListItem } from "@/lib/api/types";
 import {
+  AYUDA_NIT,
+  ERROR_NIT,
   NOTA_SIMULACION,
   REQUIERE_PLACA,
-  SIN_DATOS_TRASPASO,
+  SIN_DATOS_DE_FAMILIA,
   TIPOS_DOCUMENTO,
   vendedorEfectivo,
   type CampoSimulador,
@@ -35,10 +37,15 @@ export const ID_SIMULAR = "sim-simular";
 export const ID_AVISO = "sim-aviso";
 const idDe = (campo: CampoSimulador) => `sim-${campo}`;
 
-/** Lleva el foco a un campo; en Vendedor, a la opción marcada. */
-export function enfocarCampo(campo: CampoSimulador) {
+/**
+ * Lleva el foco a un campo; en Vendedor, a la opción marcada. `false` si el foco no se movió porque ya estaba ahí o el
+ * control no lo admite: el lector no lee entonces la descripción del campo.
+ */
+export function enfocarCampo(campo: CampoSimulador): boolean {
   const control = document.getElementById(idDe(campo));
+  const antes = document.activeElement;
   (control?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ?? control)?.focus();
+  return document.activeElement !== antes;
 }
 
 interface Lista<T> {
@@ -56,6 +63,7 @@ const VENDEDOR: OpcionSegmentada<EleccionVendedor>[] = [
   { valor: "juridica", label: "Persona jurídica" },
   { valor: "no_se", label: "No lo sé" },
 ];
+const SIN_ELEGIR = "Sin elegir";
 const DOCUMENTO_PROPIETARIO =
   "En algunas gestoras el RUNT pide el documento del propietario. Sin él, no se podrá simular.";
 /** Como `disabled`, pero sin soltar el foco. */
@@ -179,7 +187,7 @@ function CampoLista<T>({
   return (
     <div className="min-w-0">
       {/* El rótulo propio de SearchableSelect mide 10 px: se deja para el lector de pantalla. */}
-      <p aria-hidden="true" className={`${LABEL_CLS} mb-1`}>
+      <p aria-hidden="true" className={`${LABEL_CLS} mb-1 leading-6`}>
         {marco.etiqueta} *
       </p>
       <SearchableSelect
@@ -193,6 +201,8 @@ function CampoLista<T>({
         placeholder={status === "loading" && !datos ? "Cargando…" : undefined}
         invalid={Boolean(marco.error)}
         describedBy={describe(marco)}
+        // Al enviar, el foco va al primer error: la lista abierta lo taparía.
+        abrirAlEnfocar={false}
       />
       {status === "error" && (
         <p role="alert" className={FIELD_ERROR_CLS}>
@@ -233,7 +243,7 @@ function CampoVendedor({
   }, [id, invalido]);
   return (
     <div id={id} className="min-w-0">
-      <p id={`${id}-rotulo`} className={`${LABEL_CLS} mb-1`}>
+      <p id={`${id}-rotulo`} className={`${LABEL_CLS} mb-1 leading-6`}>
         {marco.etiqueta}
       </p>
       <SelectorSegmentado
@@ -262,7 +272,7 @@ function GrupoDocumento({
   titulo: string;
   campos: { tipo: CampoSimulador; numero: CampoSimulador };
   valor: DocumentoEscrito;
-  onChange: (valor: DocumentoEscrito, campo: CampoSimulador) => void;
+  onChange: (valor: DocumentoEscrito) => void;
   errores: ErroresSimulador;
   soloLectura: boolean;
   nota?: string;
@@ -274,7 +284,7 @@ function GrupoDocumento({
       <legend className="mb-2 text-sm font-semibold text-[color:var(--di-heading)]">{titulo}</legend>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-2">
         {soloLectura ? (
-          <CampoTexto {...tipo} valor={valor.tipo} soloLectura />
+          <CampoTexto {...tipo} valor={valor.tipo || SIN_ELEGIR} soloLectura />
         ) : (
           <div className="min-w-0">
             <Rotulo {...tipo} />
@@ -282,12 +292,12 @@ function GrupoDocumento({
               id={idDe(campos.tipo)}
               autoComplete="off"
               value={valor.tipo}
-              onChange={(e) => onChange({ ...valor, tipo: e.target.value }, campos.tipo)}
+              onChange={(e) => onChange({ ...valor, tipo: e.target.value })}
               aria-invalid={Boolean(tipo.error)}
               aria-describedby={describe(tipo)}
               className={`${INPUT_CLS} ${tipo.error ? INPUT_ERROR_CLS : ""}`}
             >
-              <option value="">Sin elegir</option>
+              <option value="">{SIN_ELEGIR}</option>
               {TIPOS_DOCUMENTO.map((t) => (
                 <option key={t}>{t}</option>
               ))}
@@ -299,8 +309,9 @@ function GrupoDocumento({
           campo={campos.numero}
           etiqueta="Número de documento"
           valor={valor.numero}
-          onChange={(numero) => onChange({ ...valor, numero }, campos.numero)}
+          onChange={(numero) => onChange({ ...valor, numero })}
           error={errores[campos.numero]}
+          ayuda={valor.tipo === "NIT" && errores[campos.numero] !== ERROR_NIT ? AYUDA_NIT : undefined}
           soloLectura={soloLectura}
         />
       </div>
@@ -351,18 +362,23 @@ export function SimuladorForm({
 
   function elegirTipo(tipoId: string) {
     const familia = tipos.datos?.find((t) => t.id === tipoId)?.family ?? null;
-    if (familia === "TRASPASO") {
+    if (traspaso === (familia === "TRASPASO")) {
       setQuitados(false);
       return onValores({ tipoId, familia }, ["tipo"]);
     }
-    const { venta, vendedor: eleccion, docVendedor } = valores;
-    setQuitados(Boolean(venta || docVendedor.tipo || docVendedor.numero) || eleccion !== "no_se");
-    onValores({ tipoId, familia, ...SIN_DATOS_TRASPASO }, [
+    const { venta, vendedor: eleccion, docVendedor, docPropietario } = valores;
+    setQuitados(
+      Boolean(venta || docVendedor.tipo || docVendedor.numero || docPropietario.tipo || docPropietario.numero) ||
+        eleccion !== "no_se",
+    );
+    onValores({ tipoId, familia, ...SIN_DATOS_DE_FAMILIA }, [
       "tipo",
       "venta",
       "vendedor",
       "docVendedorTipo",
       "docVendedorNumero",
+      "docPropietarioTipo",
+      "docPropietarioNumero",
     ]);
   }
 
@@ -382,6 +398,7 @@ export function SimuladorForm({
       aria-label="Datos de la simulación"
       onSubmit={(e) => {
         setAnunciarVenta(false);
+        setQuitados(false);
         onEnviar(e);
       }}
       className="flex flex-col gap-5 rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4 md:p-5"
@@ -449,7 +466,7 @@ export function SimuladorForm({
               anunciarError={anunciarVenta}
               soloLectura={enEspera}
             />
-            <div className="min-w-0 xl:col-span-2">
+            <div className="min-w-0 md:col-span-2">
               <CampoVendedor
                 campo="vendedor"
                 etiqueta="Vendedor"
@@ -470,12 +487,12 @@ export function SimuladorForm({
         )}
       </div>
       <p role="status" className="text-sm text-[color:var(--di-text-primary)] empty:hidden">
-        {quitados && "Quitamos los datos del vendedor y la venta: este trámite no los usa."}
+        {quitados && "Quitamos los datos que no corresponden a este trámite. Revisa el formulario antes de simular."}
       </p>
 
       <div className="flex flex-col gap-3">
         <p className="text-sm text-[color:var(--di-text-secondary)]">
-          Se usan para consultar comparendos. Escríbelos solo si cuentas con autorización de la persona.
+          Los documentos se usan para consultar comparendos. Escríbelos solo si cuentas con autorización de la persona.
         </p>
         <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 md:grid-cols-2">
           {traspaso && (
@@ -483,7 +500,9 @@ export function SimuladorForm({
               titulo="Documento del vendedor"
               campos={{ tipo: "docVendedorTipo", numero: "docVendedorNumero" }}
               valor={valores.docVendedor}
-              onChange={(docVendedor, campo) => onValores({ docVendedor }, [campo, "vendedor"])}
+              onChange={(docVendedor) =>
+                onValores({ docVendedor }, ["docVendedorTipo", "docVendedorNumero", "vendedor"])
+              }
               errores={errores}
               soloLectura={enEspera}
               nota={DOCUMENTO_PROPIETARIO}
@@ -493,7 +512,9 @@ export function SimuladorForm({
             titulo={traspaso ? "Documento del comprador" : "Documento del propietario"}
             campos={{ tipo: "docPropietarioTipo", numero: "docPropietarioNumero" }}
             valor={valores.docPropietario}
-            onChange={(docPropietario, campo) => onValores({ docPropietario }, [campo])}
+            onChange={(docPropietario) =>
+              onValores({ docPropietario }, ["docPropietarioTipo", "docPropietarioNumero"])
+            }
             errores={errores}
             soloLectura={enEspera}
             nota={traspaso ? undefined : DOCUMENTO_PROPIETARIO}

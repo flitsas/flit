@@ -18,6 +18,7 @@ import { enfocarCampo, ID_AVISO, ID_SIMULAR, SimuladorForm, type ListasSimulador
 import {
   CAMPOS,
   errorAlSimular,
+  mensajeDeLimite,
   NOTA_SIMULACION,
   prepararSimulacion,
   VALORES_VACIOS,
@@ -28,8 +29,12 @@ import {
 } from "./simulador-textos";
 
 const ESPERA_LARGA_MS = 25_000;
-/** `setTimeout` no admite más; una espera mayor se comprueba de nuevo con el siguiente envío. */
-const MAX_TEMPORIZADOR_MS = 2_147_483_647;
+
+/** Límite de simulaciones: hasta cuándo se espera y los segundos que faltan, para el texto. */
+interface Limite {
+  hasta: number;
+  restan: number;
+}
 
 /**
  * Simulador de cotización (HU #15311). Placa y documentos viven solo en el estado de {@link Simulacion}: `Limpiar` y
@@ -44,7 +49,7 @@ export function SimuladorCotizacionConsole({
   const tipos = useCarga(listarTiposSimulables, onSinAcceso);
   const gestoras = useCarga(listarGestorasSimulables, onSinAcceso);
   const [vuelta, setVuelta] = useState({ n: 0, enfocar: false });
-  const [limite, setLimite] = useState<ErrorSimulacion | null>(null);
+  const [limite, setLimite] = useState<Limite | null>(null);
 
   useEffect(() => {
     // Antes de que el navegador guarde la página para el botón Atrás; por eso no puede esperar al siguiente render.
@@ -53,11 +58,30 @@ export function SimuladorCotizacionConsole({
     return () => window.removeEventListener("pagehide", alSalir);
   }, []);
 
+  const limitado = limite !== null;
   useEffect(() => {
-    if (!limite?.esperaSegundos) return;
-    const id = setTimeout(() => setLimite(null), Math.min(limite.esperaSegundos * 1000, MAX_TEMPORIZADOR_MS));
-    return () => clearTimeout(id);
-  }, [limite]);
+    if (!limitado) return;
+    // Se cuenta contra el reloj: en segundo plano o en la caché del botón Atrás los temporizadores se detienen.
+    const actualizar = () => {
+      const ahora = Date.now();
+      setLimite((l) => {
+        const restan = l ? Math.ceil((l.hasta - ahora) / 1000) : 0;
+        return l && restan > 0 ? { ...l, restan } : null;
+      });
+    };
+    const id = setInterval(actualizar, 1000);
+    document.addEventListener("visibilitychange", actualizar);
+    window.addEventListener("pageshow", actualizar);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", actualizar);
+      window.removeEventListener("pageshow", actualizar);
+    };
+  }, [limitado]);
+  const alLimite = useCallback(
+    (segundos: number) => setLimite({ hasta: Date.now() + segundos * 1000, restan: segundos }),
+    [],
+  );
 
   const limpiar = useCallback(() => setVuelta((v) => ({ n: v.n + 1, enfocar: true })), []);
 
@@ -67,7 +91,7 @@ export function SimuladorCotizacionConsole({
       listas={{ tipos, gestoras }}
       enfocarPlaca={vuelta.enfocar}
       limite={limite}
-      onLimite={setLimite}
+      onLimite={alLimite}
       onLimpiar={limpiar}
       onSinAcceso={onSinAcceso}
     />
@@ -88,8 +112,8 @@ function Simulacion({
   listas: ListasSimulador;
   enfocarPlaca: boolean;
   /** Límite de simulaciones con tiempo de espera: bloquea el botón. */
-  limite: ErrorSimulacion | null;
-  onLimite: (error: ErrorSimulacion) => void;
+  limite: Limite | null;
+  onLimite: (segundos: number) => void;
   onLimpiar: () => void;
   onSinAcceso: () => void;
 }) {
@@ -98,7 +122,12 @@ function Simulacion({
   const [aviso, setAviso] = useState<ErrorSimulacion | null>(null);
   const [simulando, setSimulando] = useState(false);
   const [resultado, setResultado] = useState<{ datos: QuoteSimulationDto; enviado: string } | null>(null);
-  const [foco, setFoco] = useState<{ destino: Destino } | null>(enfocarPlaca ? { destino: "placa" } : null);
+  const [foco, setFoco] = useState<{ destino: Destino; error?: string } | null>(
+    enfocarPlaca ? { destino: "placa" } : null,
+  );
+  // Lo que el foco no alcanza a leer. Cada envío lo quita y lo vuelve a poner, para que se anuncie otra vez.
+  // `deLimite`: vale mientras dure la espera del 429.
+  const [anuncio, setAnuncio] = useState<{ texto: string; deLimite?: boolean } | null>(null);
   const peticion = useRef<AbortController | null>(null);
   const titulo = useRef<HTMLHeadingElement>(null);
 
@@ -110,7 +139,11 @@ function Simulacion({
       titulo.current?.focus({ preventScroll: true });
       titulo.current?.scrollIntoView?.({ block: "start" });
     } else if (foco.destino !== "simular") {
-      enfocarCampo(foco.destino);
+      const leido = enfocarCampo(foco.destino);
+      const { error } = foco;
+      // Hay que esperar al foco para saber si el lector leerá el error como descripción del campo.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      if (error && !leido) setAnuncio({ texto: error });
     }
     // El control que tenía el foco pudo desaparecer con la espera.
     if (document.activeElement === document.body) document.getElementById(ID_SIMULAR)?.focus();
@@ -127,20 +160,23 @@ function Simulacion({
     if (esSinPermiso(err)) return onSinAcceso();
     const error = errorAlSimular(err, valores);
     if (error.campo) setErrores({ [error.campo]: error.mensaje });
-    else if (error.esperaSegundos) onLimite(error);
-    else setAviso(error);
+    else if (error.esperaSegundos) {
+      onLimite(error.esperaSegundos);
+      setAnuncio({ texto: error.mensaje, deLimite: true });
+    } else setAviso(error);
     if (error.recargar) listas[error.recargar].recargar();
-    setFoco({ destino: error.campo ?? error.foco ?? "simular" });
+    setFoco(error.campo ? { destino: error.campo, error: error.mensaje } : { destino: error.foco ?? "simular" });
   }
 
   async function enviar(e: FormEvent) {
     e.preventDefault();
     if (peticion.current || limite || tipos.datos?.length === 0 || gestoras.datos?.length === 0) return;
     setAviso(null);
+    setAnuncio(null);
     setErrores(preparado.errores);
     if (!preparado.cuerpo) {
       const primero = CAMPOS.find((c) => preparado.errores[c]);
-      if (primero) setFoco({ destino: primero });
+      if (primero) setFoco({ destino: primero, error: preparado.errores[primero] });
       return;
     }
     // La referencia bloquea un segundo envío antes del nuevo render.
@@ -161,9 +197,13 @@ function Simulacion({
     setSimulando(false);
   }
 
-  const avisoVisible = aviso ?? limite;
   return (
     <div className="flex flex-col gap-6">
+      {anuncio && (!anuncio.deLimite || limite) && (
+        <p role="alert" className="sr-only">
+          {anuncio.texto}
+        </p>
+      )}
       <SimuladorForm
         valores={valores}
         errores={errores}
@@ -171,6 +211,7 @@ function Simulacion({
         enEspera={simulando}
         bloqueado={limite !== null}
         onValores={(cambio, campos) => {
+          setAnuncio((a) => (a?.deLimite ? a : null));
           setValores((v) => ({ ...v, ...cambio }));
           setErrores((previos) => {
             const quedan = { ...previos };
@@ -182,10 +223,17 @@ function Simulacion({
         onEnviar={enviar}
         onLimpiar={onLimpiar}
         aviso={
-          avisoVisible && (
-            <InlineAlert id={ID_AVISO} tone={avisoVisible.tono}>
-              {avisoVisible.mensaje}
+          limite ? (
+            // El tiempo cambia: si fuera una región viva, se anunciaría en cada cambio.
+            <InlineAlert id={ID_AVISO} tone="error" vivo={false}>
+              {mensajeDeLimite(limite.restan)}
             </InlineAlert>
+          ) : (
+            aviso && (
+              <InlineAlert id={ID_AVISO} tone={aviso.tono}>
+                {aviso.mensaje}
+              </InlineAlert>
+            )
           )
         }
       />

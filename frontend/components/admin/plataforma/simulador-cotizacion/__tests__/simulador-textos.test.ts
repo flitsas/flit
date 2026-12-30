@@ -50,11 +50,31 @@ describe("prepararSimulacion", () => {
   it("un documento a medias o mal escrito es un error en su control (regla 3)", () => {
     expect(errores({ docVendedor: doc("CC", " ") })).toEqual({ docVendedorNumero: "Escribe el número de documento." });
     expect(errores({ docPropietario: doc("", "000111") })).toEqual({ docPropietarioTipo: "Elige el tipo de documento." });
-    for (const numero of ["12", "1".repeat(21), "900000000-1", "1.000.000"]) {
+    for (const numero of ["12", "1".repeat(21), "ABC_1", "-"]) {
       expect(errores({ docPropietario: doc("CC", numero) })).toEqual({
         docPropietarioNumero: "El número no es válido. Usa entre 3 y 20 letras y números.",
       });
     }
+  });
+
+  it.each([
+    ["CC", "1.000.000", "Escribe el número sin puntos ni guiones."],
+    ["CE", "1000-1", "Escribe el número sin puntos ni guiones."],
+    ["NIT", "900.000.000", "Escribe el NIT sin puntos, guion ni dígito de verificación."],
+    ["NIT", "900000000-1", "Escribe el NIT sin puntos, guion ni dígito de verificación."],
+    ["NIT", "9000000001", "Escribe el NIT sin puntos, guion ni dígito de verificación."],
+    ["NIT", "8000000001", "Escribe el NIT sin puntos, guion ni dígito de verificación."],
+  ])("%s %s: %s (D-5)", (tipo, numero, texto) => {
+    expect(errores({ docVendedor: doc(tipo, numero) })).toEqual({ docVendedorNumero: texto });
+    expect(errores({ docPropietario: doc(tipo, numero) })).toEqual({ docPropietarioNumero: texto });
+  });
+
+  it.each([
+    ["NIT", "900000000"],
+    ["NIT", "1000000001"],
+    ["CC", "9000000001"],
+  ])("%s %s se acepta (D-5)", (type, number) => {
+    expect(cuerpo({ docVendedor: doc(type, number) })?.sellerDocument).toEqual({ type, number });
   });
 
   it("envía los documentos normalizados y null si no se escribieron", () => {

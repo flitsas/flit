@@ -33,15 +33,19 @@ export interface ValoresSimulador {
 }
 
 const SIN_DOCUMENTO: DocumentoEscrito = { tipo: "", numero: "" };
-/** Lo que solo existe en Traspaso. */
-export const SIN_DATOS_TRASPASO = { venta: "", vendedor: "no_se", docVendedor: SIN_DOCUMENTO } as const;
+/** Lo que se borra al entrar a Traspaso o salir de él: el comprador y el propietario son personas distintas. */
+export const SIN_DATOS_DE_FAMILIA = {
+  venta: "",
+  vendedor: "no_se",
+  docVendedor: SIN_DOCUMENTO,
+  docPropietario: SIN_DOCUMENTO,
+} as const;
 export const VALORES_VACIOS: ValoresSimulador = {
   placa: "",
   tipoId: "",
   familia: null,
   gestoraId: "",
-  ...SIN_DATOS_TRASPASO,
-  docPropietario: SIN_DOCUMENTO,
+  ...SIN_DATOS_DE_FAMILIA,
 };
 
 /** En el orden del formulario: el foco va al primero con error. */
@@ -68,7 +72,7 @@ export interface ErrorSimulacion {
   foco?: CampoSimulador;
   /** Lista que quedó vieja. */
   recargar?: "tipos" | "gestoras";
-  /** Segundos que el botón queda bloqueado (429). */
+  /** Segundos que el botón queda bloqueado (429). El texto que se ve cambia con {@link mensajeDeLimite}. */
   esperaSegundos?: number;
 }
 
@@ -87,6 +91,19 @@ function errorDePlaca(placa: string): string | undefined {
   return /^[A-Z0-9]{5,7}$/.test(placa) ? undefined : PLACA_INVALIDA;
 }
 
+export const AYUDA_NIT = "Sin puntos, guion ni dígito de verificación.";
+export const ERROR_NIT = "Escribe el NIT sin puntos, guion ni dígito de verificación.";
+
+/** Un NIT de 10 dígitos que empieza por 8 o 9 trae el dígito de verificación: se consultaría a otro. */
+function errorDeNumero(tipo: string, leido: string): string | undefined {
+  if (tipo === "NIT" && /^[89]\d{9}$/.test(leido)) return ERROR_NIT;
+  if (/^[A-Z0-9]{3,20}$/.test(leido)) return undefined;
+  if (/^[A-Z0-9.-]+$/.test(leido) && /[.-]/.test(leido) && /[A-Z0-9]/.test(leido)) {
+    return tipo === "NIT" ? ERROR_NIT : "Escribe el número sin puntos ni guiones.";
+  }
+  return "El número no es válido. Usa entre 3 y 20 letras y números.";
+}
+
 const leerNumero = (numero: string): string => numero.replace(/\s/g, "").toUpperCase();
 
 function erroresDocumento({ tipo, numero }: DocumentoEscrito): { tipo?: string; numero?: string } {
@@ -94,7 +111,7 @@ function erroresDocumento({ tipo, numero }: DocumentoEscrito): { tipo?: string; 
   if (!leido) return tipo ? { numero: "Escribe el número de documento." } : {};
   return {
     tipo: tipo ? undefined : "Elige el tipo de documento.",
-    numero: /^[A-Z0-9]{3,20}$/.test(leido) ? undefined : "El número no es válido. Usa entre 3 y 20 letras y números.",
+    numero: errorDeNumero(tipo, leido),
   };
 }
 
@@ -161,13 +178,17 @@ const ERRORES = new Map<string, Omit<ErrorSimulacion, "tono"> & { tono?: "info" 
 
 const plural = (n: number, unidad: string): string => `${n} ${unidad}${n === 1 ? "" : "s"}`;
 
+export function mensajeDeLimite(segundos: number): string {
+  const tiempo = segundos < 60 ? plural(segundos, "segundo") : plural(Math.ceil(segundos / 60), "minuto");
+  return `Llegaste al límite de simulaciones. Inténtalo de nuevo en ${tiempo}.`;
+}
+
 function errorDeLimite(espera: unknown): Omit<ErrorSimulacion, "tono"> {
   if (typeof espera !== "number" || !Number.isFinite(espera) || espera < 0) {
     return { mensaje: "Llegaste al límite de simulaciones. Inténtalo más tarde." };
   }
   const esperaSegundos = Math.max(1, Math.ceil(espera));
-  const tiempo = esperaSegundos < 60 ? plural(esperaSegundos, "segundo") : plural(Math.ceil(esperaSegundos / 60), "minuto");
-  return { mensaje: `Llegaste al límite de simulaciones. Inténtalo de nuevo en ${tiempo}.`, esperaSegundos };
+  return { mensaje: mensajeDeLimite(esperaSegundos), esperaSegundos };
 }
 
 /** El RUNT exige el documento del propietario: el vendedor en Traspaso, el propietario en los demás trámites. */

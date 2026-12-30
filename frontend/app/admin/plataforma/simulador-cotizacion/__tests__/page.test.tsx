@@ -25,6 +25,8 @@ const RUTA_GESTORAS = "/api/v1/admin/companies/index";
 const POST = `POST ${RUTA_SIMULACION}`;
 const PLACA = "XYZ000";
 const DOCUMENTO = "000111222";
+const OTRO_DOCUMENTO = "000333444";
+const QUITADOS = "Quitamos los datos que no corresponden a este trámite. Revisa el formulario antes de simular.";
 
 const tipo = (id: string, name: string, family: string, isActive = true) => ({ id, name, family, isActive, code: id });
 const TIPOS = [
@@ -97,9 +99,9 @@ async function llenar(tramite = "Traspaso") {
   await elegir("Tipo de trámite", tramite);
   await elegir("Gestora", "Gestora de Prueba");
 }
-async function escribirDocumento(grupo: string, tipoDocumento = "CC") {
+async function escribirDocumento(grupo: string, tipoDocumento = "CC", valor = DOCUMENTO) {
   await user.selectOptions(tipoDoc(grupo), tipoDocumento);
-  await user.type(numero(grupo), DOCUMENTO);
+  await user.type(numero(grupo), valor);
 }
 const descripcion = (el: Element) =>
   (el.getAttribute("aria-describedby") ?? "")
@@ -143,7 +145,7 @@ describe("Formulario", () => {
     expect(screen.getByText("Calcula el costo de un trámite sin crearlo.")).toBeInTheDocument();
     expect(screen.getByText("Simulación. No crea trámite ni guarda la cotización.")).toBeInTheDocument();
     expect(texto()).toContain(
-      "Se usan para consultar comparendos. Escríbelos solo si cuentas con autorización de la persona.",
+      "Los documentos se usan para consultar comparendos. Escríbelos solo si cuentas con autorización de la persona.",
     );
     expect(screen.getByRole("heading", { name: "Aún no hay simulación." })).toBeInTheDocument();
     expect(screen.getByText("Completa los datos y pulsa Simular.")).toBeInTheDocument();
@@ -172,7 +174,42 @@ describe("Formulario", () => {
     expect(descripcion(selector("Gestora"))).toContain("Elige una gestora.");
     expect(envios()).toBe(0);
     // El foco ya lee el error del campo: anunciarlo además como alerta lo repetiría (A-21).
-    expect(screen.queryAllByRole("alert").filter((a) => texto(a))).toHaveLength(0);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("Enter con el foco ya en Placa: como no se mueve, el error se anuncia una vez por envío (A-21, H-2)", async () => {
+    await abrir();
+    await user.click(placa());
+    await user.keyboard("{Enter}");
+    const primero = screen.getByRole("alert");
+    expect(texto(primero)).toBe("La simulación requiere placa.");
+    expect(placa()).toHaveFocus();
+    await user.keyboard("{Enter}");
+    // Otro elemento: el lector vuelve a anunciarlo.
+    expect(screen.getByRole("alert")).not.toBe(primero);
+    await user.type(placa(), "X");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("si la lista no cargó, el selector no recibe el foco y su error se anuncia (H-2)", async () => {
+    servidor.fijas.set(`GET ${RUTA_TIPOS}`, () => new Promise<Response>(() => {}));
+    render(<AdminSimuladorCotizacionPage />);
+    await user.type(placa(), PLACA);
+    await user.click(simular());
+    expect(texto(screen.getByRole("alert"))).toBe("Elige un tipo de trámite.");
+    expect(simular()).toHaveFocus();
+  });
+
+  it("el error de Tipo queda a la vista: la lista no se abre al recibir el foco (H-1)", async () => {
+    await abrir();
+    await user.type(placa(), PLACA);
+    await user.click(simular());
+    expect(selector("Tipo de trámite")).toHaveFocus();
+    expect(screen.queryByRole("listbox")).toBeNull();
+    await user.keyboard("{ArrowDown}");
+    expect(opciones()).toHaveLength(3);
+    await user.keyboard("{Escape}trasp");
+    expect(opciones()).toEqual(["TraspasoTraspaso"]);
   });
 
   it("matrícula sin placa: su texto propio y ninguna petición (A-3, A-4)", async () => {
@@ -206,26 +243,78 @@ describe("Formulario", () => {
     await llenar();
     await user.type(venta(), "30000000");
     await escribirDocumento("Documento del vendedor");
-    await escribirDocumento("Documento del comprador");
     await elegir("Tipo de trámite", "Cambio de color");
     expect(screen.queryByLabelText("Valor de venta")).toBeNull();
     expect(screen.queryByRole("radiogroup", { name: "Vendedor" })).toBeNull();
     expect(screen.queryByRole("group", { name: "Documento del vendedor" })).toBeNull();
-    const aviso = screen.getByText("Quitamos los datos del vendedor y la venta: este trámite no los usa.");
-    expect(aviso.closest('[role="status"]')).not.toBeNull();
-    expect(numero("Documento del propietario")).toHaveValue(DOCUMENTO);
+    expect(screen.getByText(QUITADOS).closest('[role="status"]')).not.toBeNull();
 
     await user.click(simular());
     await titulo();
-    expect(cuerpo()).toEqual({
-      plate: PLACA,
-      procedureTypeId: "t3",
-      companyTenantId: "g1",
-      buyerDocument: { type: "CC", number: DOCUMENTO },
-    });
+    expect(cuerpo()).toEqual({ plate: PLACA, procedureTypeId: "t3", companyTenantId: "g1", buyerDocument: null });
     await elegir("Tipo de trámite", "Traspaso");
     expect(venta()).toHaveValue("");
     expect(numero("Documento del vendedor")).toHaveValue("");
+  });
+
+  it.each([
+    ["Traspaso", "Documento del comprador", "Cambio de color", "Documento del propietario"],
+    ["Cambio de color", "Documento del propietario", "Traspaso", "Documento del comprador"],
+  ])("de %s con %s a %s: el documento era de otra persona y se borra (A-5, CR-2)", async (desde, grupo, hacia, nuevo) => {
+    await abrir();
+    await llenar(desde);
+    await escribirDocumento(grupo, "CC", "12");
+    await user.click(simular());
+    expect(descripcion(numero(grupo))).toContain("El número no es válido.");
+    await elegir("Tipo de trámite", hacia);
+    expect(numero(nuevo)).toHaveValue("");
+    expect(tipoDoc(nuevo)).toHaveValue("");
+    expect(numero(nuevo)).toBeValid();
+    expect(screen.getByText(QUITADOS).closest('[role="status"]')).not.toBeNull();
+    await user.click(simular());
+    await titulo();
+    expect(cuerpo()).toMatchObject({ buyerDocument: null });
+    expect(texto()).not.toContain(QUITADOS);
+  });
+
+  it("entre matrículas y otros trámites el propietario se conserva (CR-2)", async () => {
+    await abrir();
+    await llenar("Matrícula inicial");
+    await escribirDocumento("Documento del propietario");
+    await elegir("Tipo de trámite", "Cambio de color");
+    expect(numero("Documento del propietario")).toHaveValue(DOCUMENTO);
+    expect(texto()).not.toContain(QUITADOS);
+  });
+
+  it.each(["Documento del vendedor", "Documento del comprador"])(
+    "%s: cambiar el tipo o el número quita los errores de los dos (CR-1)",
+    async (grupo) => {
+      await abrir();
+      await llenar();
+      await user.selectOptions(tipoDoc(grupo), "CC");
+      await user.click(simular());
+      expect(numero(grupo)).toBeInvalid();
+      await user.selectOptions(tipoDoc(grupo), "");
+      expect(numero(grupo)).toBeValid();
+      await user.type(numero(grupo), DOCUMENTO);
+      await user.click(simular());
+      expect(tipoDoc(grupo)).toBeInvalid();
+      await user.clear(numero(grupo));
+      expect(tipoDoc(grupo)).toBeValid();
+    },
+  );
+
+  it("NIT: la ayuda dice cómo escribirlo y el error la reemplaza (D-5)", async () => {
+    await abrir();
+    await llenar();
+    const campo = () => numero("Documento del vendedor");
+    await escribirDocumento("Documento del vendedor", "NIT", "9000000001");
+    expect(descripcion(campo())).toBe("Sin puntos, guion ni dígito de verificación.");
+    await user.click(simular());
+    expect(descripcion(campo())).toBe("Escribe el NIT sin puntos, guion ni dígito de verificación.");
+    expect(envios()).toBe(0);
+    await user.selectOptions(tipoDoc("Documento del vendedor"), "CC");
+    expect(descripcion(campo())).toBe("");
   });
 
   it("cambiar de familia sin nada escrito no avisa (A-5)", async () => {
@@ -376,6 +465,7 @@ describe("Simular", () => {
     expect(screen.getByLabelText("Tipo de trámite")).toHaveValue("Traspaso");
     expect(screen.getByLabelText("Gestora")).toHaveValue("Gestora de Prueba");
     expect(screen.getByLabelText("Tipo de trámite")).toHaveAttribute("readonly");
+    expect(tipoDoc("Documento del vendedor")).toHaveValue("Sin elegir");
     expect(document.querySelectorAll("form :disabled")).toHaveLength(0);
 
     await user.click(limpiar());
@@ -534,7 +624,7 @@ describe("Errores del servidor", () => {
     await waitFor(() => expect(servidor.contar("GET", RUTA_TIPOS)).toBe(2));
     expect(servidor.contar("GET", RUTA_GESTORAS)).toBe(1);
     expect(selector("Tipo de trámite")).toHaveFocus();
-    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("listbox")).toBeNull();
     await waitFor(() => expect(selector("Tipo de trámite")).toHaveValue(""));
     await user.click(simular());
     expect(envios()).toBe(1);
@@ -599,8 +689,9 @@ describe("Errores del servidor", () => {
     expect(tipoDoc(grupo)).toHaveFocus();
   });
 
-  it("429 con tiempo bloquea el botón ese tiempo, también tras Limpiar (A-14)", async () => {
-    responder(429, "limite_cotizaciones", { retryAfterSeconds: 30 });
+  const LIMITE = "Llegaste al límite de simulaciones. Inténtalo de nuevo en";
+  async function llegarAlLimite(retryAfterSeconds: number) {
+    responder(429, "limite_cotizaciones", { retryAfterSeconds });
     await abrir();
     await llenar();
     vi.useFakeTimers();
@@ -608,7 +699,43 @@ describe("Errores del servidor", () => {
       fireEvent.submit(placa().closest("form")!);
       await vi.advanceTimersByTimeAsync(10);
     });
-    const mensaje = "Llegaste al límite de simulaciones. Inténtalo de nuevo en 30 segundos.";
+  }
+
+  it("429: el tiempo se actualiza sin volver a anunciarse y sigue tras Limpiar (A-14, CR-4, D-3)", async () => {
+    await llegarAlLimite(90);
+    const visible = () => descripcion(simular());
+    const anuncio = screen.getByRole("alert");
+    expect(texto(anuncio)).toBe(`${LIMITE} 2 minutos.`);
+    expect(visible()).toBe(`${LIMITE} 2 minutos.`);
+    act(() => void vi.advanceTimersByTime(80_000));
+    expect(visible()).toBe(`${LIMITE} 10 segundos.`);
+    expect(screen.getByRole("alert")).toBe(anuncio);
+    expect(texto(anuncio)).toBe(`${LIMITE} 2 minutos.`);
+    fireEvent.click(limpiar());
+    expect(visible()).toBe(`${LIMITE} 10 segundos.`);
+    expect(screen.queryByRole("alert")).toBeNull();
+    act(() => void vi.advanceTimersByTime(4_000));
+    expect(visible()).toBe(`${LIMITE} 6 segundos.`);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it.each([
+    ["volver a la pestaña", () => document.dispatchEvent(new Event("visibilitychange"))],
+    ["volver con Atrás", () => window.dispatchEvent(new Event("pageshow"))],
+  ])("429: al %s cuenta el tiempo que pasó con los temporizadores detenidos (CR-4)", async (_, volver) => {
+    await llegarAlLimite(30);
+    vi.setSystemTime(Date.now() + 20_000);
+    act(() => void volver());
+    expect(descripcion(simular())).toBe(`${LIMITE} 10 segundos.`);
+    vi.setSystemTime(Date.now() + 10_000);
+    act(() => void volver());
+    expect(simular()).not.toHaveAttribute("aria-disabled");
+    expect(texto()).not.toContain(LIMITE);
+  });
+
+  it("429 con tiempo bloquea el botón ese tiempo, también tras Limpiar (A-14)", async () => {
+    await llegarAlLimite(30);
+    const mensaje = `${LIMITE} 30 segundos.`;
     expect(texto(screen.getByRole("alert"))).toBe(mensaje);
     expect(simular()).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(simular());
@@ -642,13 +769,21 @@ describe("Datos personales y salida", () => {
     await abrir();
     await llenar();
     await escribirDocumento("Documento del vendedor");
+    await escribirDocumento("Documento del comprador", "CC", OTRO_DOCUMENTO);
     await user.click(simular());
     await titulo();
-    responder(500);
+    expect(cuerpo()).toMatchObject({ buyerDocument: { number: OTRO_DOCUMENTO }, sellerDocument: { number: DOCUMENTO } });
+    const repetidos = `${PLACA} ${DOCUMENTO} ${OTRO_DOCUMENTO}`;
+    responder(500, "interno", { detail: repetidos, message: repetidos });
     await user.click(simular());
-    await screen.findByRole("alert");
-    const visto = JSON.stringify([...consola, ...guardado].map((s) => s.mock.calls.map((c) => c.map(String))));
-    for (const dato of [PLACA, DOCUMENTO]) {
+    expect(texto(await screen.findByRole("alert"))).toBe("No pudimos simular la cotización. Inténtalo de nuevo.");
+    const legible = (v: unknown) => {
+      if (typeof v === "string") return v;
+      if (v instanceof Error) return `${v.message} ${v.stack} ${JSON.stringify(v)}`;
+      return JSON.stringify(v) ?? String(v);
+    };
+    const visto = [...consola, ...guardado].flatMap((s) => s.mock.calls.flat().map(legible)).join("\n");
+    for (const dato of [PLACA, DOCUMENTO, OTRO_DOCUMENTO]) {
       expect(visto).not.toContain(dato);
       expect(document.title).not.toContain(dato);
       expect(servidor.llamadas.map((l) => l.ruta).join()).not.toContain(dato);
