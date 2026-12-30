@@ -66,18 +66,18 @@ beforeEach(() => {
 
 describe('AssociatedProceduresList — enlace con compañía', () => {
   it('Super Admin con tenant: href con ?t=', async () => {
-    render(<AssociatedProceduresList procedures={PROCS} tenantId="ten-9" />);
+    render(<AssociatedProceduresList procedures={PROCS} tenantId="ten-9" defaultOpen />);
     expect(await screen.findByRole('link')).toHaveAttribute('href', '/tramites/inst-1?t=ten-9');
   });
 
   it('usuario de compañía: href sin ?t=', () => {
     mocks.superAdmin = false;
-    render(<AssociatedProceduresList procedures={PROCS} tenantId="ten-9" />);
+    render(<AssociatedProceduresList procedures={PROCS} tenantId="ten-9" defaultOpen />);
     expect(screen.getByRole('link')).toHaveAttribute('href', '/tramites/inst-1');
   });
 
   it('Super Admin sin tenant del registro: href sin ?t=', () => {
-    render(<AssociatedProceduresList procedures={PROCS} />);
+    render(<AssociatedProceduresList procedures={PROCS} defaultOpen />);
     expect(screen.getByRole('link')).toHaveAttribute('href', '/tramites/inst-1');
   });
 });
@@ -95,7 +95,8 @@ describe('Paneles de Identidad pasan el tenant del registro', () => {
       allTerminal: true,
     });
     render(<PersonIdentityDetailDrawer documentType="CC" documentNumber="1000000001" tenantId="ten-9" onClose={() => {}} />);
-    // Bug #15314 — en una validación de trámite los enlaces van a la vista, en el aviso de corrección.
+    // Bug #15279 — la lista sale cerrada: se abre desde su título.
+    await userEvent.click(await screen.findByRole('button', { name: /trámites asociados/i }));
     const link = await screen.findByRole('link', { name: /FT1-0000001/ });
     await waitFor(() => expect(link).toHaveAttribute('href', '/tramites/inst-1?t=ten-9'));
   });

@@ -1,5 +1,5 @@
 /**
- * AB#15144 — lista de trámites asociados: una línea por trámite, 3 a la vista, orden por estado con el del
+ * AB#15144 — lista de trámites asociados: una línea por trámite, cerrada al abrir el detalle, orden por estado con el del
  * enlace actual primero, y buscador a partir de 16.
  */
 import { describe, expect, it } from 'vitest';
@@ -36,31 +36,25 @@ describe('AssociatedProceduresList — AB#15144', () => {
     ]);
   });
 
-  it('muestra 3, marca el del enlace y despliega el resto', async () => {
+  it('sale cerrado y al abrirlo muestra todos, con el del enlace marcado', async () => {
     render(<AssociatedProceduresList procedures={CINCO} currentId="inst-1" />);
 
-    expect(screen.getByText('Trámites asociados (5)')).toBeInTheDocument();
-    expect(referencias()).toEqual(['FT2-0000001', 'FT2-0000004', 'FT2-0000003']);
+    const titulo = screen.getByRole('button', { name: /Trámites asociados \(5\)/ });
+    expect(titulo).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
+
+    await userEvent.click(titulo);
+    expect(referencias()).toEqual(['FT2-0000001', 'FT2-0000004', 'FT2-0000003', 'FT2-0000005', 'FT2-0000002']);
     expect(within(screen.getAllByRole('listitem')[0]).getByText('Este enlace')).toBeInTheDocument();
-    expect(screen.getByText('Borrador')).toBeInTheDocument();
     expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Ver los 5 trámites' }));
-    expect(screen.getAllByRole('listitem')).toHaveLength(5);
-
-    await userEvent.click(screen.getByRole('button', { name: 'Ver menos' }));
-    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    await userEvent.click(titulo);
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
   });
 
-  it('con 3 o menos no hay botón', () => {
-    render(<AssociatedProceduresList procedures={CINCO.slice(0, 3)} />);
-    expect(screen.queryByRole('button')).not.toBeInTheDocument();
-    expect(screen.queryByText('Este enlace')).not.toBeInTheDocument();
-  });
-
-  it('con más de 15 permite buscar por número, también entre los no visibles', async () => {
+  it('con más de 15 permite buscar por número', async () => {
     const muchos = Array.from({ length: 16 }, (_, i) => tramite(i + 1, 'borrador'));
-    render(<AssociatedProceduresList procedures={muchos} />);
+    render(<AssociatedProceduresList procedures={muchos} defaultOpen />);
 
     const buscador = screen.getByRole('searchbox', { name: 'Buscar por número de trámite' });
     await userEvent.type(buscador, '0000016');
