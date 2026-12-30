@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 import { StatusBadge, type StatusTone } from "@/components/atom/StatusBadge";
 import type { CellAlign } from "@/components/atom/DataTable";
-import type { OtTariffRow } from "@/lib/api/admin-ot-tarifario";
+import type { OrigenRegistro, OtTariffRow } from "@/lib/api/admin-ot-tarifario";
 import { formatCOP, groupThousands } from "@/lib/format/currency";
+import type { ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
 
 /**
  * Las 21 columnas de la plantilla del tarifario (HU #15295 §7.1). Única definición: de aquí salen la tabla, sus filtros,
@@ -151,6 +152,28 @@ export const COLUMNAS_TARIFARIO: readonly ColumnaTarifario[] = [
   deTexto("T", "PÁGINA", "sourcePage"),
   deTexto("U", "OBSERVACIÓN", "observation"),
 ];
+
+/** Filtros de una tabla; las opciones de selección son los valores que hay en sus filas. */
+export const filtrosDe = <T,>(
+  columnas: readonly { id: string; encabezado: string; filtro: "texto" | "seleccion"; texto: (fila: T) => string }[],
+  filas: readonly T[],
+): ColumnaFiltro[] =>
+  columnas.map(({ id, encabezado, filtro, texto }) => ({
+    id,
+    label: encabezado,
+    tipo: filtro,
+    opciones:
+      filtro === "seleccion"
+        ? [...new Set(filas.map(texto))].sort((a, b) => a.localeCompare(b, "es")).map((v) => ({ value: v, label: v }))
+        : undefined,
+  }));
+
+/** Cómo llegó al tarifario una fila o un cobro. */
+export const ORIGEN: Record<OrigenRegistro, { label: string; tone: StatusTone }> = {
+  import: { label: "Importada", tone: "neutral" },
+  manual: { label: "Manual", tone: "info" },
+  import_edited: { label: "Importada y editada", tone: "info" },
+};
 
 /** Recuento de todas las filas del año, sin importar la página. */
 export function recuentoFilas(filas: readonly OtTariffRow[]): string {

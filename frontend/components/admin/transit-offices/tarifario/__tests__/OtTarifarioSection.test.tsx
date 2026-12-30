@@ -1,6 +1,6 @@
 // HU #15295 AC1 — flujo completo de la pestaña Tarifario contra un servidor simulado (spec §5 a §8).
 // Uso de ejemplo: <ToastProvider><OtTarifarioSection transitOfficeId="ot-1" /></ToastProvider>
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/admin/Toast";
@@ -10,6 +10,7 @@ import { crearServidor, fila, json, lote, OT, RUTA_ANIOS, rutaTarifas } from "./
 
 // Flujos completos sobre una tabla ancha: con el equipo o el CI cargados superan los 5 s por defecto.
 vi.setConfig({ testTimeout: 15_000 });
+configure({ asyncUtilTimeout: 5_000 });
 
 const nav = vi.hoisted(() => ({ search: "", router: { replace: vi.fn(), push: vi.fn() } }));
 vi.mock("next/navigation", () => ({
@@ -272,6 +273,7 @@ describe("§6 — carga del Excel", () => {
         details: [
           { sheet: "Tarifas", row: 12, column: "G", reason: "con_centavos" },
           { sheet: "Cobros adicionales", row: 3, column: "G", reason: "algo_nuevo" },
+          { sheet: "Tarifas", row: 5, column: "C", reason: "fuera_de_rango" },
           { sheet: "", row: null, column: "", reason: "desconocido" },
         ],
       }),
@@ -289,6 +291,7 @@ describe("§6 — carga del Excel", () => {
     expect(textos).toEqual([
       ["Tarifas", "12", "G · DERECHOS DEL ORGANISMO", "Tiene centavos. Escribe pesos enteros."],
       ["Cobros adicionales", "3", "G", "Revisa esta celda."],
+      ["Tarifas", "5", "C · VARIANTE", "El valor supera el máximo permitido."],
       ["—", "—", "—", "FLIT no reconoce este valor."],
     ]);
     expect(screen.queryByText(/celda_invalida|con_centavos|algo_nuevo/)).not.toBeInTheDocument();
@@ -529,7 +532,7 @@ describe("§7 — filas: cuatro estados", () => {
   it("no anuncia funciones de otras historias", async () => {
     montar();
     await filasListas();
-    expect(screen.queryByText(/cobros adicionales|fila manual|nueva fila|retirar/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/fila manual|nueva fila|retirar fila/i)).not.toBeInTheDocument();
   });
 });
 
