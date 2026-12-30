@@ -648,14 +648,7 @@ function SesionDeIdentidad({
         />
       )}
 
-      {!soloConsulta && v.procedureInstanceId ? (
-        <InlineAlert tone="info" title="Los datos se corrigen desde el trámite" vivo={false}>
-          Para cambiar nombre, correo o teléfono, edita los datos de la persona en el trámite. Si el trámite ya no se
-          puede editar, hay que devolverlo a subsanación.
-        </InlineAlert>
-      ) : null}
-
-      {/* AB#15144 — la lista va fuera del aviso: con varios trámites lo convertía en un bloque enorme. */}
+      {/* Bug #15279 — sin aviso aparte: en el detalle quedan solo los trámites, en un desplegable. */}
       {!soloConsulta && v.procedureInstanceId ? (
         <AssociatedProceduresList
           procedures={tramites}
