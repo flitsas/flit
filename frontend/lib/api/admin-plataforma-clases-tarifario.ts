@@ -141,6 +141,15 @@ export function mensajeErrorClasesTarifario(err: unknown): string {
     if (codigo === "codigo_obligatorio") return "El código es obligatorio.";
     if (codigo === "nombre_obligatorio") return "El nombre es obligatorio.";
     if (codigo === "codigo_invalido") return "El código no es válido.";
+    if (codigo === "nombre_invalido") return "Usa máximo 80 caracteres, sin tabulaciones ni saltos de línea.";
+    if (codigo === "clase_runt_invalida") {
+      return "La clase RUNT admite máximo 80 caracteres, sin tabulaciones ni saltos de línea.";
+    }
+    if (codigo === "clase_ot_invalida") {
+      return "La etiqueta del organismo admite máximo 80 caracteres, sin tabulaciones ni saltos de línea.";
+    }
+    if (codigo === "limite_mapeos") return "Puedes guardar hasta 500 equivalencias por vez.";
+    if (codigo === "mapa_vacio") return "No hay equivalencias para guardar.";
     if (codigo === "clase_inactiva") {
       return "La clase canónica está inactiva. Elige una clase activa o reactívala en «Clases canónicas».";
     }
