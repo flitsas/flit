@@ -507,7 +507,7 @@ describe("Errores al cotizar", () => {
     conVigente({ id: "q9", totalCop: 999_999 });
     await userEvent.click(await boton("Recotizar"));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "La cotización cambió mientras tanto. Te mostramos la vigente.",
+      "Algo cambió en el trámite o en su cotización mientras tanto. Revisa los datos antes de cotizar de nuevo.",
     );
     expect(texto()).toContain("$ 999.999");
     expect([gets(), posts()]).toEqual([2, 1]);
