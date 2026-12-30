@@ -111,8 +111,10 @@ export function OtTarifarioFilas({
     );
     // La fila nueva queda al final: se muestra su página.
     if (!anterior && visible) setPage(Math.ceil((visibles.length + 1) / pg.pageSize));
-    // El control que abrió el modal desaparece con el estado vacío, o si la fila sale del filtro.
-    if (anterior ? !visible : filas.length === 0) onEnfocarTitulo();
+    // El control que abrió el modal desaparece con el estado vacío o si la fila sale del filtro. Si cambia el nombre de la
+    // fila, que es su etiqueta, se vuelve a montar.
+    const sinDisparador = anterior ? !visible || nombreFila(anterior) !== nombreFila(guardada) : filas.length === 0;
+    if (sinDisparador) onEnfocarTitulo();
     desfase.ponerAlDia();
   }
 

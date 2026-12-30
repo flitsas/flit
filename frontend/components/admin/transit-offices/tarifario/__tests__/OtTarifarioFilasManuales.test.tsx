@@ -292,6 +292,25 @@ describe("AC1 — editar", () => {
     expect(campo("TRÁMITE")).toHaveValue("Trámite viejo");
   });
 
+  it.each([
+    ["el código", () => elegir("CÓDIGO TRÁMITE", "MATRICULA · Matrícula inicial"), "MATRICULA · Fila base · CARRO"],
+    ["la variante", () => escribir("VARIANTE", "Bloque 2"), "TRASPASO · Bloque 2 · CARRO"],
+    ["la clase", () => elegir("CLASE", "MOTO · Motocicleta"), "TRASPASO · Fila base · MOTO"],
+  ])("al cambiar %s, que forma el nombre de la fila, el foco pasa al título; si no cambia, sigue en el lápiz", async (_dato, cambiar, nombre) => {
+    montar();
+    await editar();
+    await cambiar();
+    await pulsar("Guardar");
+    await sinDialogo();
+    expect(await screen.findByLabelText(`Editar ${nombre}`)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Filas del tarifario" })).toHaveFocus();
+    await editar(nombre);
+    await escribir("PÁGINA", "9");
+    await pulsar("Guardar");
+    await sinDialogo();
+    expect(screen.getByLabelText(`Editar ${nombre}`)).toHaveFocus();
+  });
+
   it("A-2: una fila manual sigue siendo Manual", async () => {
     servidor.estado.filas[2026] = [importada({ origin: "manual" })];
     montar();
@@ -916,6 +935,8 @@ describe("AC3, A.6 — vista previa y filas hechas a mano", () => {
     if (!bloquea) await pulsar("Descartar cambios");
     await relee();
     expect(bloqueada()).toBe(bloquea);
+    // Con un cambio ajeno en el tarifario, el historial también se vuelve a leer.
+    expect(servidor.contar("GET", rutaTarifas(2026, "/imports"))).toBe(bloquea ? 2 : 1);
   });
 
   it.each([
@@ -929,6 +950,7 @@ describe("AC3, A.6 — vista previa y filas hechas a mano", () => {
     await pulsar("Cancelar");
     await relee();
     expect(bloqueada()).toBe(true);
+    expect(servidor.contar("GET", rutaTarifas(2026, "/imports"))).toBe(2);
   });
 
   it("CR-3: si tras un conflicto al crear el reintento se guarda, también se leen las filas ajenas", async () => {
