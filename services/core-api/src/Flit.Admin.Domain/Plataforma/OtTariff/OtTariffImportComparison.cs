@@ -45,6 +45,14 @@ public static class OtTariffImportComparison
         ("observation", c => c.Observation),
     ];
 
+    /// <summary>Mismo grano y mismos datos; SUMA y CONTROL salen de ellos.</summary>
+    public static bool SameRow(OtTariffRowDraft left, OtTariffRowDraft right)
+    {
+        ArgumentNullException.ThrowIfNull(left);
+        ArgumentNullException.ThrowIfNull(right);
+        return left.Grain == right.Grain && RowFields.All(f => Equals(f.Value(left), f.Value(right)));
+    }
+
     public static IReadOnlyList<OtTariffManualChange> ManualRowChanges(
         IEnumerable<OtTariffCurrent<OtTariffRowDraft>> current, IReadOnlyCollection<OtTariffRowDraft> incoming)
     {

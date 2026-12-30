@@ -120,6 +120,88 @@ public sealed class CotizacionContratoOpenApiTests
         Schema("OtAdditionalCharge").Should().Contain("isNotice:").And.Contain("rowVersion:");
     }
 
+    [Fact]
+    public void HU15317_Filas_DeclaranRutasYCodigos()
+    {
+        var alta = Path(Tarifas + "/rows");
+        var una = Path(Tarifas + "/rows/{rowId}");
+        foreach (var codigo in new[]
+                 {
+                     "anio_invalido", "codigo_tramite_obligatorio", "codigo_tramite_desconocido", "clase_obligatoria", "clase_desconocida",
+                     "tipo_flit_obligatorio", "tipo_flit_invalido", "texto_demasiado_largo", "concepto_invalido", "total_invalido",
+                     "grano_duplicado", "tipo_flit_duplicado", "conflicto_concurrencia", "actor_requerido",
+                 })
+        {
+            alta.Should().Contain(codigo);
+            una.Should().Contain(codigo);
+        }
+
+        alta.Should().Contain("limite_filas").And.Contain("\"201\"").And.Contain("Location:").And.Contain("organismo_no_encontrado | anio_no_encontrado");
+        una.Should().Contain("    put:").And.Contain("    patch:").And.Contain("    delete:").And.Contain("\"204\"")
+            .And.Contain("fila_no_encontrada").And.Contain("row_version_obligatorio");
+        Schema("UpdateOtTariffRowRequest").Should().Contain("rowVersion").And.Contain("CreateOtTariffRowRequest");
+        Schema("CreateOtTariffRowRequest").Should().Contain("maximum: 999999999999").And.Contain("maxLength: 120");
+        Schema("OtTariffRow").Should().Contain("origin:").And.Contain("isQuotable:").And.Contain("flitTypeRecognized:").And.Contain("updatedAt:");
+        Schema("OtTariffYearRows").Should().Contain("transitOfficeName:").And.Contain("transitOfficeCode:");
+    }
+
+    [Fact]
+    public void HU15317_OpcionesYLoteObsoleto_Declarados()
+    {
+        Path(Plataforma + "/ot-tariff-options").Should().Contain("#/components/schemas/OtTariffOptions").And.Contain("\"403\"");
+        Schema("OtTariffOptions").Should().Contain("procedureCodes:").And.Contain("vehicleClasses:").And.Contain("flitTypes:")
+            .And.Contain("SIN TIPO ACTIVO").And.Contain("VARIANTE");
+        Path(Tarifas + "/imports/{importId}/confirm").Should().Contain("lote_obsoleto").And.Contain("importacion_reemplazada");
+        Schema("OtTariffImport").Should().Contain("isStale:");
+    }
+
+    [Fact]
+    public void HU15297_ServicioFlit_DeclaraCodigosYTopes()
+    {
+        var ruta = Path("/api/v1/admin/companies/{tenantId}/flit-service-tariffs/{year}");
+        ruta.Should().Contain("\"404\": { description: compania_no_encontrada | anio_no_encontrado. }")
+            .And.Contain("anio_invalido | compania_no_aplica").And.Contain("actor_requerido")
+            .And.Contain("conflicto_concurrencia").And.Contain("#/components/schemas/MontosAnualesError");
+        foreach (var codigo in new[]
+                 {
+                     "sin_cambios", "limite_elementos", "tipo_no_encontrado", "tipo_inactivo", "tipo_duplicado", "monto_invalido",
+                 })
+            ruta.Should().Contain(codigo);
+        Schema("UpdateFlitServiceTariffsRequest").Should().Contain("maxItems: 200")
+            .And.Contain("minimum: 0, maximum: 999999999999").And.Contain("required: [procedureTypeId, amountCop]");
+        Schema("FlitServiceTariffYear").Should().Contain("companyName:").And.Contain("procedureTypeId:").And.Contain("rowVersion:");
+        Schema("MontosAnualesError").Should().Contain("itemIndex:").And.Contain("required: [error]");
+    }
+
+    [Fact]
+    public void HU15298_TramosYTarifasSoat_DeclaranCodigosYTopes()
+    {
+        var alta = Path(Plataforma + "/soat-displacement-bands");
+        alta.Should().Contain("\"409\": { description: tramo_duplicado. }").And.Contain("actor_requerido");
+        foreach (var codigo in new[] { "codigo_invalido", "nombre_obligatorio", "nombre_invalido", "rango_invalido", "tramo_traslapado" })
+            alta.Should().Contain(codigo);
+        var edicion = Path(Plataforma + "/soat-displacement-bands/{id}");
+        foreach (var codigo in new[]
+                 {
+                     "tramo_no_encontrado", "conflicto_concurrencia", "nombre_obligatorio", "nombre_invalido", "rango_invalido",
+                     "estado_obligatorio", "tramo_traslapado", "tramo_con_tarifas", "actor_requerido",
+                 })
+            edicion.Should().Contain(codigo);
+        var tarifas = Path(Plataforma + "/soat-renewal-tariffs/{year}");
+        foreach (var codigo in new[]
+                 {
+                     "anio_no_encontrado", "anio_invalido", "conflicto_concurrencia", "sin_cambios", "limite_elementos",
+                     "clase_no_encontrada", "clase_inactiva", "tramo_no_encontrado", "tramo_inactivo", "celda_duplicada",
+                     "monto_invalido", "actor_requerido",
+                 })
+            tarifas.Should().Contain(codigo);
+        Schema("UpdateSoatTariffsRequest").Should().Contain("maxItems: 500").And.Contain("minimum: 1, maximum: 999999999999");
+        Schema("CreateSoatBandRequest").Should().Contain("required: [code, name, minCc, maxCc]");
+        Schema("UpdateSoatBandRequest").Should().Contain("required: [name, minCc, maxCc, isActive, rowVersion]");
+        Schema("SoatBand").Should().Contain("hasTariffs:");
+        Schema("SoatTariffYear").Should().Contain("classes:").And.Contain("bands:").And.Contain("items:");
+    }
+
     private static readonly Lazy<string> Yaml = new(() =>
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

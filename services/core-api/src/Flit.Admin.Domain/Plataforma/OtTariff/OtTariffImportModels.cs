@@ -150,6 +150,9 @@ public sealed class OtTariffImportItem
     public DateTimeOffset CreatedAt { get; init; }
 
     public DateTimeOffset? ConfirmedAt { get; init; }
+
+    /// <summary>Vista previa cuyo tarifario de partida ya cambió: no se puede confirmar.</summary>
+    public bool IsStale { get; init; }
 }
 
 public sealed class OtTariffRowDraft

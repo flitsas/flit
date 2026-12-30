@@ -283,6 +283,7 @@ public sealed class PreviewOtTariffImportHandler(
             AdditionalChargeCount = item.AdditionalChargeCount,
             CreatedAt = item.CreatedAt,
             ConfirmedAt = item.ConfirmedAt,
+            IsStale = item.IsStale,
         };
 }
 
@@ -333,14 +334,6 @@ public sealed class ConfirmOtTariffImportHandler(IOtTariffImportRepository repos
         if (!officeExists)
             return (null, OtTariffImportErrors.OrganismoNoEncontrado, true);
 
-        var existing = await repository
-            .GetImportAsync(transitOfficeId, tariffYear, importId, cancellationToken)
-            .ConfigureAwait(false);
-        if (existing is null)
-            return (null, OtTariffImportErrors.ImportacionNoEncontrada, true);
-        if (existing.Status == "confirmed")
-            return (PreviewOtTariffImportHandler.ToResponse(existing), null, false);
-
         try
         {
             var confirmed = await repository
@@ -359,6 +352,14 @@ public sealed class ConfirmOtTariffImportHandler(IOtTariffImportRepository repos
         catch (OtTariffImportEmptyException)
         {
             return (null, OtTariffImportErrors.ArchivoSinFilas, false);
+        }
+        catch (OtTariffImportStaleException)
+        {
+            return (null, OtTariffImportErrors.LoteObsoleto, false);
+        }
+        catch (OtTariffImportSupersededException)
+        {
+            return (null, OtTariffImportErrors.ImportacionReemplazada, false);
         }
         catch (OtTariffImportDuplicateException)
         {

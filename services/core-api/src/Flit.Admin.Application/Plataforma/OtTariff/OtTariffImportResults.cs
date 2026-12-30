@@ -49,6 +49,9 @@ public record OtTariffImportResponse
     public DateTimeOffset CreatedAt { get; init; }
 
     public DateTimeOffset? ConfirmedAt { get; init; }
+
+    /// <summary>Vista previa que ya no se puede confirmar porque el tarifario cambió.</summary>
+    public bool IsStale { get; init; }
 }
 
 /// <summary>El lote más lo que avisó su vista previa y los cobros que trae el archivo.</summary>
@@ -136,4 +139,6 @@ public static class OtTariffImportErrors
     public const string LimiteFilas = "limite_filas";
     public const string ArchivoSinFilas = "archivo_sin_filas";
     public const string ConflictoConcurrencia = "conflicto_concurrencia";
+    public const string LoteObsoleto = "lote_obsoleto";
+    public const string ImportacionReemplazada = "importacion_reemplazada";
 }
