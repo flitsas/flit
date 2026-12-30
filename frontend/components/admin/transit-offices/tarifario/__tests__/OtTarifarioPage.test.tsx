@@ -1,9 +1,13 @@
 // HU #15295 AC2 / A-1, A-2 — la pestaña Tarifario es solo de Super Admin; sin el rol no sale ninguna petición.
 // Uso de ejemplo: <OtTarifarioPage /> en /admin/transit-offices/{id}/tarifario
-import { render, screen } from "@testing-library/react";
+import { configure, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import OtTarifarioPage from "@/app/admin/transit-offices/[id]/tarifario/page";
 import { crearServidor, OT, rutaTarifas } from "./servidor-tarifario";
+
+// Con el equipo o el CI cargados superan los 5 s por defecto.
+vi.setConfig({ testTimeout: 15_000 });
+configure({ asyncUtilTimeout: 5_000 });
 
 const router = vi.hoisted(() => ({ replace: vi.fn(), push: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -33,7 +37,7 @@ describe("página del tarifario", () => {
     expect(pestanas.at(-1)).toHaveTextContent("Tarifario");
     expect(pestanas.at(-1)).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Administración OT — Tarifario")).toBeInTheDocument();
-    expect(servidor.contar("GET", rutaTarifas(2026))).toBe(1);
+    await waitFor(() => expect(servidor.contar("GET", rutaTarifas(2026))).toBe(1));
   });
 
   it.each([

@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
 import { StatusBadge, type StatusTone } from "@/components/atom/StatusBadge";
 import type { CellAlign } from "@/components/atom/DataTable";
-import type { OtTariffRow } from "@/lib/api/admin-ot-tarifario";
+import type { OrigenRegistro, OtTariffRow } from "@/lib/api/admin-ot-tarifario";
 import { formatCOP, groupThousands } from "@/lib/format/currency";
+import { formatFechaHora } from "@/lib/format/date";
+import type { ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
 
 /**
  * Las 21 columnas de la plantilla del tarifario (HU #15295 §7.1). Única definición: de aquí salen la tabla, sus filtros,
@@ -22,8 +24,8 @@ export interface ColumnaTarifario {
 }
 
 const VACIO = "—";
-const SIN_TIPO_ACTIVO = "SIN TIPO ACTIVO";
-const VARIANTE = "VARIANTE";
+export const SIN_TIPO_ACTIVO = "SIN TIPO ACTIVO";
+export const VARIANTE = "VARIANTE";
 const FILA_BASE = "Fila base";
 
 const TONO_CONTROL = new Map<string, StatusTone>([
@@ -61,7 +63,7 @@ export const nombreFila = (fila: OtTariffRow): string =>
  * Nombre de la columna dentro de la tarjeta (menos de 1024 px). `DataTable` solo rotula las celdas cuando el encabezado es
  * texto, y con filtro es un botón.
  */
-function RotuloMovil({ children }: { children: string }) {
+export function RotuloMovil({ children }: { children: string }) {
   return (
     <span className="mr-auto max-w-[55%] shrink-0 text-left text-xs font-medium text-[color:var(--di-text-tertiary)] lg:hidden">
       {children}
@@ -151,6 +153,46 @@ export const COLUMNAS_TARIFARIO: readonly ColumnaTarifario[] = [
   deTexto("T", "PÁGINA", "sourcePage"),
   deTexto("U", "OBSERVACIÓN", "observation"),
 ];
+
+/** Filtros de una tabla; las opciones de selección son los valores que hay en sus filas. */
+export const filtrosDe = <T,>(
+  columnas: readonly { id: string; encabezado: string; filtro: "texto" | "seleccion"; texto: (fila: T) => string }[],
+  filas: readonly T[],
+): ColumnaFiltro[] =>
+  columnas.map(({ id, encabezado, filtro, texto }) => ({
+    id,
+    label: encabezado,
+    tipo: filtro,
+    opciones:
+      filtro === "seleccion"
+        ? [...new Set(filas.map(texto))].sort((a, b) => a.localeCompare(b, "es")).map((v) => ({ value: v, label: v }))
+        : undefined,
+  }));
+
+/** Cómo llegó al tarifario una fila o un cobro. */
+export const ORIGEN: Record<OrigenRegistro, { label: string; tone: StatusTone }> = {
+  import: { label: "Importada", tone: "neutral" },
+  manual: { label: "Manual", tone: "info" },
+  import_edited: { label: "Importada y editada", tone: "info" },
+};
+
+/** Origen de una fila o un cobro y, si se hizo a mano, cuándo cambió por última vez. */
+export function CeldaOrigen({ origin, updatedAt }: { origin: OrigenRegistro; updatedAt?: string | null }) {
+  return (
+    <span className="inline-flex flex-col items-start gap-1">
+      <StatusBadge {...ORIGEN[origin]} />
+      {origin !== "import" && updatedAt && (
+        <span className="text-xs text-[color:var(--di-text-tertiary)]">{`Último cambio: ${formatFechaHora(updatedAt)}`}</span>
+      )}
+    </span>
+  );
+}
+
+/** No es de la plantilla: solo se monta si el servidor informa el origen de las filas (HU #15319). */
+export const COLUMNA_ORIGEN = columna("", "Origen", "origin", (f) => (f.origin ? ORIGEN[f.origin].label : VACIO), {
+  filtro: "seleccion",
+  celda: (f) => (f.origin ? <CeldaOrigen origin={f.origin} updatedAt={f.updatedAt} /> : VACIO),
+});
 
 /** Recuento de todas las filas del año, sin importar la página. */
 export function recuentoFilas(filas: readonly OtTariffRow[]): string {

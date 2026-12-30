@@ -7,12 +7,27 @@ import { usePendingChanges } from './pending-changes';
 import { useWizardReadOnly } from './WizardReadOnlyContext';
 import { AvaluoComercialCard } from './AvaluoComercialCard';
 import type { WizardStepFormHandle } from './wizard-step-form';
-import type { CommercialData } from '@/lib/api/types/procedure-runtime';
+import type { CommercialData, SuggestedCommercialValue } from '@/lib/api/types/procedure-runtime';
 import { WIZARD_INPUT, WIZARD_CARD, WIZARD_CTA_GRADIENT } from './wizard-field-styles';
 import { WizardCardHeader } from './wizard-atoms';
 import { InlineAlert, INLINE_ALERT_TONES } from '@/components/atom/InlineAlert';
 import { cn } from '@/lib/utils';
 import { IconoAviso } from "@flit/ui/IconoAviso";
+
+/** El aviso de venta menor espera a que se deje de escribir, para no anunciarse en cada tecla. */
+const ESPERA_AVISO_MS = 600;
+const AVISO_ID = 'comercial-valor-aviso';
+
+/**
+ * HU #15309 — aviso si la venta es menor al avalúo de Fasecolda, la misma referencia de la cotización. El sugerido
+ * principal puede venir de otra fuente: por eso no se compara con él, y el texto lo aclara.
+ */
+function avisoVentaMenor(venta: number | null, avaluo: SuggestedCommercialValue | null): string | null {
+  const fasecolda = avaluo?.sources.find((s) => s.source === 'fasecolda' && s.status === 'ok')?.value;
+  if (!venta || !fasecolda || venta >= fasecolda) return null;
+  const otraPrincipal = avaluo?.fuentePrincipal && avaluo.fuentePrincipal !== 'fasecolda';
+  return `El valor de venta es menor al avalúo sugerido${otraPrincipal ? ' (Fasecolda)' : ''}`;
+}
 
 /** Handle imperativo: la shell del wizard dispara guardar+validar. */
 export type CommercialFormHandle = WizardStepFormHandle;
@@ -77,6 +92,15 @@ export const CommercialForm = forwardRef<CommercialFormHandle, Props>(
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [avaluo, setAvaluo] = useState<SuggestedCommercialValue | null>(null);
+  /** Venta con la que se evalúa el aviso: la última que quedó quieta. */
+  const [ventaAsentada, setVentaAsentada] = useState<number | null>(null);
+  const avisoVenta = readOnly ? null : avisoVentaMenor(ventaAsentada, avaluo);
+
+  useEffect(() => {
+    const espera = setTimeout(() => setVentaAsentada(data.valorVenta), ESPERA_AVISO_MS);
+    return () => clearTimeout(espera);
+  }, [data.valorVenta]);
 
   useEffect(() => {
     if (!instanceId) return;
@@ -194,6 +218,7 @@ export const CommercialForm = forwardRef<CommercialFormHandle, Props>(
             instanceId={instanceId}
             disabled={readOnly}
             accepted={data.valueOrigin === 'suggestion'}
+            onLoaded={setAvaluo}
             onAccept={(value, source, sugerido) =>
               editData((d) => ({
                 ...d,
@@ -239,11 +264,25 @@ export const CommercialForm = forwardRef<CommercialFormHandle, Props>(
                       valueOrigin: 'manual',
                     }));
                   }}
+                  onBlur={() => setVentaAsentada(data.valorVenta)}
+                  aria-describedby={AVISO_ID}
                   placeholder="Ej: 82.300.000"
                   /* `h-9`: misma altura que las cajas del avalúo, para que los tres datos de la
                      línea queden a la misma cota. */
                   className={`${INPUT_BASE} h-9 pl-7 font-mono`}
                 />
+              </div>
+              {/* Siempre montada para que el lector la anuncie al llenarse. No es un error: no bloquea ni marca el campo. */}
+              <div id={AVISO_ID} role="status" aria-atomic="true">
+                {avisoVenta && (
+                  <p
+                    className="mt-1.5 flex items-start gap-1.5 text-xs leading-snug"
+                    style={{ color: INLINE_ALERT_TONES.warning.color }}
+                  >
+                    <IconoAviso tipo="alerta" className="mt-px h-3.5 w-3.5 shrink-0" />
+                    <span>{avisoVenta}</span>
+                  </p>
+                )}
               </div>
             </div>
           </div>

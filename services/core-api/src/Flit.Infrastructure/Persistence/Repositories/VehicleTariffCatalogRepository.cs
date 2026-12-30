@@ -133,12 +133,14 @@ internal sealed class VehicleTariffCatalogRepository : IVehicleTariffCatalogRepo
         CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;
+        var labels = maps.Select(m => m.RuntClass).ToList();
+        var stored = await _context.RuntVehicleClassMaps
+            .Where(x => labels.Contains(x.RuntClassNormalized))
+            .ToDictionaryAsync(x => x.RuntClassNormalized, StringComparer.Ordinal, cancellationToken)
+            .ConfigureAwait(false);
         foreach (var item in maps)
         {
-            var existing = await _context.RuntVehicleClassMaps
-                .FirstOrDefaultAsync(x => x.RuntClassNormalized == item.RuntClass, cancellationToken)
-                .ConfigureAwait(false);
-            if (existing is null)
+            if (!stored.TryGetValue(item.RuntClass, out var existing))
             {
                 _context.RuntVehicleClassMaps.Add(new RuntVehicleClassMap
                 {
@@ -201,14 +203,14 @@ internal sealed class VehicleTariffCatalogRepository : IVehicleTariffCatalogRepo
         CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;
+        var labels = maps.Select(m => m.OtClass).ToList();
+        var stored = await _context.TransitOfficeVehicleClassMaps
+            .Where(x => x.TransitOfficeId == transitOfficeId && labels.Contains(x.OtClassNormalized))
+            .ToDictionaryAsync(x => x.OtClassNormalized, StringComparer.Ordinal, cancellationToken)
+            .ConfigureAwait(false);
         foreach (var item in maps)
         {
-            var existing = await _context.TransitOfficeVehicleClassMaps
-                .FirstOrDefaultAsync(
-                    x => x.TransitOfficeId == transitOfficeId && x.OtClassNormalized == item.OtClass,
-                    cancellationToken)
-                .ConfigureAwait(false);
-            if (existing is null)
+            if (!stored.TryGetValue(item.OtClass, out var existing))
             {
                 _context.TransitOfficeVehicleClassMaps.Add(new TransitOfficeVehicleClassMap
                 {

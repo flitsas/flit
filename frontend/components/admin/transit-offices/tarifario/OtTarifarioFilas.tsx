@@ -4,37 +4,39 @@ import { useCallback, useId, useMemo, useState, type RefObject } from "react";
 import { Button } from "@flit/ui/Button";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { useToast } from "@/components/admin/Toast";
+import { CreateButton } from "@/components/atom/CreateButton";
 import { DataTable, type DataTableColumn } from "@/components/atom/DataTable";
 import { RowActions } from "@/components/atom/RowActions";
 import { EncabezadoFiltrable, TablaFiltrosVacio } from "@/components/atom/TablaFiltrosBar";
 import { usePaginacion } from "@/components/atom/usePaginacion";
 import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
 import { HINT_CLS } from "@/components/admin/plataforma/clases-tarifario/clases-tarifario-ui";
-import type { OtTariffRow } from "@/lib/api/admin-ot-tarifario";
-import { filtrarFilas, type AccesoresFiltro, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
+import { listarOpcionesTarifario, type OtTariffRow } from "@/lib/api/admin-ot-tarifario";
+import { filtrarFilas, type AccesoresFiltro } from "@/lib/tablas/filtrar-filas";
 import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
-import { cantidad, COLUMNAS_TARIFARIO, esCotizable, nombreFila, recuentoFilas } from "./columnas-tarifario";
+import {
+  cantidad,
+  COLUMNA_ORIGEN,
+  COLUMNAS_TARIFARIO,
+  esCotizable,
+  filtrosDe,
+  nombreFila,
+  recuentoFilas,
+} from "./columnas-tarifario";
 import { FilaTarifarioFormModal } from "./FilaTarifarioFormModal";
+import { RetirarFilaModal } from "./RetirarFilaModal";
+import { useCarga } from "./useCarga";
+import { useDesfase } from "./useDesfase";
 
 const ACCESORES: AccesoresFiltro<OtTariffRow> = {
-  columnas: Object.fromEntries(COLUMNAS_TARIFARIO.map((c) => [c.id, c.texto])),
+  columnas: Object.fromEntries([...COLUMNAS_TARIFARIO, COLUMNA_ORIGEN].map((c) => [c.id, c.texto])),
 };
 
-/** Filtros de las 21 columnas; las opciones de selección son los valores que hay en el año. */
-const filtrosDe = (filas: OtTariffRow[]): ColumnaFiltro[] =>
-  COLUMNAS_TARIFARIO.map(({ id, encabezado, filtro, texto }) => ({
-    id,
-    label: encabezado,
-    tipo: filtro,
-    opciones:
-      filtro === "seleccion"
-        ? [...new Set(filas.map(texto))].sort((a, b) => a.localeCompare(b, "es")).map((v) => ({ value: v, label: v }))
-        : undefined,
-  }));
+type Dialogo = { tipo: "crear" } | { tipo: "editar" | "retirar"; fila: OtTariffRow };
 
 /**
- * Tarifario vigente del año: las 21 columnas de la plantilla, en el orden del servidor, con filtro por columna y la
- * corrección del TOTAL (HU #15295 §7, HU #15296 §4 y §6).
+ * Tarifario vigente del año: las 21 columnas de la plantilla, en el orden del servidor, con filtro por columna, y
+ * crear, editar y retirar filas (HU #15295 §7, HU #15296 §4, HU #15319).
  */
 export function OtTarifarioFilas({
   transitOfficeId,
@@ -44,8 +46,9 @@ export function OtTarifarioFilas({
   ocupado,
   onReintentar,
   onSubirExcel,
-  onFilaGuardada,
+  onCambio,
   onRecargar,
+  onSinAcceso,
   onEnfocarTitulo,
   tituloRef,
 }: {
@@ -53,24 +56,29 @@ export function OtTarifarioFilas({
   anio: number;
   status: Exclude<UiStatus, "empty">;
   filas: OtTariffRow[];
-  /** Hay una lectura o un guardado en curso: no se puede abrir la edición. */
+  /** Hay una lectura o un guardado en curso: no se puede crear, editar ni retirar. */
   ocupado: boolean;
   onReintentar: () => void;
   onSubirExcel: () => void;
-  onFilaGuardada: (guardada: OtTariffRow) => void;
-  /** Vuelve a leer las filas porque la que se editaba cambió en el servidor. */
-  onRecargar: () => void;
+  /** Una fila se guardó o se retiró en el servidor. Recibe cómo cambia la lista vigente. */
+  onCambio: (cambiar: (filas: OtTariffRow[]) => OtTariffRow[]) => void;
+  /** Vuelve a leer las filas porque cambiaron en el servidor. */
+  onRecargar: (cambioElTarifario: boolean) => void;
+  onSinAcceso: () => void;
   /** Lleva el foco al título cuando desaparece el control que lo tenía. */
   onEnfocarTitulo: () => void;
   tituloRef: RefObject<HTMLHeadingElement | null>;
 }) {
   const idTitulo = useId();
   const { show } = useToast();
-  const [editando, setEditando] = useState<OtTariffRow | null>(null);
+  const [dialogo, setDialogo] = useState<Dialogo | null>(null);
+  const opciones = useCarga(listarOpcionesTarifario, onSinAcceso);
+  const conOrigen = filas.some((f) => f.origin !== undefined);
+  const definiciones = useMemo(() => (conOrigen ? [...COLUMNAS_TARIFARIO, COLUMNA_ORIGEN] : COLUMNAS_TARIFARIO), [conOrigen]);
   const pg = usePaginacion("ot.tarifario.filas");
   const { setPage } = pg;
   const filtros = useTablaFiltros({
-    columnas: useMemo(() => filtrosDe(filas), [filas]),
+    columnas: useMemo(() => filtrosDe(definiciones, filas), [definiciones, filas]),
     onCambio: useCallback(() => setPage(1), [setPage]),
   });
   const { condiciones } = filtros;
@@ -81,23 +89,48 @@ export function OtTarifarioFilas({
     onEnfocarTitulo();
   }
 
-  function alGuardar(anterior: OtTariffRow, guardada: OtTariffRow) {
-    setEditando(null);
-    onFilaGuardada(guardada);
-    show(
-      !esCotizable(anterior) && esCotizable(guardada)
-        ? "TOTAL actualizado. La fila ya se puede usar al cotizar."
-        : "TOTAL actualizado.",
+  const desfase = useDesfase(onRecargar);
+
+  const cerrar = () => {
+    setDialogo(null);
+    desfase.ponerAlDia();
+  };
+  const pasaFiltros = (fila: OtTariffRow) => filtrarFilas([fila], condiciones, "", ACCESORES).length > 0;
+
+  function alGuardar(anterior: OtTariffRow | null, guardada: OtTariffRow, aviso: string) {
+    setDialogo(null);
+    onCambio((vigentes) =>
+      anterior ? vigentes.map((f) => (f.id === anterior.id ? guardada : f)) : [...vigentes, guardada],
     );
-    // Con un filtro aplicado la fila puede salir de la tabla, y con ella el lápiz que tenía el foco.
-    if (filtrarFilas([guardada], condiciones, "", ACCESORES).length === 0) onEnfocarTitulo();
+    const visible = pasaFiltros(guardada);
+    const yaCotiza = anterior !== null && !esCotizable(anterior) && esCotizable(guardada);
+    show(
+      [aviso, yaCotiza && "La fila ya se puede usar al cotizar.", !visible && "Los filtros activos la ocultan."]
+        .filter(Boolean)
+        .join(" "),
+    );
+    // La fila nueva queda al final: se muestra su página.
+    if (!anterior && visible) setPage(Math.ceil((visibles.length + 1) / pg.pageSize));
+    // El control que abrió el modal desaparece con el estado vacío o si la fila sale del filtro. Si cambia el nombre de la
+    // fila, que es su etiqueta, se vuelve a montar.
+    const sinDisparador = anterior ? !visible || nombreFila(anterior) !== nombreFila(guardada) : filas.length === 0;
+    if (sinDisparador) onEnfocarTitulo();
+    desfase.ponerAlDia();
+  }
+
+  function alRetirar(retirada: OtTariffRow) {
+    setDialogo(null);
+    onCambio((vigentes) => vigentes.filter((f) => f.id !== retirada.id));
+    show("Fila retirada.");
+    onEnfocarTitulo();
+    desfase.ponerAlDia();
   }
 
   const columnas: DataTableColumn<OtTariffRow>[] = [
-    ...COLUMNAS_TARIFARIO.map((c) => ({
+    ...definiciones.map((c) => ({
       key: c.id,
       header: (
-        // La tarjeta oculta la cabecera a la vista: sin esto quedarían 21 paradas de Tab invisibles.
+        // La tarjeta oculta la cabecera a la vista: sin esto quedarían más de 20 paradas de Tab invisibles.
         <EncabezadoFiltrable className="max-lg:hidden" filtros={filtros} columnaId={c.id}>
           {c.encabezado}
         </EncabezadoFiltrable>
@@ -105,7 +138,8 @@ export function OtTarifarioFilas({
       render: c.celda,
       align: c.alineacion,
       // En la tarjeta el rótulo ya va dentro de la celda: sin esto quedaría además el del kit, vacío.
-      cellClassName: "max-lg:before:hidden",
+      // Los importes no se parten.
+      cellClassName: `max-lg:before:hidden ${c.alineacion === "right" ? "" : "max-lg:[overflow-wrap:anywhere] lg:[overflow-wrap:break-word]"}`,
     })),
     {
       key: "acciones",
@@ -118,7 +152,14 @@ export function OtTarifarioFilas({
               icon: iconoComo("lapiz"),
               label: `Editar ${nombreFila(f)}`,
               tone: "primary",
-              onClick: () => setEditando(f),
+              onClick: () => setDialogo({ tipo: "editar", fila: f }),
+              disabled: ocupado,
+            },
+            {
+              icon: iconoComo("papelera"),
+              label: `Retirar ${nombreFila(f)}`,
+              tone: "danger",
+              onClick: () => setDialogo({ tipo: "retirar", fila: f }),
               disabled: ocupado,
             },
           ]}
@@ -127,9 +168,11 @@ export function OtTarifarioFilas({
     },
   ];
 
+  const comunes = { transitOfficeId, anio, onClose: cerrar, onError: desfase.anotar, onSinAcceso };
+
   return (
     <section aria-labelledby={idTitulo} className="flex min-w-0 flex-col gap-3">
-      <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h2
           id={idTitulo}
           ref={tituloRef}
@@ -138,17 +181,25 @@ export function OtTarifarioFilas({
         >
           Filas del tarifario
         </h2>
-        <p className={HINT_CLS}>
-          {`Tarifario vigente de ${anio}. Se cotiza con el TOTAL de la fila base. Desplaza la tabla en horizontal para ver todas las columnas.`}
+        {status === "ready" && filas.length > 0 && (
+          <CreateButton label="Nueva fila" onClick={() => setDialogo({ tipo: "crear" })} disabled={ocupado} />
+        )}
+        <p className={`${HINT_CLS} w-full`}>
+          {`Tarifario vigente de ${anio}. Se cotiza con el TOTAL de la fila base. Desplaza la tabla en horizontal para ver todas las columnas.${conOrigen ? " Origen y Acciones no forman parte de la plantilla." : ""}`}
         </p>
       </div>
       <UiStateBoundary
         status={status === "ready" && filas.length === 0 ? "empty" : status}
         emptyMessage="Este año aún no tiene tarifario. Descarga la plantilla y sube el Excel para ver las filas."
         emptyCta={
-          <Button size="sm" onClick={onSubirExcel}>
-            Subir Excel
-          </Button>
+          <span className="inline-flex flex-wrap justify-center gap-2">
+            <Button size="sm" onClick={onSubirExcel}>
+              Subir Excel
+            </Button>
+            <Button size="sm" variant="secondary" onClick={() => setDialogo({ tipo: "crear" })} disabled={ocupado}>
+              Nueva fila
+            </Button>
+          </span>
         }
         errorMessage="No se pudieron cargar las filas del tarifario."
         onRetry={onReintentar}
@@ -168,7 +219,7 @@ export function OtTarifarioFilas({
           columns={columnas}
           rows={pg.paginar(visibles)}
           getRowKey={(f) => f.id}
-          minWidth={3100}
+          minWidth={conOrigen ? 3300 : 3100}
           ariaLabel={`Filas del tarifario ${anio}`}
           emptyContent={
             // La celda mide lo que la tabla: el aviso se queda en la parte visible al desplazarla.
@@ -185,19 +236,20 @@ export function OtTarifarioFilas({
           }}
         />
       </UiStateBoundary>
-      {editando && (
+      {dialogo && dialogo.tipo !== "retirar" && (
         <FilaTarifarioFormModal
-          modo="total"
-          transitOfficeId={transitOfficeId}
-          anio={anio}
-          fila={editando}
-          onClose={() => setEditando(null)}
-          onGuardada={(guardada) => alGuardar(editando, guardada)}
-          onRecargar={() => {
-            setEditando(null);
-            onRecargar();
-          }}
+          {...comunes}
+          fila={dialogo.tipo === "editar" ? dialogo.fila : null}
+          opciones={opciones}
+          onGuardada={(guardada) =>
+            dialogo.tipo === "editar"
+              ? alGuardar(dialogo.fila, guardada, "Fila actualizada.")
+              : alGuardar(null, guardada, "Fila creada.")
+          }
         />
+      )}
+      {dialogo?.tipo === "retirar" && (
+        <RetirarFilaModal {...comunes} fila={dialogo.fila} onRetirada={() => alRetirar(dialogo.fila)} />
       )}
     </section>
   );

@@ -338,6 +338,10 @@ public static class AdminInfrastructureExtensions
         services.AddScoped<Flit.Admin.Domain.Plataforma.OtTariff.IOtTariffRowRepository,
             Flit.Infrastructure.Persistence.Repositories.OtTariffRowRepository>();
 
+        // HU #15316 (Épica #15203) — cobros adicionales por organismo y año.
+        services.AddScoped<Flit.Admin.Domain.Plataforma.OtTariff.IOtAdditionalChargeRepository,
+            Flit.Infrastructure.Persistence.Repositories.OtAdditionalChargeRepository>();
+
         // HU #15297 (Épica #15203) — servicio FLIT por compañía, tipo y año.
         services.AddScoped<Flit.Admin.Domain.Plataforma.FlitService.ICompanyFlitServiceTariffRepository,
             Flit.Infrastructure.Persistence.Repositories.CompanyFlitServiceTariffRepository>();

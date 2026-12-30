@@ -76,52 +76,61 @@ internal sealed class CompanyTariffYearRepository : ICompanyTariffYearRepository
         CancellationToken cancellationToken = default)
     {
         var now = DateTimeOffset.UtcNow;
-        var existing = await _context.TransitOfficeYearSettings
-            .FirstOrDefaultAsync(
-                x => x.TariffYear == year && x.TransitOfficeId == transitOfficeId,
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        if (existing is null)
-        {
-            existing = new TransitOfficeYearSettings
+        var saved = await OtTariffLock.WriteAsync(
+            _context,
+            transitOfficeId,
+            year,
+            async () =>
             {
-                Id = Guid.CreateVersion7(),
-                TariffYear = year,
-                TransitOfficeId = transitOfficeId,
-                ChargesTaxOrSemaforizacion = chargesTaxOrSemaforizacion,
-                CreatedAt = now,
-                CreatedBy = actorId,
-            };
-            _context.TransitOfficeYearSettings.Add(existing);
-        }
-        else
-        {
-            existing.ChargesTaxOrSemaforizacion = chargesTaxOrSemaforizacion;
-            existing.UpdatedAt = now;
-            existing.UpdatedBy = actorId;
-        }
+                var existing = await _context.TransitOfficeYearSettings
+                    .FirstOrDefaultAsync(
+                        x => x.TariffYear == year && x.TransitOfficeId == transitOfficeId,
+                        cancellationToken)
+                    .ConfigureAwait(false);
 
-        try
-        {
-            await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            throw new CompanyTariffYearConcurrencyException();
-        }
-        catch (DbUpdateException ex) when (IsUniqueViolation(ex) || IsForeignKeyViolation(ex))
-        {
-            _context.Entry(existing).State = EntityState.Detached;
-            throw TranslateWriteFailure(ex);
-        }
+                if (existing is null)
+                {
+                    existing = new TransitOfficeYearSettings
+                    {
+                        Id = Guid.CreateVersion7(),
+                        TariffYear = year,
+                        TransitOfficeId = transitOfficeId,
+                        ChargesTaxOrSemaforizacion = chargesTaxOrSemaforizacion,
+                        CreatedAt = now,
+                        CreatedBy = actorId,
+                    };
+                    _context.TransitOfficeYearSettings.Add(existing);
+                }
+                else
+                {
+                    existing.ChargesTaxOrSemaforizacion = chargesTaxOrSemaforizacion;
+                    existing.UpdatedAt = now;
+                    existing.UpdatedBy = actorId;
+                }
+
+                try
+                {
+                    await _context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (DbUpdateConcurrencyException)
+                {
+                    throw new CompanyTariffYearConcurrencyException();
+                }
+                catch (DbUpdateException ex) when (IsUniqueViolation(ex) || IsForeignKeyViolation(ex))
+                {
+                    throw TranslateWriteFailure(ex);
+                }
+
+                return existing;
+            },
+            cancellationToken).ConfigureAwait(false);
 
         return new TransitOfficeYearSettingsItem
         {
-            Id = existing.Id,
-            TransitOfficeId = existing.TransitOfficeId,
-            Year = existing.TariffYear,
-            ChargesTaxOrSemaforizacion = existing.ChargesTaxOrSemaforizacion,
+            Id = saved.Id,
+            TransitOfficeId = saved.TransitOfficeId,
+            Year = saved.TariffYear,
+            ChargesTaxOrSemaforizacion = saved.ChargesTaxOrSemaforizacion,
         };
     }
 

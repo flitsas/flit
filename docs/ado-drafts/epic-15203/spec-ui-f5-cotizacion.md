@@ -38,11 +38,11 @@ Wizard · Datos comerciales · CommercialForm.tsx
 └─ aviso bajo «Valor de venta»             #15309
 ```
 
-- **Wizard:** `WizardAccordion` con título `Cotización`, `level="h3"`, `defaultOpen` y `keepMounted`. Recibe `instanceId`, `detail.status`, la familia y `useWizardReadOnly()`. No va dentro de `MatriculaResumen`: sus celdas se confundirían con datos del FUR. No se toca `onBeforeGenerateConsolidado`.
+- **Wizard:** `WizardAccordion` con título `Cotización`, `level="h3"`, `defaultOpen` y `keepMounted`. Recibe `instanceId`, `detail.status` (mientras carga, o si no carga, el estado que ya conoce el asistente), la familia y `useWizardReadOnly()`. No va dentro de `MatriculaResumen`: sus celdas se confundirían con datos del FUR. No se toca `onBeforeGenerateConsolidado`.
 - **Detalle:** `SeccionId` gana `cotizacion`. Va en las tres familias de `PASOS_POR_MODALIDAD` (`:93`), antes de `expediente`, con el icono de pago existente. No va en `comercial`, que solo existe en Traspaso.
   - `[&>*]:h-full` del panel (~`:991`) debe afectar solo al contenedor. Las dos tarjetas conservan su altura natural.
   - `pasosStepper` (`:509`) marca como hechos todos los pasos salvo el último. `cotizacion` va con `completo: false`: el modal no sabe si hay cotización, y un check verde diría que sí.
-  - Con seis pasos, el ancho mínimo del stepper pasa de 760 a 900 px y la pestaña activa se desplaza a la vista, solo en horizontal.
+  - Con seis pasos, el ancho mínimo del stepper pasa de 760 a 900 px y la pestaña activa se desplaza a la vista, solo en horizontal. Los rótulos del stepper pueden ocupar dos líneas; nunca se superponen.
 
 ---
 
@@ -118,14 +118,18 @@ Cada rubro es una fila con nombre, valor a la derecha y, debajo, fuente y notas.
 |---|---|
 | `answered`, cantidad 0 | `sin comparendos` |
 | `answered`, cantidad n | `1 comparendo por {valor}` / `{n} comparendos por {valor}` |
-| `answered`, algún valor ausente | `{n} comparendos; hay valores sin informar` |
+| `answered`, `amountCop` null | `1 comparendo sin valor informado` / `{n} comparendos; hay valores sin informar` |
+| `answered`, `count` null | `hay comparendos, sin cantidad ni valor informados` |
 | `failed` | `no se pudo consultar` |
+| `failed` por `consulta_simulada` | `la consulta es de prueba y no se usa para cotizar` |
 | `not_applicable` | `no aplica` |
 | `not_requested` (solo simulación) | `no se indicó su documento` |
 
-- **En el trámite**, cantidad y valor salen de agrupar `fines` por `sourceKind`; ese subtotal no altera el total. Un botón `Ver números de comparendo` / `Ocultar números de comparendo`, cerrado al entrar, abre la lista `{número} · {valor}`. Sin número: `Sin número`. Sin valor: `Valor sin informar`.
-- **En la simulación** se usan `count` y `amountCop` de cada fuente. Sin `fines` no existe el botón.
+- En el trámite y en la simulación, cantidad y valor salen de `count` y `amountCop` de cada fuente. `fines` solo alimenta la lista de números.
+- **En el trámite**, un botón `Ver números de comparendo` / `Ocultar números de comparendo`, cerrado al entrar, abre la lista `{número} · {valor}`. Sin número: `Sin número`. Sin valor: `Valor sin informar`.
+- **En la simulación**, sin `fines` no existe el botón.
 - Si el rubro quedó No disponible pero hay comparendos encontrados, se muestran con la nota `Estos comparendos no se sumaron al total.`
+- Si el rubro se calculó y las fuentes suman más que él, o a una fuente con comparendos le falta el valor: `Un mismo comparendo puede aparecer en varias consultas. En el total se cuenta una sola vez.` Las dos notas son excluyentes.
 
 ### 3.5 Vehículo y fecha
 
@@ -276,7 +280,7 @@ Todos viven en `cotizacion-textos.ts`. Nunca se muestra el código ni el cuerpo 
 | `sin_placa` | `El vehículo no tiene placa para consultar comparendos.` |
 | `comparendos_consulta_fallida` | `No se pudo completar la consulta de comparendos.` |
 | `comparendo_sin_valor` | `Hay comparendos sin valor informado.` |
-| `consulta_simulada` | `La consulta de comparendos es de prueba y no se usa para cotizar.` |
+| `consulta_simulada` | `La consulta es de prueba y no se usa para cotizar.` |
 | `documento_no_informado` (sim.) | `Falta un documento para completar la consulta de comparendos.` |
 | Desconocido o null | Solo `No disponible` o `No aplica` |
 
@@ -306,6 +310,7 @@ Con `sin_comparendos` el valor se lee `No aplica`, como fija el contrato.
 
 - Singular en `1 segundo` y `1 minuto`. Desde 60 s se redondea hacia arriba a minutos. La cuenta no se anuncia segundo a segundo.
 - Si había cotización, los errores de 422, 429 y 503 agregan: `Se conserva la cotización anterior.`
+- El bloqueo dura mientras el bloque siga montado. Al volver, el botón está disponible y, si el límite sigue, el servidor responde 429 con el tiempo restante.
 - `cotizacion_no_habilitada` solo afecta al POST: las cotizaciones guardadas se siguen leyendo.
 
 ### 6.3 Errores de lectura
@@ -347,7 +352,7 @@ Sin desplazamiento horizontal de página ni de modal en ningún ancho. El steppe
 
 - Cada grupo de rubros es una lista con título. Cada rubro se lee nombre, valor, motivo, fuente.
 - `No disponible`, `Usada` y los avisos se entienden sin color. Contraste mínimo 4.5:1 en claro y oscuro; texto mínimo 12 px.
-- Un solo `role="alert"` por error. `InlineAlert` con `vivo` no se envuelve en otro anuncio.
+- Cada error se anuncia una sola vez. Si responde a una acción del usuario (cotizar, reintentar, comprobar), con `role="alert"`; si sale al abrir o al releer, con `role="status"`. `cotizacion_no_habilitada` usa siempre `role="status"`. `InlineAlert` con `vivo` no se envuelve en otro anuncio.
 - El foco nunca cae en `body`: si desaparece el botón, pasa al aviso o al título del bloque (`tabIndex=-1`).
 - Un aviso de error fuera de la vista se desplaza a la vista, respetando `prefers-reduced-motion`.
 - Botones y pestañas con área táctil de al menos 44 px de alto en móvil.

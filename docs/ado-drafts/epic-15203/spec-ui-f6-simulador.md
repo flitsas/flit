@@ -38,7 +38,7 @@ Dock · Administradores · Plataforma
 
 ## 3. Permisos
 
-Sin ser Super Admin, la página muestra `NoAccess`, no monta la consola y no llama a ninguna API. La entrada del dock no aparece. Un 403 posterior reemplaza la consola por `NoAccess` y lleva el foco a su título.
+Sin ser Super Admin, la página muestra `NoAccess`, no monta la consola y no llama a ninguna API. La entrada del dock no aparece. Un 403 posterior reemplaza la consola por `NoAccess` y lleva el foco a su título. Texto: `No tienes permiso para usar el simulador de cotización.`
 
 ---
 
@@ -65,7 +65,7 @@ Sin ser Super Admin, la página muestra `NoAccess`, no monta la consola y no lla
 | Ayuda de Placa, familia Matrículas | `Solo se puede simular una matrícula si el vehículo ya tiene placa.` |
 | Ayuda de Valor de venta | `Se usa para calcular la retención.` |
 | Ayuda de Vendedor, en `No lo sé` | `Sin este dato, la retención queda como No disponible.` |
-| Sobre los documentos | `Se usan para consultar comparendos. Escríbelos solo si cuentas con autorización de la persona.` |
+| Sobre los documentos | `Los documentos se usan para consultar comparendos. Escríbelos solo si cuentas con autorización de la persona.` |
 | Bajo el documento del propietario | `En algunas gestoras el RUNT pide el documento del propietario. Sin él, no se podrá simular.` |
 
 El último texto va bajo el vendedor en Traspaso y bajo el propietario en las demás familias.
@@ -73,9 +73,10 @@ El último texto va bajo el vendedor en Traspaso y bajo el propietario en las de
 **Reglas:**
 1. **Opciones.** Tipos con `isActive`, ordenados por nombre. Gestoras con `estadoActivo` y sin `isTransitOffice`; lo que no aplique lo rechaza el servidor (`compania_no_aplica`).
 2. **Placa.** Se conserva lo escrito. Al enviar se quitan espacios y guiones y se pasa a mayúsculas. No se borran otros caracteres: una placa inválida se señala.
-3. **Tipo de documento:** CC, CE, NIT, PAS, TI y PPT. Un tipo sin número, o un número sin tipo, es un error.
+3. **Tipo de documento:** CC, CE, NIT, PAS, TI y PPT. La opción vacía se lee `Sin elegir`. Un tipo sin número, o un número sin tipo, es un error. Cambiar el tipo o el número quita los errores de los dos.
+   - **NIT:** ayuda `Sin puntos, guion ni dígito de verificación.` Uno de 10 dígitos que empieza por 8 o 9 trae el dígito de verificación y se rechaza, porque se consultaría a otro. Uno de 10 dígitos que empieza por 1 (persona natural) se acepta.
 4. **Vendedor y documento coherentes.** Con número escrito, NIT fija `Persona jurídica` y los demás tipos `Persona natural`; el selector queda `bloqueado` con `Se toma del tipo de documento.` Al borrar el número se recupera la elección anterior.
-5. **Cambiar de familia:** si deja de ser Traspaso, los datos del vendedor y la venta se borran y no se envían. Aviso `role="status"`: `Quitamos los datos del vendedor y la venta: este trámite no los usa.` Solo si había algo escrito.
+5. **Cambiar de familia:** al entrar a Traspaso o salir de él se borran la venta, los datos del vendedor y el documento del comprador o propietario, que es otra persona. Entre Matrículas y Otros trámites el documento del propietario se conserva. Aviso `role="status"`, solo si había algo escrito: `Quitamos los datos que no corresponden a este trámite. Revisa el formulario antes de simular.` Se quita al enviar.
 6. El importe se lee con `interpretarPesos`, completo. Vacío se envía `null`, nunca 0.
 7. No existe ningún campo VIN.
 
@@ -89,6 +90,8 @@ El último texto va bajo el vendedor en Traspaso y bajo el propietario en las de
 | Sin tipo de trámite | `Elige un tipo de trámite.` |
 | Sin gestora | `Elige una gestora.` |
 | Documento sin tipo / sin número | `Elige el tipo de documento.` / `Escribe el número de documento.` |
+| Número con puntos o guion | NIT: `Escribe el NIT sin puntos, guion ni dígito de verificación.` Otros: `Escribe el número sin puntos ni guiones.` |
+| NIT de 10 dígitos que empieza por 8 o 9 | `Escribe el NIT sin puntos, guion ni dígito de verificación.` |
 | Número inválido | `El número no es válido. Usa entre 3 y 20 letras y números.` |
 | Venta | Los textos de `interpretarPesos`, sin ejemplo numérico |
 
@@ -117,6 +120,7 @@ El último texto va bajo el vendedor en Traspaso y bajo el propietario en las de
 - **Doble envío:** referencia síncrona más el botón ocupado. Enter tampoco duplica. **Sin reintento automático.**
 - **Al salir** la petición se aborta: no hay nada que recuperar. Una respuesta tardía no se pinta.
 - `Limpiar` se bloquea durante la espera. Después vacía todo, sin confirmar, y lleva el foco a Placa.
+- **429 con tiempo:** el bloqueo y su aviso siguen tras `Limpiar`, sin anunciarse otra vez. El tiempo del texto se actualiza contra el reloj, también al volver a la pestaña o con Atrás; se anuncia solo la primera vez.
 - Si se edita un campo con resultado a la vista: `Cambiaste los datos. Vuelve a simular para actualizar el resultado.` El resultado queda visible.
 
 ---
@@ -131,7 +135,7 @@ El último texto va bajo el vendedor en Traspaso y bajo el propietario en las de
 | **Vacío** | `Aún no hay simulación.` y `Completa los datos y pulsa Simular.` |
 | **Simulando / Error / Lleno** | §6, §8 y abajo |
 
-**Lleno:** título `Resultado de la simulación`; línea `{tipo} · {gestora} · {fecha y hora}`; nota `Simulación. No crea trámite ni guarda la cotización.`; y `CotizacionResultado` con `contexto="simulacion"` y `nivelTitulo=3`. Muestra comparendos por fuente con cantidad y valor, sin números ni botón para verlos. No hay línea de conciliación ni `Recotizar`. Si llega `warning`, se lee tal cual.
+**Lleno:** título `Resultado de la simulación`; línea `{tipo} · {gestora} · {fecha y hora}`; nota `Simulación. No crea trámite ni guarda la cotización.`; y `CotizacionResultado` con `contexto="simulacion"` y `nivelTitulo=3`. Muestra comparendos por fuente con cantidad y valor, sin números ni botón para verlos. Fuera de Traspaso, la fuente `buyer` se llama `Propietario`, como en el formulario; el rótulo es el del trámite simulado aunque después se elija otro. No hay línea de conciliación ni `Recotizar`. Si llega `warning`, se lee tal cual.
 
 ---
 
@@ -180,7 +184,9 @@ El último texto va bajo el vendedor en Traspaso y bajo el propietario en las de
 
 - Comprador y vendedor son `fieldset` con `legend`. Obligatorios marcados con texto accesible, no solo con asterisco.
 - Errores de campo con `aria-invalid` y `aria-describedby`; el aviso general, un solo `role="alert"`.
-- Durante la espera los campos usan `readOnly` o `aria-disabled`, no `disabled`, para no perder el foco.
+- Durante la espera los campos usan `readOnly` o `aria-disabled`, no `disabled`, para no perder el foco. Los selectores se muestran como campos de solo lectura; un tipo de documento vacío se lee `Sin elegir`.
+- El error de un campo lo lee el foco al llegar a él. Si el foco no se mueve (ya estaba ahí, o el control está deshabilitado), se anuncia una vez con un `role="alert"` solo para lectores.
+- Las listas de Tipo y Gestora no se abren al recibir el foco, para no tapar el error: se abren con clic, flecha abajo o al escribir.
 - La espera se anuncia con `role="status"`; el esqueleto lleva `aria-hidden`.
 - El foco nunca cae en `body`. Sin desplazamiento horizontal de página.
 
@@ -199,7 +205,7 @@ El último texto va bajo el vendedor en Traspaso y bajo el propietario en las de
 - **A-2.** La entrada aparece tras Tarifas SOAT.
 - **A-3.** Sin placa no hay petición y se lee `La simulación requiere placa.` y el foco va a Placa.
 - **A-4.** En Matrículas se ve su texto propio. No existe campo VIN en ninguna familia, y 17 caracteres no se envían.
-- **A-5.** Venta y vendedor solo existen en Traspaso; al cambiar de familia se borran y no viajan.
+- **A-5.** Venta y vendedor solo existen en Traspaso; al entrar o salir de Traspaso se borran, junto con el documento del comprador o propietario, no viajan y se avisa. Entre Matrículas y Otros trámites el propietario se conserva.
 - **A-6.** NIT fija jurídica; otro documento, natural; `No lo sé` envía `null`.
 - **A-7.** Venta vacía viaja `null`; un importe con centavos se rechaza sin alterarlo.
 - **A-8.** Dos clics, o clic y Enter, hacen un POST.

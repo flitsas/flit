@@ -566,10 +566,21 @@ public static class DependencyInjection
         services.AddScoped<Plataforma.OtTariff.PreviewOtTariffImportHandler>();
         services.AddScoped<Plataforma.OtTariff.ConfirmOtTariffImportHandler>();
         services.AddScoped<Plataforma.OtTariff.ListOtTariffImportsHandler>();
+        services.AddScoped<Plataforma.OtTariff.GetOtTariffImportHandler>();
 
-        // HU #15294 (Épica #15203) — consultar filas, corregir TOTAL y lookup cotizable.
+        // HU #15316 (Épica #15203) — cobros adicionales por organismo y año.
+        services.AddScoped<Plataforma.OtTariff.ListOtAdditionalChargesHandler>();
+        services.AddScoped<Plataforma.OtTariff.CreateOtAdditionalChargeHandler>();
+        services.AddScoped<Plataforma.OtTariff.UpdateOtAdditionalChargeHandler>();
+        services.AddScoped<Plataforma.OtTariff.RetireOtAdditionalChargeHandler>();
+
+        // HU #15294 y #15317 (Épica #15203) — consultar y mantener filas, y lookup cotizable.
         services.AddScoped<Plataforma.OtTariff.ListOtTariffRowsHandler>();
         services.AddScoped<Plataforma.OtTariff.PatchOtTariffRowTotalHandler>();
+        services.AddScoped<Plataforma.OtTariff.CreateOtTariffRowHandler>();
+        services.AddScoped<Plataforma.OtTariff.UpdateOtTariffRowHandler>();
+        services.AddScoped<Plataforma.OtTariff.RetireOtTariffRowHandler>();
+        services.AddScoped<Plataforma.OtTariff.GetOtTariffOptionsHandler>();
         services.AddScoped<Flit.Admin.Domain.Plataforma.OtTariff.IOtTariffQuoteLookup,
             Plataforma.OtTariff.OtTariffQuoteLookup>();
 

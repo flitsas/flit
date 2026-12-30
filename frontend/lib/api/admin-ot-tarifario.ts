@@ -1,4 +1,4 @@
-// HU #15295 (Feature #15281, Épica #15203) — SuperAdmin: tarifario de compañía por organismo y año.
+// HU #15295, #15296, #15318 y #15319 (Feature #15281, Épica #15203) — SuperAdmin: tarifario de compañía por organismo y año.
 // Contrato: contracts/openapi/core-api.v1.yaml (CompanyTariffYear, OtTariffImport, OtTariffRow). Los campos opcionales
 // (`?`) son los que el servidor aún no publica: si faltan, la pantalla no los pinta.
 // No usa `apiFetch` porque convierte `{ "error": "..." }` de un 422 en una validación vacía y pierde el código.
@@ -36,6 +36,70 @@ export interface ConteoControl {
   revisar: number;
 }
 
+export type OrigenRegistro = "import" | "import_edited" | "manual";
+export type AplicaCobro = "SI" | "NO_APLICA" | "POR_CONFIRMAR";
+export type TipoValorCobro = "FIJO" | "POR_ANIO" | "PORCENTAJE_AVALUO" | "SEGUN_LIQUIDACION";
+
+/** Cobro adicional que trae un Excel, todavía sin guardar. No entra en ningún TOTAL. */
+export interface CobroDelArchivo {
+  concept: string;
+  applies: AplicaCobro;
+  proceduresText: string | null;
+  /** `TODAS` o el código de la clase. */
+  vehicleClassCode: string;
+  valueType: TipoValorCobro;
+  /** Pesos enteros; `null` = valor por confirmar. */
+  amountCop: number | null;
+  /** Fracción del avalúo: `0.01` es 1 %. */
+  rate: number | null;
+  observation: string | null;
+  isNotice: boolean;
+}
+
+export interface OtAdditionalCharge extends CobroDelArchivo {
+  id: string;
+  transitOfficeId: string;
+  year: number;
+  vehicleTariffClassId: string | null;
+  origin: OrigenRegistro;
+  updatedAt: string | null;
+  rowVersion: number;
+}
+
+export interface CobrosAdicionales {
+  transitOfficeId: string;
+  year: number;
+  items: OtAdditionalCharge[];
+}
+
+/** Datos que se envían al crear o reemplazar un cobro. */
+export type DatosCobro = Pick<
+  OtAdditionalCharge,
+  | "concept"
+  | "applies"
+  | "proceduresText"
+  | "vehicleTariffClassId"
+  | "valueType"
+  | "amountCop"
+  | "rate"
+  | "observation"
+>;
+
+/** Registro creado o editado a mano que la carga cambia o retira. */
+export interface CambioManual {
+  kind: "row" | "charge";
+  id: string;
+  action: "update" | "retire";
+  origin: OrigenRegistro;
+  label: string;
+  changedFields: string[];
+  currentTotalCop: number | null;
+  newTotalCop: number | null;
+  /** Solo en cobros: fracción del avalúo, como `rate`. */
+  currentRate?: number | null;
+  newRate?: number | null;
+}
+
 export interface OtTariffImport {
   id: string;
   importId: string;
@@ -60,6 +124,16 @@ export interface OtTariffImport {
   unrecognizedTypes?: { value: string; rowCount: number }[];
   /** `true` si hay más valores no reconocidos que los que vienen en `unrecognizedTypes`. */
   unrecognizedTypesTruncated?: boolean;
+  sourceFormat?: "single_sheet" | "workbook";
+  /** `null` si el archivo no tiene hoja de cobros. */
+  additionalChargeCount?: number | null;
+  additionalCharges?: CobroDelArchivo[] | null;
+  taxFlag?: { fileValue: "SI" | "NO" | "POR_CONFIRMAR" | null; currentValue: boolean; willChange: boolean };
+  manualUpdatedCount?: number;
+  manualRetiredCount?: number;
+  manualChanges?: CambioManual[];
+  manualChangesTruncated?: boolean;
+  warnings?: { code: string; count: number }[];
 }
 
 export interface OtTariffRow {
@@ -94,12 +168,48 @@ export interface OtTariffRow {
   rowVersion: number;
   flitTypeRecognized?: boolean;
   isQuotable?: boolean;
-  origin?: "import" | "import_edited" | "manual";
-  updatedAt?: string;
+  origin?: OrigenRegistro;
+  updatedAt: string | null;
+}
+
+/**
+ * Datos que se envían al crear o reemplazar una fila (HU #15319). El tipo, la suma, el CONTROL y el origen los pone el
+ * servidor.
+ */
+export type DatosFila = Pick<
+  OtTariffRow,
+  | "templateProcedureCode"
+  | "procedureName"
+  | "vehicleTariffClassId"
+  | "documentName"
+  | "flitTypeRaw"
+  | "organismRightsCop"
+  | "ministryRightsCop"
+  | "runtRightsCop"
+  | "cuplCop"
+  | "licenseOrPlateCop"
+  | "plateSpeciesCop"
+  | "plateIssueCop"
+  | "provisionalPermitCop"
+  | "taxiStickersCop"
+  | "operationCardCop"
+  | "totalCop"
+  | "sourcePage"
+  | "observation"
+> & { variant: string | null };
+
+/** Lo que se puede elegir al escribir una fila: solo valores activos. */
+export interface OpcionesTarifario {
+  procedureCodes: { code: string; name: string }[];
+  vehicleClasses: { id: string; code: string; name: string }[];
+  /** Tipos activos, más `SIN TIPO ACTIVO` y `VARIANTE`. */
+  flitTypes: { code: string; name: string }[];
 }
 
 export interface FilasTarifario {
   transitOfficeId: string;
+  transitOfficeName: string;
+  transitOfficeCode: string;
   year: number;
   chargesTaxOrSemaforizacion: boolean;
   items: OtTariffRow[];
@@ -143,8 +253,8 @@ async function leerCuerpo(response: Response): Promise<CuerpoError | null> {
 }
 
 /** Petición con sesión que conserva el cuerpo del error (código y `details`) en `ApiError.body`. */
-async function solicitar<T>(
-  method: "GET" | "POST" | "PUT" | "PATCH",
+export async function solicitar<T>(
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   init: { json?: unknown; form?: FormData; signal?: AbortSignal } = {},
 ): Promise<T> {
@@ -168,7 +278,7 @@ async function solicitar<T>(
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     throw new ApiError(0, GENERICO);
   }
-  if (response.ok) return (await response.json()) as T;
+  if (response.ok) return (response.status === 204 ? undefined : await response.json()) as T;
 
   const cuerpo = await leerCuerpo(response);
   if (response.status === 401 && (cuerpo?.code === "SESSION_EXPIRED" || cuerpo?.error === "SESSION_DOMAIN_MISMATCH")) {
@@ -199,6 +309,16 @@ export function listarCargasTarifario(
   return solicitar<{ items: OtTariffImport[] }>("GET", `${base(transitOfficeId, year)}/imports`, { signal });
 }
 
+/** Detalle completo de una carga: el historial solo trae el resumen (HU #15318). */
+export function obtenerCargaTarifario(
+  transitOfficeId: string,
+  year: number,
+  importId: string,
+  signal?: AbortSignal,
+): Promise<OtTariffImport> {
+  return solicitar<OtTariffImport>("GET", `${base(transitOfficeId, year)}/imports/${encodeURIComponent(importId)}`, { signal });
+}
+
 /** Sube el Excel y devuelve el lote sin publicar. El servidor también guarda los rechazos en el historial. */
 export function previsualizarTarifario(
   transitOfficeId: string,
@@ -219,14 +339,35 @@ export function confirmarTarifario(transitOfficeId: string, year: number, import
   );
 }
 
-/** Corrige el TOTAL de una fila (HU #15296). La respuesta trae el `rowVersion` para la siguiente corrección. */
-export function corregirTotalTarifario(
+/** Catálogos del formulario de filas (HU #15319). */
+export function listarOpcionesTarifario(signal?: AbortSignal): Promise<OpcionesTarifario> {
+  return solicitar<OpcionesTarifario>("GET", "/api/v1/admin/plataforma/ot-tariff-options", { signal });
+}
+
+const filaUna = (transitOfficeId: string, year: number, rowId: string) =>
+  `${base(transitOfficeId, year)}/rows/${encodeURIComponent(rowId)}`;
+
+export function crearFilaTarifario(transitOfficeId: string, year: number, datos: DatosFila): Promise<OtTariffRow> {
+  return solicitar<OtTariffRow>("POST", `${base(transitOfficeId, year)}/rows`, { json: datos });
+}
+
+/** Reemplaza la fila completa. La respuesta trae el `rowVersion` para el siguiente cambio. */
+export function actualizarFilaTarifario(
   transitOfficeId: string,
   year: number,
   rowId: string,
-  cambio: { totalCop: number; rowVersion: number },
+  datos: DatosFila & { rowVersion: number },
 ): Promise<OtTariffRow> {
-  return solicitar<OtTariffRow>("PATCH", `${base(transitOfficeId, year)}/rows/${encodeURIComponent(rowId)}`, { json: cambio });
+  return solicitar<OtTariffRow>("PUT", filaUna(transitOfficeId, year, rowId), { json: datos });
+}
+
+export function retirarFilaTarifario(
+  transitOfficeId: string,
+  year: number,
+  rowId: string,
+  rowVersion: number,
+): Promise<void> {
+  return solicitar<void>("DELETE", `${filaUna(transitOfficeId, year, rowId)}?rowVersion=${rowVersion}`);
 }
 
 /** Guarda si el organismo cobra impuesto o semaforización en el año (HU #15296). */
@@ -234,6 +375,42 @@ export function guardarMarcaImpuesto(transitOfficeId: string, year: number, cobr
   return solicitar<AjustesTarifario>("PUT", `${base(transitOfficeId, year)}/settings`, {
     json: { chargesTaxOrSemaforizacion: cobra },
   });
+}
+
+const cobros = (transitOfficeId: string, year: number) => `${base(transitOfficeId, year)}/additional-charges`;
+const cobroUno = (transitOfficeId: string, year: number, chargeId: string) =>
+  `${cobros(transitOfficeId, year)}/${encodeURIComponent(chargeId)}`;
+
+/** Cobros adicionales vigentes del año (HU #15318). No forman parte del TOTAL de ninguna fila. */
+export function listarCobrosAdicionales(
+  transitOfficeId: string,
+  year: number,
+  signal?: AbortSignal,
+): Promise<CobrosAdicionales> {
+  return solicitar<CobrosAdicionales>("GET", cobros(transitOfficeId, year), { signal });
+}
+
+export function crearCobroAdicional(transitOfficeId: string, year: number, datos: DatosCobro): Promise<OtAdditionalCharge> {
+  return solicitar<OtAdditionalCharge>("POST", cobros(transitOfficeId, year), { json: datos });
+}
+
+/** Reemplaza el cobro completo. La respuesta trae el `rowVersion` para el siguiente cambio. */
+export function actualizarCobroAdicional(
+  transitOfficeId: string,
+  year: number,
+  chargeId: string,
+  datos: DatosCobro & { rowVersion: number },
+): Promise<OtAdditionalCharge> {
+  return solicitar<OtAdditionalCharge>("PUT", cobroUno(transitOfficeId, year, chargeId), { json: datos });
+}
+
+export function retirarCobroAdicional(
+  transitOfficeId: string,
+  year: number,
+  chargeId: string,
+  rowVersion: number,
+): Promise<void> {
+  return solicitar<void>("DELETE", `${cobroUno(transitOfficeId, year, chargeId)}?rowVersion=${rowVersion}`);
 }
 
 const TEXTOS_ERROR = new Map<string, string>([
@@ -256,10 +433,12 @@ const TEXTOS_ERROR = new Map<string, string>([
   ["tipo_flit_duplicado", "Dos filas base usan el mismo tipo de trámite y la misma clase."],
   ["limite_filas", "El archivo supera las 2.000 filas."],
   ["hoja_organismo_incompleta", "Completa el código del organismo y el año en la hoja Organismo."],
+  ["limite_cobros", "El archivo supera los 200 cobros adicionales."],
   ["cobro_duplicado", "Un cobro adicional está repetido."],
   ["lote_obsoleto", TEXTO_PREVIEW_DESACTUALIZADA],
   ["importacion_no_pendiente", "Esta vista previa ya no se puede confirmar."],
   ["importacion_no_encontrada", "No se encontró esa carga."],
+  ["importacion_reemplazada", "Otra carga posterior ya reemplazó a esta."],
   ["actor_requerido", "No pudimos identificar tu usuario. Cierra sesión, vuelve a entrar e inténtalo de nuevo."],
 ]);
 
@@ -270,11 +449,14 @@ export function codigoError(err: unknown): string | null {
   return typeof codigo === "string" ? codigo : null;
 }
 
+/** El servidor negó el permiso. */
+export const esSinPermiso = (err: unknown): boolean => err instanceof ApiError && err.status === 403;
+
 /** Texto para la pantalla: por código; si no se conoce, por permiso o sesión; si no, `generico`. */
 export function mensajeErrorTarifario(err: unknown, generico: string): string {
   const texto = TEXTOS_ERROR.get(codigoError(err) ?? "");
   if (texto) return texto;
-  if (err instanceof ApiError && err.status === 403) return TEXTO_SIN_ACCESO_TARIFARIO;
+  if (esSinPermiso(err)) return TEXTO_SIN_ACCESO_TARIFARIO;
   if (err instanceof ApiError && err.status === 401) return TEXTO_SESION;
   return generico;
 }
