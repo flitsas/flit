@@ -7,6 +7,7 @@ export interface Respuesta {
   status: number;
   json: any;
   texto: string;
+  cabeceras: Headers;
 }
 
 export async function iniciarSesion(email: string, password: string): Promise<string> {
@@ -20,9 +21,9 @@ export async function iniciarSesion(email: string, password: string): Promise<st
   return cuerpo.accessToken;
 }
 
-/** Llamada directa al gateway con el token que guardó global-setup (`null` = sin token). */
-export async function llamar(rol: Rol | null, metodo: string, ruta: string, cuerpo?: unknown): Promise<Respuesta> {
-  const headers: Record<string, string> = {};
+/** Llamada directa al gateway con el token que guardó global-setup (`null` = sin token); `empresa` viaja en X-Tenant-Id. */
+export async function llamar(rol: Rol | null, metodo: string, ruta: string, cuerpo?: unknown, empresa?: string): Promise<Respuesta> {
+  const headers: Record<string, string> = empresa ? { "x-tenant-id": empresa } : {};
   if (rol) headers.authorization = `Bearer ${readFileSync(join(CARPETA_AUTH, `${rol}.token`), "utf8")}`;
   let body: BodyInit | undefined;
   if (cuerpo instanceof FormData) body = cuerpo;
@@ -38,7 +39,7 @@ export async function llamar(rol: Rol | null, metodo: string, ruta: string, cuer
   } catch {
     json = undefined;
   }
-  return { status: r.status, json, texto };
+  return { status: r.status, json, texto, cabeceras: r.headers };
 }
 
 export const rutaTarifario = (ot: string, anio: number) => `/api/v1/admin/transit-offices/${ot}/tariffs/${anio}`;

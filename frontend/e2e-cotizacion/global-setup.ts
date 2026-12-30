@@ -29,6 +29,7 @@ export default async function globalSetup() {
 
   // Empieza sin tarifarios: la suite crea sus años, clases, tramos y valores.
   sql(`BEGIN;
+    DELETE FROM tramites.procedure_instances WHERE external_ref LIKE 'E2E-%';
     DELETE FROM admin.transit_office_additional_charges; DELETE FROM admin.transit_office_tariff_rows; DELETE FROM admin.transit_office_tariff_imports;
     DELETE FROM admin.transit_office_year_settings; DELETE FROM admin.soat_renewal_tariffs; DELETE FROM admin.company_flit_service_tariffs;
     DELETE FROM catalogs.soat_displacement_bands; DELETE FROM admin.company_tariff_years;
@@ -37,10 +38,19 @@ export default async function globalSetup() {
     DELETE FROM catalogs.vehicle_tariff_classes WHERE code LIKE 'E2E%';
     COMMIT;`);
 
+  // Rol que solo ve trámites, para las pruebas de consulta.
+  sql(`INSERT INTO security.roles (code, name, target_entity_type) SELECT 'E2E_Consulta', 'E2E solo consulta', 'COMPANY'
+      WHERE NOT EXISTS (SELECT 1 FROM security.roles WHERE code = 'E2E_Consulta');
+    INSERT INTO security.role_permissions (role_id, permission_id)
+      SELECT r.id, p.id FROM security.roles r JOIN security.permissions p
+        ON p.slug IN ('dashboard.read', 'tramites.read', 'matriculas.read', 'traspasos.read', 'otros-tramites.read')
+      WHERE r.code = 'E2E_Consulta' ON CONFLICT DO NOTHING;`);
+
   const navegador = await chromium.launch();
   for (const rol of Object.keys(USUARIOS) as Rol[]) {
     const u = USUARIOS[rol];
-    sql(`WITH empresa AS (SELECT home_tenant_id AS id FROM identity.users WHERE email = 'radicador@empresa.local'),
+    const empresa = "empresa" in u ? lit(u.empresa) + "::uuid" : "(SELECT home_tenant_id FROM identity.users WHERE email = 'radicador@empresa.local')";
+    sql(`WITH empresa AS (SELECT ${empresa} AS id),
       nuevo AS (INSERT INTO identity.users (email, display_name, status, home_tenant_id, created_at)
         SELECT ${lit(u.email)}, ${lit(u.nombre)}, 'active', id, now() FROM empresa
         WHERE NOT EXISTS (SELECT 1 FROM identity.users WHERE email = ${lit(u.email)}) RETURNING id, home_tenant_id)

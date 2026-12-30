@@ -1,8 +1,8 @@
 // Épica #15203 — levanta la pila LOCAL y AISLADA de la suite E2E de cotización: core-api, gateway y frontend del worktree.
-// Los proveedores (RUNT, SIMIT, Verifik, Fasecolda), las notificaciones y el bus apuntan a un puerto donde nadie escucha:
-// nada sale del equipo. Uso y parámetros en README.md.
+// RUNT, Fasecolda y comparendos los responde `proveedores.mjs`; las notificaciones, los archivos y el bus apuntan a un puerto
+// donde nadie escucha: nada sale del equipo. Uso y parámetros en README.md.
 //   node levantar.mjs            levanta lo que falte
-//   node levantar.mjs apagar     detiene SOLO lo que este script inició (por PID)
+//   node levantar.mjs apagar     detiene SOLO lo que este script inició (por PID); admite nombres: apagar core-api
 import { spawn, execFileSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from "node:fs";
@@ -20,6 +20,7 @@ const PUERTO = {
   grpc: Number(process.env.E2E_GRPC_PORT ?? 4682),
   gateway: Number(process.env.E2E_GATEWAY_PORT ?? 4602),
   front: Number(process.env.E2E_FRONT_PORT ?? 3610),
+  proveedores: Number(process.env.E2E_PROVEEDORES_PORT ?? 4690),
 };
 const BD = process.env.E2E_PG_DB ?? "flit_e2e_15203";
 const NADIE = "http://127.0.0.1:9";
@@ -48,15 +49,17 @@ async function iniciar(nombre, puerto, cwd, exe, args, env, listo, segundos) {
   const limite = Date.now() + segundos * 1000;
   while (Date.now() < limite) {
     if (hijo.exitCode !== null) throw new Error(`${nombre} terminó con código ${hijo.exitCode}. Mira ${LOGS}/${nombre}.log`);
-    const r = await fetch(listo).catch(() => null);
-    if (r && r.status < 500) return console.log(`+ ${nombre} listo en :${puerto} (PID ${hijo.pid})`);
+    const r = listo ? await fetch(listo).catch(() => null) : null;
+    if (r ? r.status < 500 : !listo && (await escucha(puerto))) return console.log(`+ ${nombre} listo en :${puerto} (PID ${hijo.pid})`);
     await new Promise((ok) => setTimeout(ok, 1500));
   }
   throw new Error(`${nombre} no respondió en ${segundos} s. Mira ${LOGS}/${nombre}.log`);
 }
 
 if (process.argv[2] === "apagar") {
+  const solo = process.argv.slice(3);
   for (const [nombre, pid] of Object.entries(pids)) {
+    if (solo.length && !solo.includes(nombre)) continue;
     try {
       execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"], { stdio: "ignore" });
       console.log(`detenido ${nombre} PID ${pid}`);
@@ -76,6 +79,10 @@ const dll = (proyecto) => {
 };
 const secreto = randomBytes(24).toString("base64url");
 
+await iniciar("proveedores", PUERTO.proveedores, FRONT, process.execPath, [join(FRONT, "e2e-cotizacion", "proveedores.mjs")], {
+  E2E_SALIDA: SALIDA, E2E_PROVEEDORES_PORT: String(PUERTO.proveedores),
+}, null, 15);
+
 // Migra la base al arrancar (Database:AutoMigrate) y siembra las cuentas ficticias de desarrollo.
 await iniciar("core-api", PUERTO.api, join(CORE, "Flit.Api"), "dotnet", [dll("Flit.Api")], {
   ASPNETCORE_ENVIRONMENT: "Development",
@@ -83,12 +90,17 @@ await iniciar("core-api", PUERTO.api, join(CORE, "Flit.Api"), "dotnet", [dll("Fl
   Ict__GrpcPort: String(PUERTO.grpc),
   // 5433 fijo: es la única instancia de pruebas; en 5432 hay copias de QA y PDN.
   ConnectionStrings__Core: `Host=localhost;Port=5433;Database=${BD};Username=postgres;Password=${process.env.E2E_PG_PASSWORD ?? "postgres"}`,
-  Consultas__Remoto__Address: NADIE,
+  Consultas__Remoto__Address: `http://127.0.0.1:${PUERTO.proveedores}`,
+  // Apagadas por omisión en el repo: aquí se encienden solo para esta pila.
+  Cotizacion__Habilitada: "true",
+  Cotizacion__PermitirSimulado: "true",
+  // Un solo usuario cotiza muchas veces por minuto. El tope por trámite y hora queda como en el repo.
+  Cotizacion__Limites__PorUsuarioMinuto: "500",
   Notificaciones__Remoto__Address: NADIE,
   Tramites__Bus__Habilitado: "true",
   Platform__Messaging__ConnectionString: "amqp://nadie:nadie@127.0.0.1:9/flit",
   Platform__ServiceClient__ClientSecret: secreto,
-  Platform__ServiceClient__TokenEndpoint: `http://127.0.0.1:${PUERTO.api}/connect/token`,
+  Platform__ServiceClient__TokenEndpoint: `http://127.0.0.1:${PUERTO.proveedores + 1}/connect/token`,
   "Suite__Oidc__ServiceClients__svc-tramites__Secret": secreto,
   FileManager__BaseUrl: `${NADIE}/`,
   Biometrics__Provider: "mock",
