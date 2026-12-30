@@ -18,7 +18,6 @@ import { vigenciaDeIdentidad } from '@/lib/identity/vigencia';
 import { AnilloVigencia } from '@/components/atom/modules/AnilloVigencia';
 import {
   MANUAL_ESTADO_META,
-  admiteEdicionDeDatos,
   esperaCapturaManual,
   puedeActivarFlujoManual,
   tieneDetalleManual, esAprobadaVigente,
@@ -121,11 +120,6 @@ export interface PersonIdentityDetailDrawerProps {
    * En red o mandatario nunca consulta (solo consulta por contrato).
    */
   canManage?: boolean;
-  /**
-   * Bug #15314 — «Editar datos» de la sesión más reciente SIN trámite (quien monta el detalle abre el formulario).
-   * Ausente = sin botón. Las de trámite solo informan que se corrigen desde el trámite.
-   */
-  onEditar?: (v: BiometricValidation) => void;
   /** Cambia cuando quien abre el detalle reenvió o editó: el detalle se vuelve a pedir. */
   recargaTick?: number;
   /**
@@ -159,7 +153,6 @@ export function PersonIdentityDetailDrawer({
   reenvio,
   tenantId,
   recargaTick = 0,
-  onEditar,
 }: PersonIdentityDetailDrawerProps) {
   const esRed = Boolean(networkTenantId);
   const soloConsulta = esRed || mandatario;
@@ -450,11 +443,6 @@ export function PersonIdentityDetailDrawer({
                 reenviar={esLaUltima ? reenvioDeLaSesion(sesion, reenvio) : undefined}
                 onVerLaMasReciente={esLaUltima ? undefined : () => setSesionElegida(null)}
                 tramites={tramitesDeValidaciones(validationsDesc)}
-                onEditar={
-                  esLaUltima && onEditar && !sesion.procedureInstanceId && admiteEdicionDeDatos(sesion)
-                    ? () => onEditar(sesion)
-                    : undefined
-                }
               />
             </div>
           )}
@@ -520,7 +508,6 @@ function SesionDeIdentidad({
   reenviar,
   onVerLaMasReciente,
   tramites,
-  onEditar,
 }: {
   validation: BiometricValidation;
   pestana: PestanaId;
@@ -543,7 +530,6 @@ function SesionDeIdentidad({
   onVerLaMasReciente?: () => void;
   /** Bug #15314 — todos los trámites de la identidad (puede haber varios). */
   tramites: ReturnType<typeof tramitesDeValidaciones>;
-  onEditar?: () => void;
 }) {
   // Rechazada del flujo manual: el motivo que eligió el Super Admin (etiqueta homologada); Kyverum/mock, el texto de siempre.
   const motivoManual =
@@ -656,20 +642,6 @@ function SesionDeIdentidad({
           tenantId={tenantId}
           currentId={v.procedureInstanceId}
         />
-      ) : null}
-
-      {!soloConsulta && onEditar ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={onEditar} className={buttonClass({ variant: 'secondary', size: 'sm' })}>
-            Editar datos
-          </button>
-          {tramites.length > 0 ? (
-            <p className="min-w-0 flex-1 basis-56 text-muted-foreground">
-              Cambia solo esta validación sin trámite. En{' '}
-              {tramites.map((t) => t.referenceNumber).join(', ')} los datos se corrigen desde cada trámite.
-            </p>
-          ) : null}
-        </div>
       ) : null}
 
       {/* HU #14303 — carta de la validación manual aprobada; con trámite por instancia, sin trámite por validación. */}
