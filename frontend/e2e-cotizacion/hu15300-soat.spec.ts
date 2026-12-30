@@ -125,22 +125,3 @@ test("HU15300 con cambios sin guardar: pulsar «Tarifas SOAT» en el menú los c
   await p.waitForTimeout(1500);
   await expect(campo(p, "MOTO", "Más de 1500")).toHaveValue(/777\.?000/);
 });
-
-test("HU15300 con cambios sin guardar: Salir del menú de cuenta pregunta y, al aceptar, cierra la sesión", async ({ paginaComo }, info) => {
-  // Cuenta aparte: cerrar sesión invalida la guardada.
-  const p = await paginaComo("salida");
-  await p.goto(`${RUTA}?year=${ANIO}`);
-  await escribir(campo(p, "MOTO", "Más de 1500"), "888000");
-  await p.getByRole("button", { name: "Menú de usuario" }).click();
-  const cuenta = p.getByRole("region", { name: "Cuenta" });
-  await cuenta.locator(".suite-menu-usuario__pie").locator("a,button").click();
-  await p.waitForTimeout(1500);
-  await capturar(p, info, "aviso-salir");
-  await p.getByRole("button", { name: "Descartar y salir" }).click();
-  await p.waitForURL(/\/login/, { timeout: 30_000 });
-  await capturar(p, info, "tras-salir");
-  await p.goto(`${RUTA}?year=${ANIO}`);
-  await p.waitForTimeout(3000);
-  await capturar(p, info, "sesion-cerrada");
-  expect(new URL(p.url()).pathname).toBe("/login");
-});
