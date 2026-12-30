@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('@/lib/api/tramites-client', () => ({ tramitesClient: mocks }));
 vi.mock('@/lib/api/client', () => ({ getToken: () => 'token' }));
 vi.mock('@/lib/auth/jwt', () => ({
+  isAdminCompany: () => false,
   decodeJwtPayload: () => ({}),
   isSuperAdmin: () => mocks.isSuperAdmin(),
 }));

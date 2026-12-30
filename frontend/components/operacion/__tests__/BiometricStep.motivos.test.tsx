@@ -19,6 +19,7 @@ vi.mock('@/lib/api/tramites-client', () => ({
 
 vi.mock('@/lib/api/client', () => ({ getToken: () => null }));
 vi.mock('@/lib/auth/jwt', () => ({
+  isAdminCompany: () => false,
   decodeJwtPayload: () => null,
   isSuperAdmin: () => false,
 }));

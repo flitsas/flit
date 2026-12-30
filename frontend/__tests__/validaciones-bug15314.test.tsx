@@ -35,6 +35,7 @@ vi.mock('@/hooks/useNetworkScope', () => ({
 vi.mock('@/lib/api/superadmin-client', () => ({ superadminClient: { listCompanies: vi.fn() } }));
 vi.mock('@/lib/api/client', () => ({ getToken: () => 'token-de-prueba' }));
 vi.mock('@/lib/auth/jwt', () => ({
+  isAdminCompany: () => false,
   decodeJwtPayload: () => ({}),
   isSuperAdmin: () => false,
   hasPermission: () => true,
@@ -223,25 +224,23 @@ describe('Validaciones — editar (Bug #15314)', () => {
     expect(screen.queryByRole('menuitem', { name: 'Editar' })).not.toBeInTheDocument();
   });
 
-  it('detalle sin trámite: «Editar datos» abre el formulario y Escape no cierra el detalle', async () => {
+  it('el detalle no tiene «Editar datos»: sin trámite se edita desde la lista', async () => {
     preparar({}, [validacion()]);
-    const user = await accion('Ver proceso');
-
-    await user.click(await screen.findByRole('button', { name: 'Editar datos' }));
-    expect(await screen.findByRole('dialog', { name: 'Editar prevalidación' })).toBeInTheDocument();
-    await user.keyboard('{Escape}');
-    expect(screen.getByRole('button', { name: 'Editar datos' })).toBeInTheDocument();
-  });
-
-  it('detalle de trámite: informa los trámites con enlace y no ofrece formulario', async () => {
-    preparar({ instanceId: 'inst-1', referenceNumber: 'FT-0001' }, [EN_DOS_TRAMITES]);
     await accion('Ver proceso');
 
-    const titulo = await screen.findByText('Los datos se corrigen desde el trámite');
-    const aviso = titulo.closest('[role]') as HTMLElement;
-    expect(within(aviso).getByRole('link', { name: /FT-0001/ })).toBeInTheDocument();
-    expect(within(aviso).getByRole('link', { name: /FT-0002/ })).toBeInTheDocument();
-    expect(aviso).toHaveTextContent('hay que devolverlo a subsanación');
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar datos' })).not.toBeInTheDocument();
+  });
+
+  it('detalle de trámite: lista los trámites con enlace, sin aviso ni formulario', async () => {
+    preparar({ instanceId: 'inst-1', referenceNumber: 'FT-0001' }, [EN_DOS_TRAMITES]);
+    const user = await accion('Ver proceso');
+
+    // Bug #15279 — sin aviso en el detalle: solo el desplegable de trámites, cerrado al abrir.
+    await user.click(await screen.findByRole('button', { name: /Trámites asociados/ }));
+    expect(screen.getByRole('link', { name: /FT-0001/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /FT-0002/ })).toBeInTheDocument();
+    expect(screen.queryByText('Los datos se corrigen desde el trámite')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Editar datos' })).not.toBeInTheDocument();
   });
 });

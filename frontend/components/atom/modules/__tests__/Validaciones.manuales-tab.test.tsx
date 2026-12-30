@@ -37,6 +37,7 @@ vi.mock('@/lib/api/client', () => ({
   friendlyErrorMessage: () => '',
 }));
 vi.mock('@/lib/auth/jwt', () => ({
+  isAdminCompany: () => false,
   decodeJwtPayload: () => ({}),
   isSuperAdmin: () => mocks.isSuperAdmin,
   hasPermission: () => false,

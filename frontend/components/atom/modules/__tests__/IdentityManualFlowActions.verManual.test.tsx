@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({ superAdmin: true }));
 
 vi.mock('@/lib/api/client', () => ({ getToken: () => 'token' }));
 vi.mock('@/lib/auth/jwt', () => ({
+  isAdminCompany: () => false,
   decodeJwtPayload: () => ({}),
   isSuperAdmin: () => mocks.superAdmin,
   hasPermission: () => false,
