@@ -70,6 +70,15 @@ public sealed class CotizacionContratoOpenApiTests
         Schema("PatchOtTariffRowTotalRequest").Should().Contain("maximum: 999999999999");
     }
 
+    [Fact]
+    public void HU15289_TextosInvalidos_TienenCodigoPropio()
+    {
+        Path(Plataforma + "/vehicle-tariff-classes").Should().Contain("nombre_invalido");
+        Path(Plataforma + "/vehicle-tariff-classes/{id}").Should().Contain("nombre_invalido");
+        Path(Plataforma + "/runt-vehicle-class-maps").Should().Contain("clase_runt_invalida");
+        Path("/api/v1/admin/transit-offices/{id}/vehicle-class-maps").Should().Contain("clase_ot_invalida");
+    }
+
     private static readonly Lazy<string> Yaml = new(() =>
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
