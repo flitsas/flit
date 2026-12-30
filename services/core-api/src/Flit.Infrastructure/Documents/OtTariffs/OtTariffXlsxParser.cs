@@ -2,29 +2,38 @@ using System.Globalization;
 using System.Text.RegularExpressions;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
-using DocumentFormat.OpenXml.Spreadsheet;
 using Flit.Admin.Application.Plataforma.OtTariff;
 using Flit.Admin.Domain.Plataforma.OtTariff;
 using Flit.Admin.Domain.Plataforma.VehicleTariff;
-using Flit.Infrastructure.Documents.BulkTramites;
 
 namespace Flit.Infrastructure.Documents.OtTariffs;
 
 /// <summary>
-/// Lector de la plantilla de tarifario OT (HU #15293) sobre DocumentFormat.OpenXml SAX.
+/// Lector del tarifario OT sobre DocumentFormat.OpenXml SAX: el Excel de una hoja (HU #15293), con código
+/// y año en el título, y el de varias hojas (HU #15316), con hoja Organismo y cobros adicionales.
 /// Sin ClosedXML/EPPlus. No evalúa fórmulas: usa el resultado guardado. NO APLICA → NULL. Página como texto.
 /// Los rechazos de celda dicen hoja, fila, columna y motivo; nunca el contenido (SP-17).
 /// </summary>
 internal sealed partial class OtTariffXlsxParser : IOtTariffXlsxParser
 {
-    private const int MaxScannedRows = 10_000;
-    private const int MaxCellsPerRow = 200;
-    private const int MaxSharedStrings = 100_000;
     private const int MaxTitleLength = 200;
     private const int HeaderRow = 4;
+    private const int CodeColumn = 0;
+    private const int FirstConceptColumn = 6;
+
+    /// <summary>Lo que la plantilla escribe en TRÁMITE cuando el código no está en el catálogo.</summary>
+    private const string InvalidCodeName = "CODIGO NO VALIDO";
+
+    private static readonly string[] UsedSheets =
+    [
+        OtTariffTemplateCatalog.SheetName,
+        OtTariffTemplateCatalog.OrganismSheetName,
+        OtTariffTemplateCatalog.ChargesSheetName,
+        OtTariffTemplateCatalog.ServicesSheetName,
+    ];
 
     /// <summary>
-    /// Columnas con dato propio (todas menos TRÁMITE, SUMA y CONTROL). Si la fila no trae código de
+    /// Columnas con dato propio (todas menos TRÁMITE, TIPO EN FLIT, SUMA y CONTROL). Si la fila no trae código de
     /// trámite pero sí alguna de estas, se rechaza: no se descarta una tarifa en silencio.
     /// </summary>
     private static readonly int[] OwnDataColumns = [2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 19, 20];
@@ -83,137 +92,178 @@ internal sealed partial class OtTariffXlsxParser : IOtTariffXlsxParser
             return Invalid();
         }
 
-        // C-3: dos hojas que se llaman igual salvo mayúsculas, tildes o espacios son ambiguas.
-        var expectedName = VehicleTariffClassText.Normalize(OtTariffTemplateCatalog.SheetName);
-        var sheets = workbookPart.Workbook.Sheets.Elements<Sheet>()
-            .Where(s => VehicleTariffClassText.Normalize(s.Name?.Value) == expectedName)
-            .Take(2)
-            .ToList();
-        if (sheets is not [{ Id.Value: { } sheetId }]
-            || workbookPart.GetPartById(sheetId) is not WorksheetPart worksheetPart)
-        {
+        var workbook = OtTariffWorkbook.Open(workbookPart, UsedSheets, cancellationToken);
+        if (workbook is null || !workbook.Has(OtTariffTemplateCatalog.SheetName))
             return Invalid();
+
+        var issues = new List<OtTariffCellIssue>();
+        OtTariffTitle? title = null;
+        string? taxFlag = null;
+        var isWorkbook = workbook.Has(OtTariffTemplateCatalog.OrganismSheetName);
+        var format = isWorkbook ? OtTariffTemplateCatalog.Workbook : OtTariffTemplateCatalog.SingleSheet;
+        if (isWorkbook)
+        {
+            // SP-8: con hoja Organismo no se recurre al título de Tarifas, aunque le falten datos.
+            (title, taxFlag, var organismError) = OtTariffOrganismSheet.Read(workbook, issues);
+            if (organismError is not null)
+                return OtTariffParseResult.Rejected(organismError, format);
         }
 
-        var sharedStrings = ReadSharedStrings(workbookPart, cancellationToken);
+        var (rows, singleSheetTitle, emptyConcepts, tariffError) = ReadTariffs(workbook, issues);
+        if (tariffError is not null)
+            return OtTariffParseResult.Rejected(tariffError, format);
+
+        title ??= ParseTitle(singleSheetTitle);
+        if (title is null)
+            return Invalid();
+
+        List<OtTariffParsedCharge>? charges = null;
+        var omittedWithholding = 0;
+        if (workbook.Has(OtTariffTemplateCatalog.ChargesSheetName))
+        {
+            (charges, omittedWithholding, var chargesError) = OtTariffChargesSheet.Read(workbook, issues);
+            if (chargesError is not null)
+                return OtTariffParseResult.Rejected(chargesError, format);
+        }
+
+        var omittedServices = workbook.Has(OtTariffTemplateCatalog.ServicesSheetName)
+            ? workbook.Rows(OtTariffTemplateCatalog.ServicesSheetName, issues)
+                .Count(r => r.Index > HeaderRow && (!r.IsBlank(CodeColumn) || HasOwnData(r)))
+            : 0;
+
+        return issues.Count > 0
+            ? OtTariffParseResult.Rejected("celda_invalida", format, issues)
+            : new OtTariffParseResult
+            {
+                Succeeded = true,
+                Title = title.Text,
+                Year = title.Year,
+                OfficeCode = title.OfficeCode,
+                Rows = rows,
+                SourceFormat = format,
+                TaxFlag = taxFlag,
+                Charges = charges,
+                EmptyConceptCount = emptyConcepts,
+                OmittedServiceCount = omittedServices,
+                OmittedRetentionCount = omittedWithholding,
+            };
+    }
+
+    private static (List<OtTariffParsedRow> Rows, string? Title, int EmptyConcepts, string? Error) ReadTariffs(
+        OtTariffWorkbook workbook, List<OtTariffCellIssue> issues)
+    {
         string? title = null;
         var headerRead = false;
+        var emptyConcepts = 0;
         var rows = new List<OtTariffParsedRow>();
-        var issues = new List<OtTariffCellIssue>();
-
-        foreach (var (index, cells) in ReadRows(worksheetPart, sharedStrings, cancellationToken))
+        foreach (var row in workbook.Rows(OtTariffTemplateCatalog.SheetName, issues))
         {
-            if (index == 1)
+            if (row.Index == 1)
             {
-                title = Text(cells, 0);
+                title = row.Raw(0);
                 continue;
             }
 
-            if (index == HeaderRow)
+            if (row.Index == HeaderRow)
             {
-                if (!HeaderMatches(cells))
-                    return Invalid();
-                headerRead = true;
+                headerRead = OtTariffTemplateCatalog.Headers
+                    .Select((header, i) => string.Equals(row.Raw(i).Trim(), header, StringComparison.Ordinal))
+                    .All(matches => matches);
+                if (!headerRead)
+                    break;
                 continue;
             }
 
-            if (!headerRead || index < HeaderRow)
+            if (!headerRead || row.Index < HeaderRow)
                 continue;
 
-            var reader = new RowReader(index, cells, issues);
-            if (IsBlank(cells, 0))
+            if (row.IsBlank(CodeColumn))
             {
-                if (OwnDataColumns.Any(c => !IsBlank(cells, c)))
-                    reader.Report(0, OtTariffIssueReasons.Obligatorio);
+                if (HasOwnData(row))
+                    row.Report(CodeColumn, OtTariffIssueReasons.Obligatorio);
                 continue;
             }
 
             if (rows.Count >= OtTariffTemplateCatalog.MaxCurrentRows)
-                return OtTariffParseResult.Rejected("limite_filas");
-            rows.Add(ParseRow(index, reader));
+                return (rows, title, emptyConcepts, "limite_filas");
+            rows.Add(ParseRow(row));
+            emptyConcepts += Enumerable.Range(FirstConceptColumn, 10).Count(row.IsBlank);
         }
 
+        return (rows, title, emptyConcepts, headerRead ? null : "archivo_invalido");
+    }
+
+    private static OtTariffTitle? ParseTitle(string? title)
+    {
         // SP-1: el largo se comprueba antes de la expresión regular.
-        if (!headerRead || string.IsNullOrWhiteSpace(title) || title.Length > MaxTitleLength)
-            return Invalid();
+        if (string.IsNullOrWhiteSpace(title) || title.Length > MaxTitleLength)
+            return null;
 
         var match = TitleRegex().Match(title.Trim());
-        if (!match.Success
-            || !short.TryParse(match.Groups["year"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var year))
+        return match.Success
+            && short.TryParse(match.Groups["year"].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var year)
+                ? new OtTariffTitle(title.Trim(), year, match.Groups["code"].Value.Trim())
+                : null;
+    }
+
+    private static bool HasOwnData(OtTariffSheetRow row) => OwnDataColumns.Any(c => !row.IsBlank(c));
+
+    /// <summary>Las celdas rechazadas quedan anotadas; la fila devuelta solo se usa si no hubo ninguna.</summary>
+    private static OtTariffParsedRow ParseRow(OtTariffSheetRow row)
+    {
+        var variant = row.Limited(2, 120);
+        var name = row.Text(1);
+        var parsed = new OtTariffParsedRow
         {
-            return Invalid();
+            SourceRow = row.Index,
+            TemplateProcedureCode = row.Required(CodeColumn),
+            ProcedureName = VehicleTariffClassText.Normalize(name) == InvalidCodeName ? null : Optional(name, 150),
+            Variant = variant,
+            VehicleClassCode = row.Required(3),
+            DocumentName = Optional(row.Text(4), 200),
+            FlitTypeRaw = variant.Length > 0 ? OtTariffTemplateCatalog.Variante : ReadFlitType(row),
+            OrganismRightsCop = Concept(row, 6),
+            MinistryRightsCop = Concept(row, 7),
+            RuntRightsCop = Concept(row, 8),
+            CuplCop = Concept(row, 9),
+            LicenseOrPlateCop = Concept(row, 10),
+            PlateSpeciesCop = Concept(row, 11),
+            PlateIssueCop = Concept(row, 12),
+            ProvisionalPermitCop = Concept(row, 13),
+            TaxiStickersCop = Concept(row, 14),
+            OperationCardCop = Concept(row, 15),
+            TotalCop = row.Money(16),
+            SourcePage = Optional(row.Text(19), 40),
+            Observation = Optional(row.Text(20), 500),
+        };
+
+        // D-4: SUMA y CONTROL del archivo no se leen.
+        var (sum, control) = OtTariffControl.Compute(parsed.Concepts(), parsed.TotalCop);
+        parsed.ConceptsSumCop = sum;
+        parsed.ControlStatus = control;
+        return parsed;
+    }
+
+    /// <summary>En la plantilla es una fórmula: si quedó vacía, el libro no se abrió en Excel tras llenarlo.</summary>
+    private static string ReadFlitType(OtTariffSheetRow row)
+    {
+        const int column = 5;
+        if (row.Cell(column).HasFormula && row.IsBlank(column))
+        {
+            row.Report(column, OtTariffIssueReasons.FormulaSinValor);
+            return string.Empty;
         }
 
-        if (issues.Count > 0)
-            return OtTariffParseResult.Rejected("celda_invalida", issues);
-
-        return OtTariffParseResult.Ok(
-            title.Trim(),
-            match.Groups["ot"].Value.Trim(),
-            year,
-            match.Groups["code"].Value.Trim(),
-            rows);
+        return row.Required(column, 60);
     }
 
-    /// <summary>Las celdas rechazadas quedan en el lector; la fila devuelta solo se usa si no hubo ninguna.</summary>
-    private static OtTariffParsedRow ParseRow(int index, RowReader reader)
-    {
-        var total = reader.Money(16);
-        var control = reader.Text(18);
-        if (control.Length == 0)
-            control = total is null ? "FALTA TOTAL" : total == 0 ? "TOTAL EN CERO" : "OK";
-        else if (!OtTariffTemplateCatalog.ControlStatuses.Contains(control))
-            reader.Report(18, OtTariffIssueReasons.FueraDeLista);
-
-        return new OtTariffParsedRow
-        {
-            SourceRow = index,
-            TemplateProcedureCode = reader.Required(0),
-            ProcedureName = Optional(reader.Text(1), 150),
-            Variant = reader.Limited(2, 120),
-            VehicleClassCode = reader.Required(3),
-            DocumentName = Optional(reader.Text(4), 200),
-            FlitTypeRaw = reader.Required(5, 60),
-            OrganismRightsCop = reader.Concept(6),
-            MinistryRightsCop = reader.Concept(7),
-            RuntRightsCop = reader.Concept(8),
-            CuplCop = reader.Concept(9),
-            LicenseOrPlateCop = reader.Concept(10),
-            PlateSpeciesCop = reader.Concept(11),
-            PlateIssueCop = reader.Concept(12),
-            ProvisionalPermitCop = reader.Concept(13),
-            TaxiStickersCop = reader.Concept(14),
-            OperationCardCop = reader.Concept(15),
-            TotalCop = total,
-            ConceptsSumCop = reader.Concept(17),
-            ControlStatus = control,
-            SourcePage = Optional(reader.Text(19), 40),
-            Observation = Optional(reader.Text(20), 500),
-        };
-    }
+    private static long? Concept(OtTariffSheetRow row, int column) =>
+        string.Equals(row.Raw(column).Trim(), OtTariffTemplateCatalog.NotApplicable, StringComparison.OrdinalIgnoreCase)
+            ? null
+            : row.Money(column);
 
     private static string? Optional(string value, int max) =>
         value.Length == 0 ? null : OtTariffText.Truncate(value, max);
-
-    private static bool HeaderMatches(Dictionary<int, CellData> cells)
-    {
-        var expected = OtTariffTemplateCatalog.Headers;
-        for (var i = 0; i < expected.Count; i++)
-        {
-            if (!string.Equals(Text(cells, i).Trim(), expected[i], StringComparison.Ordinal))
-                return false;
-        }
-
-        return true;
-    }
-
-    private static string Text(Dictionary<int, CellData> cells, int column) =>
-        cells.TryGetValue(column, out var cell) ? cell.Text : string.Empty;
-
-    /// <summary>Vacía o con resultado <c>""</c>. Un error o una fórmula sin resultado no es un vacío.</summary>
-    private static bool IsBlank(Dictionary<int, CellData> cells, int column) =>
-        !cells.TryGetValue(column, out var cell)
-        || cell.Kind is not (CellKind.Error or CellKind.FormulaWithoutValue) && string.IsNullOrWhiteSpace(cell.Text);
 
     private static bool TryCopyWithLimit(Stream source, MemoryStream destination, int maxBytes)
     {
@@ -235,193 +285,9 @@ internal sealed partial class OtTariffXlsxParser : IOtTariffXlsxParser
         return buffer.Length >= 4 && buffer.Read(head) == 4 && head.SequenceEqual(ZipSignature);
     }
 
-    private static List<string> ReadSharedStrings(WorkbookPart workbookPart, CancellationToken cancellationToken)
-    {
-        var values = new List<string>();
-        var part = workbookPart.SharedStringTablePart;
-        if (part is null)
-            return values;
-
-        using var reader = OpenXmlReader.Create(part);
-        while (reader.Read())
-        {
-            if (reader.ElementType != typeof(SharedStringItem) || !reader.IsStartElement)
-                continue;
-
-            cancellationToken.ThrowIfCancellationRequested();
-            if (values.Count >= MaxSharedStrings)
-                throw new InvalidDataException("Demasiadas cadenas compartidas.");
-            values.Add(reader.LoadCurrentElement()?.InnerText ?? string.Empty);
-        }
-
-        return values;
-    }
-
-    /// <summary>
-    /// Filas de la hoja, celda a celda: una fila desmesurada se corta por conteo, sin cargarla entera (SP-3).
-    /// </summary>
-    private static IEnumerable<(int Index, Dictionary<int, CellData> Cells)> ReadRows(
-        WorksheetPart worksheetPart,
-        List<string> sharedStrings,
-        CancellationToken cancellationToken)
-    {
-        using var reader = OpenXmlReader.Create(worksheetPart);
-        Dictionary<int, CellData>? cells = null;
-        var index = 0;
-        var scanned = 0;
-        var cellsInRow = 0;
-        var nextColumn = 0;
-
-        while (reader.Read())
-        {
-            if (!reader.IsStartElement)
-                continue;
-
-            if (reader.ElementType == typeof(Row))
-            {
-                if (cells is not null)
-                    yield return (index, cells);
-
-                cancellationToken.ThrowIfCancellationRequested();
-                if (++scanned > MaxScannedRows)
-                    throw new InvalidDataException("Demasiadas filas.");
-
-                var reference = reader.Attributes.FirstOrDefault(a => a.LocalName == "r").Value;
-                index = reference is null ? index + 1 : int.Parse(reference, NumberStyles.None, CultureInfo.InvariantCulture);
-                cells = [];
-                cellsInRow = 0;
-                nextColumn = 0;
-            }
-            else if (reader.ElementType == typeof(Cell) && cells is not null)
-            {
-                if (++cellsInRow > MaxCellsPerRow)
-                    throw new InvalidDataException("Demasiadas celdas en la fila.");
-
-                var cell = (Cell)reader.LoadCurrentElement()!;
-                var column = BulkTramitesXlsxParser.ColumnIndex(cell.CellReference?.Value);
-                if (column < 0)
-                    column = nextColumn;
-                nextColumn = column + 1;
-                cells[column] = ToCellData(cell, sharedStrings);
-            }
-        }
-
-        if (cells is not null)
-            yield return (index, cells);
-    }
-
-    private static CellData ToCellData(Cell cell, List<string> sharedStrings)
-    {
-        var type = cell.DataType?.Value;
-        var value = cell.CellValue?.Text ?? string.Empty;
-        if (type == CellValues.Error)
-            return new CellData(string.Empty, CellKind.Error);
-
-        // Un resultado de texto vacío ("") viene con t="str"; sin él, el libro no se ha calculado.
-        if (cell.CellFormula is not null
-            && (cell.CellValue is null || (value.Length == 0 && type != CellValues.String)))
-        {
-            return new CellData(string.Empty, CellKind.FormulaWithoutValue);
-        }
-
-        if (type == CellValues.SharedString)
-        {
-            return new CellData(
-                sharedStrings[int.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture)],
-                CellKind.Text);
-        }
-
-        if (type == CellValues.InlineString)
-            return new CellData(cell.InlineString?.InnerText ?? string.Empty, CellKind.Text);
-        if (type == CellValues.Boolean)
-            return new CellData(value == "1" ? "TRUE" : "FALSE", CellKind.Text);
-        return new CellData(value, type is null || type == CellValues.Number ? CellKind.Number : CellKind.Text);
-    }
-
     [GeneratedRegex(
         @"^Tarifas\s+(?<ot>.+?)\s+(?<year>\d{4})\s+\(c[oó]digo\s+(?<code>[A-Za-z0-9]+)\)\s*$",
         RegexOptions.CultureInvariant | RegexOptions.IgnoreCase,
         matchTimeoutMilliseconds: 250)]
     private static partial Regex TitleRegex();
-
-    private enum CellKind
-    {
-        Text,
-        Number,
-        Error,
-        FormulaWithoutValue,
-    }
-
-    private readonly record struct CellData(string Text, CellKind Kind);
-
-    /// <summary>Lee las celdas de una fila y anota las que no se pueden usar, hasta el tope del archivo.</summary>
-    private readonly struct RowReader(int row, Dictionary<int, CellData> cells, List<OtTariffCellIssue> issues)
-    {
-        public void Report(int column, string reason)
-        {
-            if (issues.Count < OtTariffTemplateCatalog.MaxCellIssues)
-            {
-                issues.Add(new OtTariffCellIssue(
-                    OtTariffTemplateCatalog.SheetName, row, OtTariffTemplateCatalog.ColumnLetter(column), reason));
-            }
-        }
-
-        public string Text(int column) => TryRead(column, out var cell) ? cell.Text.Trim() : string.Empty;
-
-        public string Limited(int column, int max)
-        {
-            var text = Text(column);
-            if (text.Length > max)
-                Report(column, OtTariffIssueReasons.FueraDeRango);
-            return text;
-        }
-
-        public string Required(int column, int max = int.MaxValue)
-        {
-            if (!TryRead(column, out var cell))
-                return string.Empty;
-
-            var text = cell.Text.Trim();
-            if (text.Length == 0)
-                Report(column, OtTariffIssueReasons.Obligatorio);
-            else if (text.Length > max)
-                Report(column, OtTariffIssueReasons.FueraDeRango);
-            return text;
-        }
-
-        public long? Concept(int column) =>
-            string.Equals(
-                cells.GetValueOrDefault(column).Text?.Trim(),
-                OtTariffTemplateCatalog.NotApplicable,
-                StringComparison.OrdinalIgnoreCase)
-                ? null
-                : Money(column);
-
-        public long? Money(int column)
-        {
-            if (!TryRead(column, out var cell) || string.IsNullOrWhiteSpace(cell.Text))
-                return null;
-
-            var reason = cell.Kind == CellKind.Number
-                ? OtTariffMoney.FromNumber(cell.Text, out var amount)
-                : OtTariffMoney.FromText(cell.Text, out amount);
-            if (reason is null)
-                return amount;
-            Report(column, reason);
-            return null;
-        }
-
-        /// <summary>False si la celda es un error de Excel o una fórmula sin resultado; queda anotada.</summary>
-        private bool TryRead(int column, out CellData cell)
-        {
-            cell = cells.TryGetValue(column, out var found) ? found : new CellData(string.Empty, CellKind.Text);
-            if (cell.Kind == CellKind.Error)
-                Report(column, OtTariffIssueReasons.ErrorExcel);
-            else if (cell.Kind == CellKind.FormulaWithoutValue)
-                Report(column, OtTariffIssueReasons.FormulaSinValor);
-            else
-                return true;
-            return false;
-        }
-    }
 }

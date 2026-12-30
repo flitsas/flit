@@ -438,6 +438,7 @@ describe("§6.6 — confirmar", () => {
     ["conflicto_concurrencia", 409, "Otra persona cambió este tarifario al mismo tiempo. Vuelve a previsualizar el archivo."],
     ["importacion_no_pendiente", 422, "Esta vista previa ya no se puede confirmar."],
     ["importacion_no_encontrada", 404, "No se encontró esa carga."],
+    ["importacion_reemplazada", 409, "Otra carga posterior ya reemplazó a esta."],
   ])("%s queda dentro del modal, sin Confirmar carga, bloquea la vista previa y recarga los datos", async (error, status, texto) => {
     await hastaPreview();
     await waitFor(() => expect(servidor.contar("GET", rutaTarifas(2026, "/imports"))).toBe(2));

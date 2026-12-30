@@ -163,6 +163,7 @@ describe("A-8 — cada código tiene su texto, también con 422", () => {
     ["lote_obsoleto", "El tarifario cambió después de esta vista previa. Vuelve a previsualizar el archivo."],
     ["importacion_no_pendiente", "Esta vista previa ya no se puede confirmar."],
     ["importacion_no_encontrada", "No se encontró esa carga."],
+    ["importacion_reemplazada", "Otra carga posterior ya reemplazó a esta."],
   ])("%s", async (codigo, texto) => {
     responder(422, { error: codigo });
     const err = await capturar(previsualizarTarifario("ot-1", 2026, new File(["x"], "t.xlsx")));

@@ -44,3 +44,21 @@ public sealed class OtTariffImportConcurrencyException : Exception
     {
     }
 }
+
+/// <summary>El tarifario cambió desde que se hizo la vista previa. El API responde 409.</summary>
+public sealed class OtTariffImportStaleException : Exception
+{
+    public OtTariffImportStaleException()
+        : base("El tarifario cambió después de la vista previa.")
+    {
+    }
+}
+
+/// <summary>El lote se confirmó, pero otro posterior lo reemplazó. El API responde 409.</summary>
+public sealed class OtTariffImportSupersededException : Exception
+{
+    public OtTariffImportSupersededException()
+        : base("Otro lote confirmado después reemplazó a este.")
+    {
+    }
+}

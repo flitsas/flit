@@ -36,6 +36,7 @@ public static class VehicleTariffErrors
 {
     public const string CodigoObligatorio = "codigo_obligatorio";
     public const string NombreObligatorio = "nombre_obligatorio";
+    public const string NombreInvalido = "nombre_invalido";
     public const string CodigoInvalido = "codigo_invalido";
     public const string CodigoDuplicado = "codigo_duplicado";
     public const string MapaDuplicado = "mapa_duplicado";
@@ -43,7 +44,9 @@ public static class VehicleTariffErrors
     public const string MapaVacio = "mapa_vacio";
     public const string LimiteMapeos = "limite_mapeos";
     public const string ClaseRuntObligatoria = "clase_runt_obligatoria";
+    public const string ClaseRuntInvalida = "clase_runt_invalida";
     public const string ClaseOtObligatoria = "clase_ot_obligatoria";
+    public const string ClaseOtInvalida = "clase_ot_invalida";
     public const string ClaseTarifarioObligatoria = "clase_tarifario_obligatoria";
     public const string OrganismoNoEncontrado = "organismo_no_encontrado";
     public const string ClaseInactiva = "clase_inactiva";

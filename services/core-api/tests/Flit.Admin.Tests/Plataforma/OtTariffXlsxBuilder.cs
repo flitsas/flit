@@ -182,6 +182,82 @@ internal static class OtTariffXlsxBuilder
         return buffer.ToArray();
     }
 
+    /// <summary>Fórmula cuyo resultado guardado es texto, incluido el vacío, como la escribe Excel.</summary>
+    public static Cell FormulaTexto(string resultado) => new()
+    {
+        DataType = CellValues.String,
+        CellFormula = new CellFormula("1+1"),
+        CellValue = new CellValue(resultado),
+    };
+
+    /// <summary>Hoja con filas en posiciones dadas; una celda nula no se escribe.</summary>
+    public sealed record Hoja(string Nombre, IReadOnlyList<(uint Fila, Cell?[] Celdas)> Filas);
+
+    public static Hoja HojaOrganismo(Cell? codigo, Cell? anio, Cell? marca, string? nombre = "Organismo sintetico") =>
+        new("Organismo",
+        [
+            (1, [Texto("Organismo de tránsito")]),
+            (4, [Texto("CAMPO"), Texto("VALOR"), Texto("NOTA")]),
+            (5, [Texto("Código del organismo *"), codigo]),
+            (6, [Texto("Nombre en FLIT"), nombre is null ? null : Texto(nombre)]),
+            (9, [Texto("Año de las tarifas *"), anio]),
+            (10, [Texto("Cobra impuesto o semaforización *"), marca]),
+        ]);
+
+    public static Hoja HojaTarifas(params Cell[][] filas) =>
+        new("Tarifas", [(1, [Texto("Tarifas: trámites de vehículo")]), (4, Headers.Select(Texto).ToArray()), .. Desde5(filas)]);
+
+    public static Hoja HojaCobros(params Cell?[][] filas) =>
+        new("Cobros adicionales",
+        [
+            (1, [Texto("Cobros adicionales")]),
+            (4, new[] { "CONCEPTO", "¿APLICA? *", "TRÁMITES", "CLASE", "TIPO DE VALOR", "VALOR", "OBSERVACIÓN" }.Select(Texto).ToArray()),
+            .. Desde5(filas),
+        ]);
+
+    public static Hoja HojaOtrosServicios(params Cell?[][] filas) =>
+        new("Otros servicios", [(1, [Texto("Otros servicios")]), (4, Headers.Select(Texto).ToArray()), .. Desde5(filas)]);
+
+    /// <summary>Fila de la hoja de cobros; el valor va con su tipo de celda.</summary>
+    public static Cell?[] Cobro(
+        string concepto, string aplica, string tramites, string clase, string tipo, Cell? valor, string observacion = "") =>
+        [Texto(concepto), Texto(aplica), Texto(tramites), Texto(clase), Texto(tipo), valor, Texto(observacion)];
+
+    public static byte[] VariasHojas(params Hoja[] hojas)
+    {
+        using var buffer = new MemoryStream();
+        using (var document = SpreadsheetDocument.Create(buffer, SpreadsheetDocumentType.Workbook))
+        {
+            var workbookPart = document.AddWorkbookPart();
+            workbookPart.Workbook = new Workbook();
+            var sheets = new Sheets();
+            foreach (var hoja in hojas)
+            {
+                var data = new SheetData();
+                foreach (var (fila, celdas) in hoja.Filas)
+                    data.Append(ConReferencias(fila, celdas));
+                AgregarHoja(workbookPart, sheets, hoja.Nombre, data);
+            }
+
+            workbookPart.Workbook.AppendChild(sheets);
+            workbookPart.Workbook.Save();
+        }
+
+        return buffer.ToArray();
+    }
+
+    /// <summary>Excel real del repo: <c>tarifas-por-ot</c> (una hoja) o <c>plantillas</c> (varias).</summary>
+    public static byte[] ExcelReal(string carpeta, string archivo)
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !Directory.Exists(Path.Combine(dir.FullName, "docs", "cotizacion-tramite")))
+            dir = dir.Parent;
+        return File.ReadAllBytes(Path.Combine(dir!.FullName, "docs", "cotizacion-tramite", carpeta, archivo));
+    }
+
+    private static IEnumerable<(uint Fila, Cell?[] Celdas)> Desde5(IEnumerable<Cell?[]> filas) =>
+        filas.Select((celdas, i) => ((uint)i + 5, celdas));
+
     /// <summary>Reescribe el paquete zip: permite partes que el SDK no genera (DTD, macros, entradas de más).</summary>
     public static byte[] EditarPaquete(byte[] xlsx, Action<ZipArchive> editar)
     {
@@ -288,13 +364,15 @@ internal static class OtTariffXlsxBuilder
         });
     }
 
-    private static Row ConReferencias(uint index, Cell[] cells)
+    private static Row ConReferencias(uint index, Cell?[] cells)
     {
         var row = new Row { RowIndex = index };
         for (var c = 0; c < cells.Length; c++)
         {
-            cells[c].CellReference = ColumnName(c) + index.ToString(CultureInfo.InvariantCulture);
-            row.Append(cells[c]);
+            if (cells[c] is not { } cell)
+                continue;
+            cell.CellReference = ColumnName(c) + index.ToString(CultureInfo.InvariantCulture);
+            row.Append(cell);
         }
 
         return row;

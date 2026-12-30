@@ -426,21 +426,21 @@ public sealed class VehicleTariffCatalogTests : IClassFixture<WebApplicationFact
         {
             await CotizacionTestSupport.EsperarErrorAsync(
                 await client.PostAsJsonAsync(ClassesPath, new { code, name = malo }, ct),
-                HttpStatusCode.UnprocessableEntity, "nombre_obligatorio", ct);
+                HttpStatusCode.UnprocessableEntity, "nombre_invalido", ct);
             await CotizacionTestSupport.EsperarErrorAsync(
                 await client.PostAsJsonAsync(ClassesPath, new { code = code[..^2] + control + "XY", name = "Valido" }, ct),
                 HttpStatusCode.UnprocessableEntity, "codigo_invalido", ct);
             await CotizacionTestSupport.EsperarErrorAsync(
                 await client.PatchAsJsonAsync($"{ClassesPath}/{Guid.NewGuid()}", new { name = malo }, ct),
-                HttpStatusCode.UnprocessableEntity, "nombre_obligatorio", ct);
+                HttpStatusCode.UnprocessableEntity, "nombre_invalido", ct);
             await CotizacionTestSupport.EsperarErrorAsync(
                 await client.PutAsJsonAsync(
                     runt.Path, new[] { new { runtClass = malo, vehicleTariffClassId = carroId, isActive = false } }, ct),
-                HttpStatusCode.UnprocessableEntity, "clase_runt_obligatoria", ct);
+                HttpStatusCode.UnprocessableEntity, "clase_runt_invalida", ct);
             await CotizacionTestSupport.EsperarErrorAsync(
                 await client.PutAsJsonAsync(
                     organismo.Path, new[] { new { otClass = malo, vehicleTariffClassId = carroId, isActive = false } }, ct),
-                HttpStatusCode.UnprocessableEntity, "clase_ot_obligatoria", ct);
+                HttpStatusCode.UnprocessableEntity, "clase_ot_invalida", ct);
         }
         finally
         {
@@ -535,6 +535,47 @@ public sealed class VehicleTariffCatalogTests : IClassFixture<WebApplicationFact
             await client.PutAsJsonAsync(mapa.Path, new[] { mapa.Item(carroId), mapa.Item(carroId) }, ct),
             HttpStatusCode.Conflict, "mapa_duplicado", ct);
         (await mapa.LeerAsync(ct)).Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CR6_GuardarVariosMapeos_LosBuscaEnUnaSolaConsulta(bool organismo)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        var captura = new CapturaSql();
+        await using var factory = CotizacionTestSupport.ConInterceptores(_factory, captura);
+        using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
+        await using var mapa = await ArrangeMapaAsync(db, organismo, ct);
+        var carroId = await CanonicalIdAsync(client, "CARRO", ct);
+        var motoId = await CanonicalIdAsync(client, "MOTO", ct);
+        var campo = organismo ? "otClass" : "runtClass";
+        var tabla = organismo ? "transit_office_vehicle_class_maps" : "runt_vehicle_class_maps";
+        var etiqueta = (string)mapa.Item(carroId)[campo]!;
+
+        try
+        {
+            foreach (var claseId in new[] { carroId, motoId })
+            {
+                captura.Reiniciar();
+                var items = Enumerable.Range(0, 20).Select(i => new Dictionary<string, object?>
+                {
+                    [campo] = i == 0 ? etiqueta : etiqueta + " " + i,
+                    ["vehicleTariffClassId"] = claseId,
+                });
+                var response = await client.PutAsJsonAsync(mapa.Path, items, ct);
+                response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+                captura.Sql.Count(q => q.TrimStart().StartsWith("SELECT", StringComparison.Ordinal)
+                        && q.Contains("FROM catalogs." + tabla, StringComparison.Ordinal))
+                    .Should().BeLessThanOrEqualTo(3, "la validación, los existentes y la respuesta");
+                (await mapa.LeerAsync(ct))!.Value.ClassId.Should().Be(claseId);
+            }
+        }
+        finally
+        {
+            await ExecuteAsync(db, "DELETE FROM catalogs.runt_vehicle_class_maps WHERE runt_class_normalized LIKE {0}", ct, etiqueta + "%");
+        }
     }
 
     [Fact]

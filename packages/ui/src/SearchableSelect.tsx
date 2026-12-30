@@ -45,6 +45,11 @@ export interface SearchableSelectProps {
   invalid?: boolean;
   /** Ids del texto de ayuda o de error del campo (`aria-describedby`). */
   describedBy?: string;
+  /**
+   * `false`: recibir el foco no abre la lista; se abre con clic, flecha abajo o al escribir. Para los formularios que
+   * llevan el foco al campo con error: la lista abierta taparía el mensaje. Omitida = se abre, como siempre.
+   */
+  abrirAlEnfocar?: boolean;
 }
 
 /** Normaliza para comparar sin tildes ni mayúsculas: "Bogotá" encuentra a "bogota". */
@@ -69,6 +74,7 @@ export function SearchableSelect({
   id,
   invalid,
   describedBy,
+  abrirAlEnfocar = true,
 }: SearchableSelectProps) {
   const generatedId = useId();
   const baseId = id ?? `ss-${generatedId}`;
@@ -218,7 +224,8 @@ export function SearchableSelect({
             setQuery(e.target.value);
             if (!open) setOpen(true);
           }}
-          onFocus={abrir}
+          // Con la lista cerrada, el texto seleccionado permite buscar escribiendo encima de la opción elegida.
+          onFocus={abrirAlEnfocar ? abrir : (e) => e.currentTarget.select()}
           // También al hacer clic: tras elegir una opción el foco se queda en el input, así que sin
           // esto un segundo clic no reabría la lista (el `focus` ya no vuelve a dispararse).
           onClick={abrir}

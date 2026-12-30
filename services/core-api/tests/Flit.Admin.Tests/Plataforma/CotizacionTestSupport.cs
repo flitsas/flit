@@ -105,9 +105,11 @@ internal sealed class CapturaSql : DbCommandInterceptor
 
 /// <summary>
 /// Corta la conexión una sola vez en el commit: antes de que la base lo aplique, o después (se aplicó
-/// pero la respuesta se perdió).
+/// pero la respuesta se perdió). Solo cuenta el commit que guarda una entidad de
+/// <paramref name="tabla"/>: los de otros servicios del host no gastan el corte (CR-2).
 /// </summary>
-internal sealed class CorteEnElCommit(bool despuesDeAplicado) : DbTransactionInterceptor
+internal sealed class CorteEnElCommit(bool despuesDeAplicado, string tabla = "transit_office_tariff_imports")
+    : DbTransactionInterceptor
 {
     private int _disparos;
 
@@ -120,7 +122,7 @@ internal sealed class CorteEnElCommit(bool despuesDeAplicado) : DbTransactionInt
         CancellationToken cancellationToken = default)
     {
         if (!despuesDeAplicado)
-            Cortar();
+            Cortar(eventData.Context);
         return ValueTask.FromResult(result);
     }
 
@@ -130,13 +132,14 @@ internal sealed class CorteEnElCommit(bool despuesDeAplicado) : DbTransactionInt
         CancellationToken cancellationToken = default)
     {
         if (despuesDeAplicado)
-            Cortar();
+            Cortar(eventData.Context);
         return Task.CompletedTask;
     }
 
-    private void Cortar()
+    private void Cortar(DbContext? context)
     {
-        if (Interlocked.Exchange(ref _disparos, 1) == 0)
+        if (context?.ChangeTracker.Entries().Any(e => e.Metadata.GetTableName() == tabla) == true
+            && Interlocked.Exchange(ref _disparos, 1) == 0)
             throw new NpgsqlException("corte simulado en el commit", new TimeoutException());
     }
 }

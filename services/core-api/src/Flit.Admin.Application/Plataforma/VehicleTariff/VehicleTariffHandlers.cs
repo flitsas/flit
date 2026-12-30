@@ -34,7 +34,7 @@ public sealed class CreateVehicleTariffClassHandler(IVehicleTariffCatalogReposit
         }
 
         if (name.Length > 80 || VehicleTariffClassText.HasControlCharacters(name))
-            return (null, VehicleTariffErrors.NombreObligatorio);
+            return (null, VehicleTariffErrors.NombreInvalido);
         if (await repository.ClassCodeExistsAsync(code, cancellationToken).ConfigureAwait(false))
             return (null, VehicleTariffErrors.CodigoDuplicado);
 
@@ -69,8 +69,10 @@ public sealed class UpdateVehicleTariffClassHandler(IVehicleTariffCatalogReposit
         if (request.Name is not null)
         {
             name = request.Name.Trim();
-            if (name.Length == 0 || name.Length > 80 || VehicleTariffClassText.HasControlCharacters(name))
+            if (name.Length == 0)
                 return (null, VehicleTariffErrors.NombreObligatorio, false);
+            if (name.Length > 80 || VehicleTariffClassText.HasControlCharacters(name))
+                return (null, VehicleTariffErrors.NombreInvalido, false);
         }
 
         var updated = await repository.UpdateClassAsync(id, name, request.IsActive, updatedBy, cancellationToken)
@@ -144,8 +146,10 @@ public sealed class UpsertRuntVehicleClassMapsHandler(IVehicleTariffCatalogRepos
         foreach (var item in request)
         {
             var runtClass = VehicleTariffClassText.Normalize(item.RuntClass);
-            if (runtClass.Length is 0 or > 80 || VehicleTariffClassText.HasControlCharacters(runtClass))
+            if (runtClass.Length == 0)
                 return (null, VehicleTariffErrors.ClaseRuntObligatoria, false);
+            if (runtClass.Length > 80 || VehicleTariffClassText.HasControlCharacters(runtClass))
+                return (null, VehicleTariffErrors.ClaseRuntInvalida, false);
 
             var (error, notFound) = VehicleTariffMapRules.Validate(
                 classes, item.VehicleTariffClassId, item.IsActive, stored.GetValueOrDefault(runtClass));
@@ -211,8 +215,10 @@ public sealed class UpsertTransitOfficeVehicleClassMapsHandler(IVehicleTariffCat
         foreach (var item in request)
         {
             var otClass = VehicleTariffClassText.Normalize(item.OtClass);
-            if (otClass.Length is 0 or > 80 || VehicleTariffClassText.HasControlCharacters(otClass))
+            if (otClass.Length == 0)
                 return (null, VehicleTariffErrors.ClaseOtObligatoria, false);
+            if (otClass.Length > 80 || VehicleTariffClassText.HasControlCharacters(otClass))
+                return (null, VehicleTariffErrors.ClaseOtInvalida, false);
 
             var (error, notFound) = VehicleTariffMapRules.Validate(
                 classes, item.VehicleTariffClassId, item.IsActive, stored.GetValueOrDefault(otClass));
