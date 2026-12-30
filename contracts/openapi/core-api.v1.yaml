@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: FLIT Core API
-  version: "1.1.10"
+  version: "1.0.9"
   description: >
     Contrato público de FLIT Core API (services/core-api). Cubre el carril de
     Seguridad/Autenticación (HU #10168 — login email/contraseña y emisión JWT 12h)
@@ -7828,159 +7828,6 @@ paths:
             application/problem+json:
               schema: { $ref: "#/components/schemas/CargaDocumentosProblem" }
 
-  /api/v1/tramites/envio-ot-masivo/vista-previa:
-    post:
-      operationId: EnvioOtMasivoVistaPrevia
-      tags: [Tramites, EnvioOtMasivo]
-      summary: Vista previa (solo lectura) del cambio masivo asignado -> entregado
-      description: >
-        HU #14910. Texto del lote que arma FLITO (`LOTE <clave> · destino=entregado · n=<N>` y una línea
-        `<Guid ProcedureInstance.Id>\t<radicado>` por trámite; `\r\n` y espacios extra tolerados). Un veredicto por línea;
-        NO consulta el RUNT, NO envía correos y NO escribe. Un trámite inexistente, de otra compañía, sin permiso de escritura
-        o de una familia sin lectura da `no_encontrado` sin distinguirlos. Errores de lote completo (400, sin veredictos):
-        `cabecera_invalida`, `destino_invalido`, `conteo_no_coincide`, `linea_invalida` y `linea_duplicada` (con `linea` =
-        número de línea del texto pegado, la cabecera es la 1). Sin tope de ítems (cuerpo hasta 64 MB). `tenantId` y
-        `compania` por ítem solo para el Super Admin.
-      x-required-permission: tramites.enviar-al-ot.masivo
-      security:
-        - bearerAuth: []
-      parameters:
-        - in: header
-          name: X-Tenant-Id
-          required: false
-          description: Solo SuperAdmin; acota a una compañía (sin él, varias). Para el resto lo impone el JWT.
-          schema: { type: string, format: uuid }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/EnvioOtMasivoTextoRequest" }
-      responses:
-        "200":
-          description: Vista previa.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/EnvioOtMasivoVistaPrevia" }
-        "400":
-          description: Error de lote completo.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/EnvioOtMasivoError" }
-        "401":
-          description: Sin token válido.
-        "403":
-          description: Sin permiso tramites.enviar-al-ot.masivo.
-
-  /api/v1/tramites/envio-ot-masivo/lotes:
-    post:
-      operationId: EnvioOtMasivoCrearLote
-      tags: [Tramites, EnvioOtMasivo]
-      summary: Crea el lote y lo aplica en segundo plano (ítem por ítem, como «Enviar al OT»)
-      description: >
-        HU #14910. Re-evalúa los veredictos en el servidor; solo los `listo` quedan `pendiente`, el resto se guarda `omitido`
-        con su veredicto. La clave (LT-NNNN) es GLOBAL e idempotente: reenviarla con un lote dentro del alcance de quien
-        llama (su compañía, o cualquiera para el Super Admin) responde 200 con el mismo `batchId`; si el lote está fuera de
-        su alcance responde 409 `clave_en_uso` sin revelar nada de él. Un ítem ajeno nunca tumba el lote: es `no_encontrado`.
-        Solo el Super Admin arma lotes de varias compañías (cada ítem conserva el tenant de su trámite).
-      x-required-permission: tramites.enviar-al-ot.masivo
-      security:
-        - bearerAuth: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: "#/components/schemas/EnvioOtMasivoTextoRequest" }
-      responses:
-        "202":
-          description: Lote creado y en cola.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/EnvioOtMasivoLoteCreado" }
-        "200":
-          description: La clave ya existía dentro del alcance; mismo `batchId`.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/EnvioOtMasivoLoteCreado" }
-        "400":
-          description: Error de lote completo.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/EnvioOtMasivoError" }
-        "403":
-          description: Sin permiso tramites.enviar-al-ot.masivo.
-        "409":
-          description: "`clave_en_uso`."
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/EnvioOtMasivoError" }
-
-  /api/v1/tramites/envio-ot-masivo/lotes/{batchId}:
-    get:
-      operationId: EnvioOtMasivoGetLote
-      tags: [Tramites, EnvioOtMasivo]
-      summary: Estado y contadores del lote
-      x-required-permission: tramites.enviar-al-ot.masivo
-      security:
-        - bearerAuth: []
-      parameters:
-        - { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
-      responses:
-        "200":
-          description: Estado del lote.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/EnvioOtMasivoEstadoLote" }
-        "403":
-          description: Sin permiso tramites.enviar-al-ot.masivo.
-        "404":
-          description: Lote inexistente o fuera del alcance.
-
-  /api/v1/tramites/envio-ot-masivo/lotes/{batchId}/items:
-    get:
-      operationId: EnvioOtMasivoListItems
-      tags: [Tramites, EnvioOtMasivo]
-      summary: Ítems del lote (paginado, filtrable por resultado)
-      x-required-permission: tramites.enviar-al-ot.masivo
-      security:
-        - bearerAuth: []
-      parameters:
-        - { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
-        - { in: query, name: page, schema: { type: integer, default: 1 } }
-        - { in: query, name: pageSize, schema: { type: integer, default: 50, maximum: 500 } }
-        - in: query
-          name: resultado
-          schema: { type: string, enum: [pendiente, entregado, entregado_advertencia, fallido, omitido] }
-      responses:
-        "200":
-          description: Página de ítems.
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/EnvioOtMasivoItemsPagina" }
-        "400":
-          description: "`resultado_invalido`."
-        "403":
-          description: Sin permiso tramites.enviar-al-ot.masivo.
-        "404":
-          description: Lote inexistente o fuera del alcance.
-
-  /api/v1/tramites/envio-ot-masivo/lotes/{batchId}/reintentar:
-    post:
-      operationId: EnvioOtMasivoReintentar
-      tags: [Tramites, EnvioOtMasivo]
-      summary: Reintenta SOLO los ítems fallidos y reencola el lote
-      x-required-permission: tramites.enviar-al-ot.masivo
-      security:
-        - bearerAuth: []
-      parameters:
-        - { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
-      responses:
-        "202":
-          description: "`{ batchId, estado, reintentados }`."
-        "403":
-          description: Sin permiso tramites.enviar-al-ot.masivo.
-        "404":
-          description: Lote inexistente o fuera del alcance.
-
   /api/v1/consolidados/lotes/actual:
     get:
       operationId: ObtenerLoteConsolidadosActual
@@ -9497,6 +9344,11 @@ paths:
         (titular o RL) NUNCA es editable (D7). Un cambio de correo (case-insensitive/trim) dispara el
         reenvío automático en la misma transacción, con nuevo enlace y TTL de 24 h (D8); editar solo el
         nombre no reenvía. El cambio de correo consume cupo de reenvíos igual que el reenvío manual (D10).
+        Bug #15314: también edita la validación del flujo manual sin trámite. En `manual_activo`, o `rechazado` con
+        `rejectionReasonCode`, un cambio de correo emite un enlace de captura nuevo (el anterior deja de valer) sin
+        cambiar el estado y responde `enlaceManualEnviado`; en los demás
+        estados manuales el cambio de correo responde 409 `identidad_manual`. El teléfono no se guarda en la
+        prevalidación.
       security:
         - bearerAuth: []
       parameters:
@@ -9529,6 +9381,7 @@ paths:
           description: Prevalidación no encontrada.
         "409":
           description: >
+            identidad_manual (cambio de correo en una validación manual que no espera captura),
             identidad_aprobada (la identidad ya está aprobada, vigente o vencida) o
             referenciada_por_tramite (defensa en profundidad, D11).
         "422":
@@ -9550,6 +9403,8 @@ paths:
         TTL de 24 h, intentos y sondeos de reconciliación reiniciados a 0 (D8). Solo aplica a prevalidaciones
         STANDALONE; bloqueado si el estado es `aprobado` (D9) o si se agotó el tope de 3 reenvíos / no ha
         pasado el cooldown de 5 minutos (D10).
+        Bug #15314: sobre una validación manual en `manual_activo`, o `rechazado` con motivo, emite un enlace de captura nuevo y lo envía al
+        correo de la validación (`captureUrl` vacío, `enlaceManualEnviado` informa si el correo salió).
       security:
         - bearerAuth: []
       parameters:
@@ -11125,6 +10980,32 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/v1/tramites/instances/{id}/enviar-al-ot:
+    post:
+      operationId: enviarProcedureInstanceAlOt
+      tags: [Tramites]
+      summary: Enviar al organismo de tránsito un trámite asignado (alias `plate-flow/complete`)
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+        - name: X-Tenant-Id
+          in: header
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "200": { description: Enviado (puede traer advertencia de SOAT). }
+        "404": { description: Trámite no encontrado. }
+        "409":
+          description: >
+            ProblemDetails. `title` es `identidad_vencida` (Bug #15279: venció la identidad de una parte y no se envió
+            validación automáticamente; usar «Reenviar validación»), `firma_pendiente`, `soat_no_vigente` o conflicto de
+            concurrencia. En los dos primeros trae `partesSinFirma: [{ parte, notificacion }]`, donde `notificacion`
+            puede ser `identidad_vencida`.
+        "422": { description: El trámite no está en asignado u otro gate del ciclo de vida. }
   /api/v1/tramites/instances/{id}/biometric:
     post:
       operationId: iniciarProcedureInstanceBiometric
@@ -15118,6 +14999,13 @@ paths:
         de reenvíos y cooldown que la prevalidación standalone (429). Requiere el permiso
         `AdminTramiteReenviarValidacion` (SuperAdmin bypassa). El reenvío queda registrado en el
         historial del trámite y en la bitácora técnica de identidad (correo siempre enmascarado).
+
+        Bug #15279 — si `validationId` es una aprobada vencida por tiempo y el trámite (borrador,
+        subsanación, preparado, preasignación o asignado) no conserva esa firma, se crea una validación
+        NUEVA (la respuesta trae su id) y la aprobada queda intacta. Si ya hay un intento posterior
+        (rechazado o expirado), se reenvía esa fila con su tope de rondas. El envío por `partyRole` + `ordinal`
+        responde `identidad_aprobada` (409) si la cubre la firma del baúl y `parte_no_valida_identidad` (422)
+        si la parte no firma.
       requestBody:
         required: false
         content:
@@ -15157,7 +15045,7 @@ paths:
         "401": { description: "No autenticado." }
         "403": { description: "Sin el permiso AdminTramiteReenviarValidacion." }
         "404": { description: "Trámite o validación de identidad no encontrada." }
-        "409": { description: "La identidad ya está aprobada: revalidar exige una validación nueva." }
+        "409": { description: "La identidad ya está aprobada: y no se puede revalidar (vigente, conservada, cubierta por el baúl o estado que no lo admite; `identidad_aprobada`), o hay una validación en curso (`validacion_en_curso`) o en flujo manual (`identidad_manual`)." }
         "422": { description: "El trámite está en 'aprobado', 'anulado' o 'revocado' (identidad no accionable)." }
         "429": { description: "Tope de reenvíos agotado, o en cooldown entre reenvíos." }
         "502": { description: "El proveedor de validación de identidad rechazó la solicitud." }
@@ -15214,6 +15102,11 @@ paths:
                         captureUrl: { type: string, nullable: true }
                         captureExpiresAt: { type: string, format: date-time, nullable: true }
                         esFlujoManual: { type: boolean }
+                        identidadVencida:
+                          type: boolean
+                          description: >-
+                            Bug #15279 — la identidad venció y se puede enviar una nueva. Sin intento posterior llega con
+                            validationId null y status "vencida" (se envía por partyRole + ordinal).
         "400": { description: "Falta el header X-Tenant-Id." }
         "401": { description: "No autenticado." }
         "403": { description: "Sin el permiso AdminTramiteReenviarValidacion." }
@@ -21176,6 +21069,159 @@ paths:
         "403": { description: "`network_scope_required` / `network_role_required` (forma `{ error }`), `family_permission_denied` o `family_forbidden`." }
         "404": { description: "`tramite_o_mensaje_no_encontrado`: fuera de la red, inexistente o hilo no permitido." }
 
+  /api/v1/tramites/envio-ot-masivo/vista-previa:
+    post:
+      operationId: EnvioOtMasivoVistaPrevia
+      tags: [Tramites, EnvioOtMasivo]
+      summary: Vista previa (solo lectura) del cambio masivo asignado -> entregado
+      description: >
+        HU #14910. Texto del lote que arma FLITO (`LOTE <clave> · destino=entregado · n=<N>` y una línea
+        `<Guid ProcedureInstance.Id>\t<radicado>` por trámite; `\r\n` y espacios extra tolerados). Un veredicto por línea;
+        NO consulta el RUNT, NO envía correos y NO escribe. Un trámite inexistente, de otra compañía, sin permiso de escritura
+        o de una familia sin lectura da `no_encontrado` sin distinguirlos. Errores de lote completo (400, sin veredictos):
+        `cabecera_invalida`, `destino_invalido`, `conteo_no_coincide`, `linea_invalida` y `linea_duplicada` (con `linea` =
+        número de línea del texto pegado, la cabecera es la 1). Sin tope de ítems (cuerpo hasta 64 MB). `tenantId` y
+        `compania` por ítem solo para el Super Admin.
+      x-required-permission: tramites.enviar-al-ot.masivo
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: header
+          name: X-Tenant-Id
+          required: false
+          description: Solo SuperAdmin; acota a una compañía (sin él, varias). Para el resto lo impone el JWT.
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EnvioOtMasivoTextoRequest" }
+      responses:
+        "200":
+          description: Vista previa.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoVistaPrevia" }
+        "400":
+          description: Error de lote completo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoError" }
+        "401":
+          description: Sin token válido.
+        "403":
+          description: Sin permiso tramites.enviar-al-ot.masivo.
+
+  /api/v1/tramites/envio-ot-masivo/lotes:
+    post:
+      operationId: EnvioOtMasivoCrearLote
+      tags: [Tramites, EnvioOtMasivo]
+      summary: Crea el lote y lo aplica en segundo plano (ítem por ítem, como «Enviar al OT»)
+      description: >
+        HU #14910. Re-evalúa los veredictos en el servidor; solo los `listo` quedan `pendiente`, el resto se guarda `omitido`
+        con su veredicto. La clave (LT-NNNN) es GLOBAL e idempotente: reenviarla con un lote dentro del alcance de quien
+        llama (su compañía, o cualquiera para el Super Admin) responde 200 con el mismo `batchId`; si el lote está fuera de
+        su alcance responde 409 `clave_en_uso` sin revelar nada de él. Un ítem ajeno nunca tumba el lote: es `no_encontrado`.
+        Solo el Super Admin arma lotes de varias compañías (cada ítem conserva el tenant de su trámite).
+      x-required-permission: tramites.enviar-al-ot.masivo
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/EnvioOtMasivoTextoRequest" }
+      responses:
+        "202":
+          description: Lote creado y en cola.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoLoteCreado" }
+        "200":
+          description: La clave ya existía dentro del alcance; mismo `batchId`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoLoteCreado" }
+        "400":
+          description: Error de lote completo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoError" }
+        "403":
+          description: Sin permiso tramites.enviar-al-ot.masivo.
+        "409":
+          description: "`clave_en_uso`."
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoError" }
+
+  /api/v1/tramites/envio-ot-masivo/lotes/{batchId}:
+    get:
+      operationId: EnvioOtMasivoGetLote
+      tags: [Tramites, EnvioOtMasivo]
+      summary: Estado y contadores del lote
+      x-required-permission: tramites.enviar-al-ot.masivo
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Estado del lote.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoEstadoLote" }
+        "403":
+          description: Sin permiso tramites.enviar-al-ot.masivo.
+        "404":
+          description: Lote inexistente o fuera del alcance.
+
+  /api/v1/tramites/envio-ot-masivo/lotes/{batchId}/items:
+    get:
+      operationId: EnvioOtMasivoListItems
+      tags: [Tramites, EnvioOtMasivo]
+      summary: Ítems del lote (paginado, filtrable por resultado)
+      x-required-permission: tramites.enviar-al-ot.masivo
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: page, schema: { type: integer, default: 1 } }
+        - { in: query, name: pageSize, schema: { type: integer, default: 50, maximum: 500 } }
+        - in: query
+          name: resultado
+          schema: { type: string, enum: [pendiente, entregado, entregado_advertencia, fallido, omitido] }
+      responses:
+        "200":
+          description: Página de ítems.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/EnvioOtMasivoItemsPagina" }
+        "400":
+          description: "`resultado_invalido`."
+        "403":
+          description: Sin permiso tramites.enviar-al-ot.masivo.
+        "404":
+          description: Lote inexistente o fuera del alcance.
+
+  /api/v1/tramites/envio-ot-masivo/lotes/{batchId}/reintentar:
+    post:
+      operationId: EnvioOtMasivoReintentar
+      tags: [Tramites, EnvioOtMasivo]
+      summary: Reintenta SOLO los ítems fallidos y reencola el lote
+      x-required-permission: tramites.enviar-al-ot.masivo
+      security:
+        - bearerAuth: []
+      parameters:
+        - { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "202":
+          description: "`{ batchId, estado, reintentados }`."
+        "403":
+          description: Sin permiso tramites.enviar-al-ot.masivo.
+        "404":
+          description: Lote inexistente o fuera del alcance.
+
 components:
   securitySchemes:
     bearerAuth:
@@ -21556,93 +21602,6 @@ components:
           type: string
           example: "No tienes alcance sobre este trámite: el cliente no está en tu asignación."
       required: [error, message]
-    EnvioOtMasivoTextoRequest:
-      type: object
-      required: [texto]
-      properties:
-        texto: { type: string, description: "Texto pegado: cabecera LOTE + una línea Guid<TAB>radicado por trámite." }
-    EnvioOtMasivoError:
-      type: object
-      properties:
-        error: { type: string }
-        detail: { type: string }
-        linea: { type: integer, nullable: true }
-    EnvioOtMasivoVistaPrevia:
-      type: object
-      properties:
-        lote:
-          type: object
-          properties:
-            clave: { type: string }
-            destino: { type: string }
-            declarados: { type: integer }
-            lineas: { type: integer }
-        resumen:
-          type: object
-          properties:
-            listo: { type: integer }
-            yaEntregado: { type: integer }
-            noAsignado: { type: integer }
-            firmaPendiente: { type: integer }
-            noEncontrado: { type: integer }
-            radicadoNoCoincide: { type: integer }
-        items:
-          type: array
-          items:
-            type: object
-            properties:
-              linea: { type: integer }
-              procedureInstanceId: { type: string, format: uuid }
-              radicado: { type: string }
-              estadoActual: { type: string, nullable: true }
-              veredicto: { type: string, enum: [listo, ya_entregado, no_asignado, firma_pendiente, no_encontrado, radicado_no_coincide] }
-              detalle: { type: string }
-              tenantId: { type: string, format: uuid, nullable: true, description: Solo Super Admin. }
-              compania: { type: string, nullable: true, description: Solo Super Admin. }
-    EnvioOtMasivoLoteCreado:
-      type: object
-      properties:
-        batchId: { type: string, format: uuid }
-        clave: { type: string }
-        total: { type: integer }
-        listos: { type: integer }
-        omitidos: { type: integer }
-        estado: { type: string, enum: [en_cola, en_proceso, terminado] }
-    EnvioOtMasivoEstadoLote:
-      type: object
-      properties:
-        batchId: { type: string, format: uuid }
-        clave: { type: string }
-        estado: { type: string, enum: [en_cola, en_proceso, terminado] }
-        total: { type: integer }
-        pendientes: { type: integer }
-        entregados: { type: integer }
-        entregadosConAdvertencia: { type: integer }
-        fallidos: { type: integer }
-        omitidos: { type: integer }
-        creadoPor: { type: string, format: uuid }
-        creadoEn: { type: string, format: date-time }
-        terminadoEn: { type: string, format: date-time, nullable: true }
-    EnvioOtMasivoItemsPagina:
-      type: object
-      properties:
-        items:
-          type: array
-          items:
-            type: object
-            properties:
-              linea: { type: integer }
-              procedureInstanceId: { type: string, format: uuid }
-              radicado: { type: string }
-              resultado: { type: string, enum: [pendiente, entregado, entregado_advertencia, fallido, omitido] }
-              codigo: { type: string, nullable: true }
-              detalle: { type: string, nullable: true }
-              procesadoEn: { type: string, format: date-time, nullable: true }
-              tenantId: { type: string, format: uuid, nullable: true, description: Solo Super Admin. }
-              compania: { type: string, nullable: true, description: Solo Super Admin. }
-        totalCount: { type: integer }
-        page: { type: integer }
-        pageSize: { type: integer }
     SessionPolicy:
       type: object
       required: [idleTimeoutMinutes, warnAfterMinutes]
@@ -27713,6 +27672,20 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ActorDto"
+        enlacesManuales:
+          type: array
+          nullable: true
+          description: >
+            Bug #15314. Solo en `PUT .../actors` cuando se corrigió el correo de una parte con validación manual abierta
+            (`manual_activo`, o `rechazado` con motivo): se emitió un enlace nuevo y el anterior dejó de valer. `null` en los demás casos.
+          items:
+            type: object
+            required: [rol, ordinal, validationId, enviado]
+            properties:
+              rol: { type: string, description: "comprador, vendedor o locatario" }
+              ordinal: { type: integer }
+              validationId: { type: string, format: uuid }
+              enviado: { type: boolean, description: false si el correo con el enlace nuevo no salió }
     ActorContactLookupResponse:
       type: object
       description: >
@@ -27739,8 +27712,9 @@ components:
       properties:
         outcome:
           type: string
-          enum: [ya_vigente, en_proceso, reusada, requiere_validacion, sin_actor]
+          enum: [ya_vigente, en_proceso, reusada, firma_baul, requiere_validacion, sin_actor, parte_no_valida_identidad, identidad_vencida]
           description: >
+            `identidad_vencida` (Bug #15279): venció por tiempo; no se envía nada automáticamente, decide el gestor.
             `ya_vigente`/`en_proceso`: el trámite ya tiene una validación utilizable. `reusada`: se clonó
             una validación vigente de la persona. `requiere_validacion`: no hay vigente → enviar a validar.
             `sin_actor`: la parte aún no tiene actor con documento.
@@ -27832,6 +27806,15 @@ components:
         email: { type: string, format: email }
     BiometricValidationDto:
       type: object
+      x-bug-15279: >
+        `vencidaPorTiempoAt` (date-time|null): fin de vigencia de una aprobación ya vencida. La bitácora de la validación
+        añade las etapas derivadas `identidad_aprobada` (solo si faltaba) e `identidad_vencida` (con `conservaFirma`), también
+        las de validaciones anteriores de la misma persona y parte en el trámite (con `validacionAnteriorId`); el
+        detalle del trámite añade eventos `identidad_vencida` (`partyRole`, `persona`, `aprobadaAt`, `conservaFirma`) y el
+        historial de estados una modificación «Identidad vencida».
+        `identidadVencida` (boolean): la identidad de esa persona venció en este trámite. La respuesta del listado trae
+        además `identidadVencidaActores: [{ parte, documento, ordinal }]`. La validación nueva se inicia con
+        `POST /api/v1/tramites/instances/{id}/biometric` (borrador/subsanación, sin permiso de administración).
       required: [id, status, intentos, maxIntentos, expiresAt, expired, provider]
       properties:
         id: { type: string, format: uuid }
@@ -28110,6 +28093,11 @@ components:
           description: >
             Días calendario restantes de vigencia (0 = vencida). Se calcula al vuelo contra HOY, no se
             persiste. Null si no hay aprobación (HU #10350).
+        puedeRevalidar:
+          type: boolean
+          description: >
+            Bug #15279 — aprobada vencida, sin firma conservada y en borrador, subsanación, preparado, preasignación
+            o asignado. Se reenvía con `POST /api/v1/admin/tramites/{instanceId}/validaciones-identidad/{validationId}/reenviar`.
         linkedProcedures:
           type: array
           description: >
@@ -28197,6 +28185,11 @@ components:
         rondas:
           type: integer
           description: Ronda vigente (1 + reenvíos). No son los intentos del enlace.
+        puedeRevalidar:
+          type: boolean
+          description: >
+            Bug #15279 — aprobada vencida, sin firma conservada y en borrador, subsanación, preparado, preasignación
+            o asignado. Se reenvía con `POST /api/v1/admin/tramites/{instanceId}/validaciones-identidad/{validationId}/reenviar`.
         rondasMaximas:
           type: integer
           description: Máximo de rondas configurado.
@@ -28494,6 +28487,11 @@ components:
           description: >
             true si el cambio de correo disparó el reenvío automático (D8); false si solo cambió
             el nombre (o ningún dato de contacto).
+        enlaceManualEnviado:
+          type: boolean
+          nullable: true
+          description: >
+            Bug #15314. Solo en validación manual cuando se emitió un enlace nuevo: true si el correo salió. Null en los demás casos.
 
     ActivarIdentidadManualResult:
       type: object
@@ -28705,6 +28703,11 @@ components:
             true = el proveedor Kyverum falló de forma transitoria y la validación quedó encolada
             para reintento automático (estado pendiente_envio, HTTP 202). El reenvío YA consumió
             cupo del tope (D10) aunque el envío no se completó.
+        enlaceManualEnviado:
+          type: boolean
+          nullable: true
+          description: >
+            Bug #15314. Solo en validación manual (captureUrl viene vacío): true si el correo con el enlace nuevo salió. Null en los demás casos.
 
     KyverumWebhookPayload:
       type: object
@@ -30495,6 +30498,93 @@ components:
           type: array
           items: { $ref: "#/components/schemas/ProcedureMessageItem" }
       required: [procedureInstanceId, referenceNumber, thread, maxCharacters, canPublish, readOnly, counterpartHasRecipients, availableThreads, messages]
+    EnvioOtMasivoTextoRequest:
+      type: object
+      required: [texto]
+      properties:
+        texto: { type: string, description: "Texto pegado: cabecera LOTE + una línea Guid<TAB>radicado por trámite." }
+    EnvioOtMasivoError:
+      type: object
+      properties:
+        error: { type: string }
+        detail: { type: string }
+        linea: { type: integer, nullable: true }
+    EnvioOtMasivoVistaPrevia:
+      type: object
+      properties:
+        lote:
+          type: object
+          properties:
+            clave: { type: string }
+            destino: { type: string }
+            declarados: { type: integer }
+            lineas: { type: integer }
+        resumen:
+          type: object
+          properties:
+            listo: { type: integer }
+            yaEntregado: { type: integer }
+            noAsignado: { type: integer }
+            firmaPendiente: { type: integer }
+            noEncontrado: { type: integer }
+            radicadoNoCoincide: { type: integer }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              linea: { type: integer }
+              procedureInstanceId: { type: string, format: uuid }
+              radicado: { type: string }
+              estadoActual: { type: string, nullable: true }
+              veredicto: { type: string, enum: [listo, ya_entregado, no_asignado, firma_pendiente, no_encontrado, radicado_no_coincide] }
+              detalle: { type: string }
+              tenantId: { type: string, format: uuid, nullable: true, description: Solo Super Admin. }
+              compania: { type: string, nullable: true, description: Solo Super Admin. }
+    EnvioOtMasivoLoteCreado:
+      type: object
+      properties:
+        batchId: { type: string, format: uuid }
+        clave: { type: string }
+        total: { type: integer }
+        listos: { type: integer }
+        omitidos: { type: integer }
+        estado: { type: string, enum: [en_cola, en_proceso, terminado] }
+    EnvioOtMasivoEstadoLote:
+      type: object
+      properties:
+        batchId: { type: string, format: uuid }
+        clave: { type: string }
+        estado: { type: string, enum: [en_cola, en_proceso, terminado] }
+        total: { type: integer }
+        pendientes: { type: integer }
+        entregados: { type: integer }
+        entregadosConAdvertencia: { type: integer }
+        fallidos: { type: integer }
+        omitidos: { type: integer }
+        creadoPor: { type: string, format: uuid }
+        creadoEn: { type: string, format: date-time }
+        terminadoEn: { type: string, format: date-time, nullable: true }
+    EnvioOtMasivoItemsPagina:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              linea: { type: integer }
+              procedureInstanceId: { type: string, format: uuid }
+              radicado: { type: string }
+              resultado: { type: string, enum: [pendiente, entregado, entregado_advertencia, fallido, omitido] }
+              codigo: { type: string, nullable: true }
+              detalle: { type: string, nullable: true }
+              procesadoEn: { type: string, format: date-time, nullable: true }
+              tenantId: { type: string, format: uuid, nullable: true, description: Solo Super Admin. }
+              compania: { type: string, nullable: true, description: Solo Super Admin. }
+        totalCount: { type: integer }
+        page: { type: integer }
+        pageSize: { type: integer }
     VehicleTariffClass:
       type: object
       properties:
