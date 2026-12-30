@@ -26,6 +26,7 @@ import {
 } from './primitivos';
 import { DETALLE_GREEN, DETALLE_GOLD, DETALLE_RED, DETALLE_GREY } from './detalle-visual';
 import { actorsOrderedByOrdinal } from '@/lib/tramites/ownership-share';
+import { IDENTIDAD_VENCIDA_LABEL, parteConIdentidadVencida } from '@/lib/tramites/tramites-row-labels';
 
 /**
  * Sección «Actores» del modal de detalle (Frente C, `ActorCard` + `Paso2` de la propuesta).
@@ -76,10 +77,18 @@ const FIRMA_SOFT: Record<FirmaParteEstado, { label: string; color: string }> = {
   rechazado: { label: 'Rechazado', color: DETALLE_RED },
 };
 
-function FirmaEstadoSoft({ estado }: { estado: FirmaParteEstado | null | undefined }) {
-  const meta = estado
-    ? FIRMA_SOFT[estado]
-    : { label: 'Sin registrar', color: DETALLE_GREY };
+function FirmaEstadoSoft({
+  estado,
+  identidadVencida,
+}: {
+  estado: FirmaParteEstado | null | undefined;
+  identidadVencida?: boolean;
+}) {
+  const meta = !estado
+    ? { label: 'Sin registrar', color: DETALLE_GREY }
+    : estado === 'pendiente' && identidadVencida
+      ? { label: IDENTIDAD_VENCIDA_LABEL, color: DETALLE_GOLD }
+      : FIRMA_SOFT[estado];
   return <DetalleBadgeSoft text={meta.label} color={meta.color} />;
 }
 
@@ -130,11 +139,13 @@ function ActorCard({
   titulo,
   actor,
   firmaEstado,
+  identidadVencida,
   mostrarFirma,
 }: {
   titulo: string;
   actor: ProcedureActor;
   firmaEstado: FirmaParteEstado | null | undefined;
+  identidadVencida?: boolean;
   /** `false` en los copropietarios agregados (2..4): el badge de firma es un dato por lado. */
   mostrarFirma: boolean;
 }) {
@@ -144,7 +155,7 @@ function ActorCard({
       tituloAzul
       accion={
         <div className="flex items-center gap-1.5">
-          {mostrarFirma ? <FirmaEstadoSoft estado={firmaEstado} /> : null}
+          {mostrarFirma ? <FirmaEstadoSoft estado={firmaEstado} identidadVencida={identidadVencida} /> : null}
           {actor.porcentaje != null ? <PorcentajeSoft porcentaje={actor.porcentaje} /> : null}
         </div>
       }
@@ -301,6 +312,7 @@ export function TramiteDetalleActores({ instanceId, tenantId, item }: SeccionDet
           titulo={vendedores.length > 1 ? `${COPY.A01} ${ordinal}` : COPY.A01}
           actor={actor}
           firmaEstado={item.firmaVendedorEstado}
+          identidadVencida={parteConIdentidadVencida(item, 'vendedor')}
           mostrarFirma={ordinal === 1}
         />
       ))}
@@ -310,6 +322,7 @@ export function TramiteDetalleActores({ instanceId, tenantId, item }: SeccionDet
           titulo={compradores.length > 1 ? `Comprador ${ordinal}` : 'Comprador'}
           actor={actor}
           firmaEstado={item.firmaCompradorEstado}
+          identidadVencida={parteConIdentidadVencida(item, 'comprador')}
           mostrarFirma={ordinal === 1}
         />
       ))}

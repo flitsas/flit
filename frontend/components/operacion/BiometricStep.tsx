@@ -39,6 +39,7 @@ import type {
 
 import { formatFechaHora } from '@/lib/format/date';
 import { MANUAL_ESTADO_META } from '@/lib/identity/manual-flow';
+import { IDENTIDAD_VENCIDA_LABEL } from '@/lib/tramites/tramites-row-labels';
 interface Props {
 
   instanceId: string | null;
@@ -163,6 +164,9 @@ function parteBadge(
   if (vaultCovered) {
     return { label: 'Cubierto por firma del baúl', tone: 'success' };
   }
+  if (identidadAprobadaVencida(validation)) {
+    return { label: IDENTIDAD_VENCIDA_LABEL, tone: 'warning' };
+  }
   if (!validation) {
     // Prototipo ValidacionCard: "Pendiente" (warn). Misma condición: sin fila biométrica aún.
     return { label: 'Pendiente', tone: 'warning' };
@@ -179,6 +183,11 @@ function parteBadge(
     return { label: ESTADO_LABEL.aprobado, tone: ESTADO_TONE.aprobado };
   }
   return { label: ESTADO_LABEL[validation.status], tone: ESTADO_TONE[validation.status] };
+}
+
+/** Bug #15279 — aprobada que el servidor marca vencida: no es «Firma OK». */
+function identidadAprobadaVencida(validation: BiometricValidation | null): boolean {
+  return validation?.status === 'aprobado' && validation.identidadVencida === true;
 }
 
 /** Formatea una fecha ISO a un texto legible (es-CO). Devuelve el ISO crudo si no parsea. */
@@ -675,7 +684,25 @@ function ParteBlock({
     !validation.expired;
 
   const actionView =
-    estado === 'aprobado' ? (
+    identidadAprobadaVencida(validation) ? (
+      // Bug #15279 — ya no sirve: el gestor decide enviar una nueva (nunca se envía sola).
+      <div className="space-y-2">
+        <p className="text-xs font-medium" style={{ color: 'var(--foreground)' }}>
+          La identidad venció y el trámite quedó sin firma.
+        </p>
+        <StartAction
+          parte={parte}
+          instanceId={instanceId}
+          provider={provider}
+          // El contrato pide los datos de la persona aunque sea la única de su parte.
+          subject={actor ? subjectForActor(actor) : undefined}
+          actorEmail={actor?.email}
+          label="Enviar validación nueva"
+          directo
+          onStarted={onChanged}
+        />
+      </div>
+    ) : estado === 'aprobado' ? (
       <VerifiedView validation={validation!} />
     ) : enProcesoConEnlace ? (
       <KyverumPendingIntro validation={validation!} instanceId={instanceId} onChanged={onChanged} />
@@ -785,6 +812,9 @@ function biometricStateBadge(
   }
   if (!validation) {
     return { label: 'Pendiente de validación', tone: 'warning' };
+  }
+  if (identidadAprobadaVencida(validation)) {
+    return { label: IDENTIDAD_VENCIDA_LABEL, tone: 'warning' };
   }
   if (validation.expired) {
     return { label: ESTADO_LABEL.expirado, tone: ESTADO_TONE.expirado };
@@ -1329,6 +1359,7 @@ function StartAction({
   actorEmail,
   subject,
   variant = 'primary',
+  directo = false,
 }: {
   parte: BiometricParte;
   instanceId: string | null;
@@ -1350,7 +1381,11 @@ function StartAction({
    * gestor puede confundir "reenviar de nuevo sobre una en curso" con "iniciar la primera".
    */
   variant?: 'primary' | 'secondary';
+  /** Bug #15279 — identidad vencida: el botón envía sin cuadro de confirmación. */
+  directo?: boolean;
 }) {
+  // Contra doble clic: se libera solo si el envío falla.
+  const enviandoRef = useRef(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -1369,7 +1404,8 @@ function StartAction({
     label ?? (isKyverum ? 'Validar identidad' : 'Simular validación de identidad');
 
   const doStart = async () => {
-    if (!instanceId) return;
+    if (!instanceId || enviandoRef.current) return;
+    enviandoRef.current = true;
     setError(null);
     setConflictMsg(null);
     setSubmitting(true);
@@ -1400,6 +1436,7 @@ function StartAction({
             : 'Ya hay una validación en curso para esta persona. No se envió un correo nuevo.',
         );
       } else {
+        enviandoRef.current = false;
         setError(
           err instanceof Error ? err.message : 'No se pudo iniciar la validación.',
         );
@@ -1412,7 +1449,8 @@ function StartAction({
   const handleStart = () => {
     if (!instanceId) return;
     // AC3 — confirmación solo en disparadores con UI (no en el auto del wizard).
-    setConfirmOpen(true);
+    if (directo) void doStart();
+    else setConfirmOpen(true);
   };
 
   // En solo lectura no se inicia: solo se informa que la identidad quedó pendiente.

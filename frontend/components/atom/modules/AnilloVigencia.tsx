@@ -18,8 +18,11 @@ const TITULO: Record<Exclude<EstadoVigencia, "vencida">, string> = {
 export function AnilloVigencia({
   vigencia,
   respuesta,
+  vencioEn,
 }: {
   vigencia: Vigencia;
+  /** Bug #15279 — fecha y hora del vencimiento, la misma del hito «Identidad vencida» del historial. */
+  vencioEn?: string | null;
   /** El aviso del estado: cuando ya venció, dice por qué y qué hacer. */
   respuesta: RespuestaValidacion;
 }) {
@@ -28,7 +31,7 @@ export function AnilloVigencia({
   const vencida = estado === "vencida";
   const porcentaje = vencida ? 0 : Math.min(100, Math.max(3, Math.round((dias / VIGENCIA_DIAS) * 100)));
   const titulo = vencida ? respuesta.titulo : TITULO[estado];
-  const texto = vencida ? `${respuesta.texto} Venció el ${fecha}.` : `La identidad está validada. Sirve hasta el ${fecha}.`;
+  const texto = vencida ? `${respuesta.texto} Venció el ${vencioEn || fecha}.` : `La identidad está validada. Sirve hasta el ${fecha}.`;
 
   return (
     <div

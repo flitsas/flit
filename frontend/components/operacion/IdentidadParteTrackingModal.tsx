@@ -52,6 +52,8 @@ export function IdentidadParteTrackingModal({
   const actorDocumento = actor?.numeroDocumento ?? '';
   const [validations, setValidations] = useState<BiometricValidation[]>([]);
   const [firmaBaul, setFirmaBaul] = useState(false);
+  // Bug #15279 — la parte tiene una aprobada vencida: nunca decir «no se ha iniciado».
+  const [vencida, setVencida] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -68,6 +70,11 @@ export function IdentidadParteTrackingModal({
           tenantId ?? undefined,
         );
         if (cancelled) return;
+        setVencida(
+          (res.identidadVencidaActores ?? []).some(
+            (a) => a.parte === parte && (actorOrdinal === null || a.ordinal === actorOrdinal),
+          ),
+        );
         const deLaParte = (res.validations ?? []).filter((v) =>
           parte === 'comprador'
             ? v.partyRole === null || v.partyRole === 'comprador'
@@ -96,6 +103,7 @@ export function IdentidadParteTrackingModal({
           );
           setValidations([]);
           setFirmaBaul(false);
+          setVencida(false);
         }
       } finally {
         if (!cancelled) setLoading(false);
@@ -110,9 +118,22 @@ export function IdentidadParteTrackingModal({
   // Solo las validaciones con bitácora. El filtro mira el proveedor, pero eso NO llega a pantalla:
   // lo que se pinta es la lectura humana, que no lo nombra en ningún sitio.
   const conBitacora = useMemo(
-    () => validations.filter((v) => v.provider === KYVERUM || v.provider === MANUAL),
+    () => validations.filter((v) => v.provider === KYVERUM || v.provider === MANUAL || v.identidadVencida),
     [validations],
   );
+
+  // Bug #15279 — una tarjeta por persona (copropietarios sin actor elegido), lo más reciente primero.
+  const porPersona = useMemo(() => {
+    const grupos = new Map<string, BiometricValidation[]>();
+    const momento = (v: BiometricValidation) => Date.parse(v.createdAt ?? '') || 0;
+    for (const v of [...conBitacora].sort((a, b) => momento(b) - momento(a))) {
+      const clave = v.documentNumber?.trim() || v.id;
+      const grupo = grupos.get(clave);
+      if (grupo) grupo.push(v);
+      else grupos.set(clave, [v]);
+    }
+    return [...grupos.entries()];
+  }, [conBitacora]);
 
   const title = actor
     ? `Validación de identidad · ${rotulo} · ${actor.nombre}`
@@ -135,12 +156,24 @@ export function IdentidadParteTrackingModal({
         />
       ) : null}
       {!loading && !error && !firmaBaul && conBitacora.length === 0 ? (
-        <SeccionVacia mensaje={`Todavía no se ha iniciado la validación de identidad de ${sujeto}.`} />
+        <SeccionVacia
+          mensaje={
+            vencida
+              ? `La identidad de ${sujeto} venció. Hace falta una validación nueva.`
+              : `Todavía no se ha iniciado la validación de identidad de ${sujeto}.`
+          }
+        />
       ) : null}
       {!loading && !error && conBitacora.length > 0 ? (
         <div className="space-y-3">
-          {conBitacora.map((v) => (
-            <IdentidadLecturaHumana key={v.id} validation={v} rolLabel={rotulo} tenantId={tenantId} />
+          {porPersona.map(([clave, grupo]) => (
+            <IdentidadLecturaHumana
+              // La actual en la clave: si llega una validación nueva, la tarjeta vuelve a pedir su bitácora.
+              key={`${clave}-${grupo[0]!.id}`}
+              validations={grupo}
+              rolLabel={rotulo}
+              tenantId={tenantId}
+            />
           ))}
         </div>
       ) : null}

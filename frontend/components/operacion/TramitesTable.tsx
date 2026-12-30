@@ -99,6 +99,9 @@ import { nombreArchivoTramites, selloDeArchivo } from './tramites-export';
 import { tramitesExportFields } from '@/lib/tramites/tramites-table-columns';
 import {
   FIRMA_TEXTO,
+  firmaTexto,
+  parteConIdentidadVencida,
+  IDENTIDAD_VENCIDA_LABEL,
   digitoPlacaLabelDeFila,
   FUENTE_LABEL,
   marcasDe,
@@ -254,6 +257,15 @@ function asyncStatus(item: InstanceSummary): { chip: Chip; ready: boolean; ayuda
       chip: { label: 'Validación rechazada', bg: 'var(--badge-danger-bg)', color: 'var(--destructive)', border: 'var(--badge-danger-border)' },
       ready: false,
       ayuda: AYUDA_NO_TERMINALES,
+    };
+  }
+
+  // Bug #15279 — la identidad estuvo aprobada pero venció: ni «validada» ni «lista para radicar».
+  if (item.identidadVencida) {
+    return {
+      chip: { label: IDENTIDAD_VENCIDA_LABEL, bg: 'var(--badge-warning-bg)', color: 'var(--badge-warning-fg)', border: 'var(--badge-warning-border)' },
+      ready: false,
+      ayuda: 'La identidad aprobada venció y el trámite quedó sin firma. Usa «Reenviar validación».',
     };
   }
 
@@ -2812,6 +2824,7 @@ function ActorCell({
   actores,
   rotulo,
   estado,
+  identidadVencida,
   onOpenTracking,
   onOpenTrackingActor,
   desplegado = false,
@@ -2828,6 +2841,8 @@ function ActorCell({
   rotulo: string;
   /** `null` = la parte YA está en la fila pero aún no tiene acreditación; se dice, no se calla. */
   estado?: FirmaParteEstado | null;
+  /** Bug #15279 — la parte está pendiente porque su identidad venció. */
+  identidadVencida?: boolean;
   /** Click en la acreditación → modal de tracking de identidad de esta parte. */
   onOpenTracking?: () => void;
   /**
@@ -2853,9 +2868,9 @@ function ActorCell({
   const valor = estado ? (
     <span
       className="whitespace-nowrap text-xs font-semibold"
-      style={{ color: FIRMA_TEXTO[estado].color }}
+      style={{ color: firmaTexto(estado, identidadVencida).color }}
     >
-      {FIRMA_TEXTO[estado].label}
+      {firmaTexto(estado, identidadVencida).label}
     </span>
   ) : (
     <span className="whitespace-nowrap text-xs text-muted-foreground">
@@ -3437,6 +3452,7 @@ function TramiteRow({
         onToggleDesplegado={() => alternarPropietarios('vendedor')}
         rotulo="Vendedor"
         estado={item.firmaVendedorEstado}
+        identidadVencida={parteConIdentidadVencida(item, 'vendedor')}
         onOpenTracking={() =>
           onOpenIdentidadTracking({ item, parte: 'vendedor', rotulo: 'Vendedor' })
         }
@@ -3459,6 +3475,7 @@ function TramiteRow({
         onToggleDesplegado={() => alternarPropietarios('comprador')}
         rotulo="Comprador"
         estado={item.firmaCompradorEstado}
+        identidadVencida={parteConIdentidadVencida(item, 'comprador')}
         onOpenTracking={() =>
           onOpenIdentidadTracking({ item, parte: 'comprador', rotulo: 'Comprador' })
         }

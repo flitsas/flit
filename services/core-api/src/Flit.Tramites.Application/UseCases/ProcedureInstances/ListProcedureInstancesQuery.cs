@@ -133,7 +133,10 @@ public sealed record InstanceSummaryDto(
     string? PlateDigitoPreferido = null,
     bool? PlateDigitoDeclarado = null,
     string? Clase = null,
-    bool? PlacaRutaCorta = null);
+    bool? PlacaRutaCorta = null,
+                                              // Bug #15279 — sin firma porque la identidad venció y se puede reenviar la validación.
+    bool IdentidadVencida = false,
+    IReadOnlyList<string>? PartesIdentidadVencida = null);
 
 /// <summary>
 /// ADR-0053 — un propietario de un lado en el listado: su nombre y cómo está acreditado
@@ -255,6 +258,9 @@ public sealed class ListProcedureInstancesHandler(
             .Select(e =>
             {
                 var baulDeE = baulPorTramite.TryGetValue(e.Id, out var baulCopiado) ? baulCopiado : firmaBaul;
+                var cubiertos = IdentityApprovalResolver.ApprovedActorsFromKeys(
+                        e, identidadKeys, now, baulDeE, protegidasKeys, salidas.TryGetValue(e.Id, out var salidaActores) ? salidaActores : null,
+                        aprobaciones.TryGetValue(e.Id, out var salidaActoresAprobacion) ? salidaActoresAprobacion : null);
                 return ToSummary(
                     e,
                     IdentityApprovalResolver.ApprovedPartiesFromKeys(
@@ -268,10 +274,9 @@ public sealed class ListProcedureInstancesHandler(
                     revocacionesActivas.GetValueOrDefault(e.Id),
                     exentas.Contains(e.Id),
                     // ADR-0053 — misma comprobación, actor por actor, para el desplegable de copropietarios.
-                    IdentityApprovalResolver.ApprovedActorsFromKeys(
-                        e, identidadKeys, now, baulDeE, protegidasKeys, salidas.TryGetValue(e.Id, out var salidaActores) ? salidaActores : null,
-                        aprobaciones.TryGetValue(e.Id, out var salidaActoresAprobacion) ? salidaActoresAprobacion : null),
-                    quipuxEstados.GetValueOrDefault(e.Id));
+                    cubiertos,
+                    quipuxEstados.GetValueOrDefault(e.Id),
+                    IdentidadVencidaRevalidacion.PartesVencidas(e, cubiertos, now));
             })
             .ToList();
     }
@@ -386,7 +391,8 @@ public sealed class ListProcedureInstancesHandler(
         string? revocationRequestStatus = null,
         bool firmaExenta = false,
         IReadOnlySet<ProcedureInstanceActor>? actoresAprobados = null,
-        QuipuxMarcaListado? quipuxMarca = null)
+        QuipuxMarcaListado? quipuxMarca = null,
+        IReadOnlyList<string>? partesVencidas = null)
     {
         var fv = e.FieldValues.ToDictionary(f => f.FieldKey, f => f.ValueText, StringComparer.OrdinalIgnoreCase);
         // ADR-0053 — un lado puede tener hasta 4 propietarios. Se ordena por `Ordinal` para que el
@@ -475,7 +481,10 @@ public sealed class ListProcedureInstancesHandler(
             PlateDigitoPreferido: preferenciaPlaca.Digito,
             PlateDigitoDeclarado: preferenciaPlaca.Declarado,
             Clase: preferenciaPlaca.Clase,
-            PlacaRutaCorta: preferenciaPlaca.RutaCorta);
+            PlacaRutaCorta: preferenciaPlaca.RutaCorta,
+            // Bug #15279 — un trámite exento de firma no se marca.
+            IdentidadVencida: !firmaExenta && partesVencidas is { Count: > 0 },
+            PartesIdentidadVencida: firmaExenta ? [] : partesVencidas ?? []);
     }
 
     /// <summary>

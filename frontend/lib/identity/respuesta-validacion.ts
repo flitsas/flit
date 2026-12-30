@@ -8,6 +8,8 @@ import type { BiometricValidation } from "@/lib/api/types/procedure-runtime";
 
 export interface AccionesDisponibles {
   enviarEnlace: boolean;
+  /** Bug #15279 — identidad vencida con el trámite sin firma: la acción es «Reenviar validación». */
+  revalidar?: boolean;
   validacionManual: boolean;
   regenerarEnlace: boolean;
   /** Puede abrir la validación en «Validaciones manuales» para revisarla. */
@@ -39,6 +41,19 @@ export function respuestaDeValidacion(
 ): RespuestaValidacion {
   const manual = v.provider === "manual";
   if (v.status === "aprobado") {
+    // Bug #15279 — manda sobre la vigencia calculada aquí: el servidor sabe que venció para el trámite.
+    if (a.revalidar) {
+      return {
+        tono: "warning",
+        titulo: "La identidad venció",
+        texto: unir(
+          "El trámite quedó sin firma.",
+          a.validacionManual
+            ? "Puedes reenviar la validación o hacer la validación manual."
+            : "Puedes reenviar la validación.",
+        ),
+      };
+    }
     if (v.vencidaPorAdminAt) {
       return {
         tono: "warning",

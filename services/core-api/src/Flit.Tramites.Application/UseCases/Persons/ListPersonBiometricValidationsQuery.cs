@@ -73,6 +73,9 @@ public sealed record PersonBiometricValidationDto : BiometricValidationDto
 
     /// <summary>Bug #15224 — hasta cuándo vale la aprobación (solo aprobadas); alimenta el contador del detalle.</summary>
     public DateTimeOffset? VigenciaHasta { get; init; }
+
+    /// <summary>Bug #15279 — vencida, sin firma conservada y en un estado que admite revalidar.</summary>
+    public bool PuedeRevalidar { get; init; }
 }
 
 public sealed class ListPersonBiometricValidationsHandler(IProcedureInstanceRepository repo)
@@ -115,7 +118,13 @@ public sealed class ListPersonBiometricValidationsHandler(IProcedureInstanceRepo
             if (fila.EvaluarRecuperacionKyverum() != RecuperacionKyverumElegibilidad.ElegibleMezclada
                 && await KyverumIdPrevioResolver.EsSoloManualAsync(repo, fila, ct))
                 soloManual.Add(fila.Id);
-        var dtos = rows.Select(v => Enrich(v, now, linked, previos.GetValueOrDefault(v.Id), soloManual.Contains(v.Id))).ToList();
+        var revalidables = await ListTenantBiometricValidationsHandler.RevalidablesAsync(repo, rows, now, ct);
+        var dtos = rows
+            .Select(v => Enrich(v, now, linked, previos.GetValueOrDefault(v.Id), soloManual.Contains(v.Id)) with
+            {
+                PuedeRevalidar = ListTenantBiometricValidationsHandler.PuedeRevalidar(v, revalidables, now),
+            })
+            .ToList();
         var name = rows.Count > 0 ? rows[0].Name : null;
 
         return (new PersonBiometricValidationsResponse(

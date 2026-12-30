@@ -883,6 +883,8 @@ internal static class ProcedureInstanceEndpoints
                 // Bug #13194 (P4, D2) — gate de firma: no se envía al OT un trámite sin firmar.
                 TramiteEstadoErrores.FirmaPendiente => FirmaPendienteProblem.Crear(
                     TramiteEstadoErrores.FirmaPendiente, null, bloqueoFirma.PartesSinFirma),
+                TramiteEstadoErrores.IdentidadVencida => FirmaPendienteProblem.Crear(
+                    TramiteEstadoErrores.IdentidadVencida, null, bloqueoFirma.PartesSinFirma),
                 EnviarAlOtHandler.SoatNoVigente => Results.Problem(
                     statusCode: 409, title: EnviarAlOtHandler.SoatNoVigente,
                     detail: "El RUNT no reporta un SOAT vigente para el vehículo. La compañía tiene "

@@ -148,10 +148,10 @@ public sealed class EnsureIdentityHandlerTests
     }
 
     [Fact]
-    public async Task Handle_AprobadaVencidaEnTramite_VuelveARequerirValidacion()
+    public async Task Handle_AprobadaVencidaEnTramite_AvisaVencidaSinPedirEnvio()
     {
-        // Una aprobación vencida en el propio trámite NO cuenta como vigente → si tampoco hay otra
-        // vigente en el tenant, requiere nueva validación (apalanca la regla de los 30 días).
+        // Bug #15279 — una aprobación vencida no cuenta como vigente, pero tampoco se renueva sola: el desenlace es
+        // identidad_vencida (el front solo dispara con requiere_validacion) y decide el gestor.
         var ct = TestContext.Current.CancellationToken;
         var instance = MatriculaConComprador();
         instance.BiometricValidations.Add(
@@ -163,7 +163,7 @@ public sealed class EnsureIdentityHandlerTests
         var (result, error) = await _sut.HandleAsync(instance.Id, TenantId, "comprador", ct: ct);
 
         error.Should().BeNull();
-        result!.Outcome.Should().Be(EnsureIdentityOutcomes.RequiereValidacion);
+        result!.Outcome.Should().Be(EnsureIdentityOutcomes.IdentidadVencida);
     }
 
     [Fact]
