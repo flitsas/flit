@@ -181,6 +181,7 @@ internal static class ApiEndpoints
         app.MapConsultationEndpoints();
         app.MapTramitesCommercialEndpoints();
         app.MapCotizacionTramiteEndpoints(); // HU #15304 a #15306 (Épica #15203) — cotización del trámite
+        app.MapConciliacionCotizacionEndpoints(); // HU #15312 (Épica #15203) — conciliación con la factura del organismo (SuperAdmin)
         app.MapTramitesPreflightEndpoints();
         app.MapTramitesRnmcEndpoints();
         app.MapTramitesWizardEndpoints();

@@ -224,6 +224,30 @@ public sealed class CotizacionTramitePostgresTests(PostgresDatabaseFixture fixtu
     }
 
     [PostgresFact]
+    public async Task CF2_SiElCommitAnteriorTerminaMientrasElReintentoEspera_NoEsConflicto()
+    {
+        await HierarchyScenario.SeedAsync(Fixture);
+        var nueva = Cotizacion(Empresa, Tramite);
+        await using var anterior = NewContext();
+        await using var tx = await anterior.Database.BeginTransactionAsync(Ct);
+        await anterior.Database.ExecuteSqlAsync($"SELECT 1 FROM tramites.procedure_instances WHERE id = {Tramite} FOR UPDATE", Ct);
+        anterior.ProcedureInstanceQuotes.Add(nueva);
+        await anterior.SaveChangesAsync(Ct);
+        await anterior.Database.ExecuteSqlAsync($"UPDATE tramites.procedure_instances SET status = 'preparado' WHERE id = {Tramite}", Ct);
+
+        var reintento = GuardarAsync(nueva, null);
+        const string detenidas =
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FOR NO KEY UPDATE%'";
+        for (var i = 0; i < 750 && await EscalarAsync<long>(detenidas) == 0; i++)
+            await Task.Delay(20, Ct);
+        (await EscalarAsync<long>(detenidas)).Should().Be(1, "el reintento espera al intento anterior");
+        await tx.CommitAsync(Ct);
+
+        (await reintento).Should().Be(CotizacionGuardado.Guardada, "es la misma cotización, aunque el trámite ya cambió de estado");
+        (await EscalarAsync<long>($"SELECT count(*) FROM tramites.procedure_instance_quotes WHERE procedure_instance_id = '{Tramite}'")).Should().Be(1);
+    }
+
+    [PostgresFact]
     public async Task HU15306_AC1_SeCongelaPorCualquierCamino_YSoloRecotizaAlVolverABorrador()
     {
         await HierarchyScenario.SeedAsync(Fixture);

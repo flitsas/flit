@@ -14241,6 +14241,109 @@ namespace Flit.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceQuoteReconciliation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<long>("DifferenceCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("difference_cop");
+
+                    b.Property<long>("InvoiceAmountCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("invoice_amount_cop");
+
+                    b.Property<bool>("IsCurrent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_current");
+
+                    b.Property<Guid>("ProcedureInstanceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("procedure_instance_id");
+
+                    b.Property<Guid>("QuoteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quote_id");
+
+                    b.Property<long>("QuotedOrganismAmountCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("quoted_organism_amount_cop");
+
+                    b.Property<DateTimeOffset>("ReconciledAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reconciled_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("ReconciledBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reconciled_by");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_procedure_instance_quote_reconciliations");
+
+                    b.HasIndex("QuoteId")
+                        .HasDatabaseName("ix_procedure_instance_quote_reconciliations_quote");
+
+                    b.HasIndex("TenantId", "ProcedureInstanceId", "ReconciledAt")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_procedure_instance_quote_reconciliations_tenant_instance");
+
+                    b.HasIndex(new[] { "ProcedureInstanceId" }, "ix_procedure_instance_quote_reconciliations_instance")
+                        .HasDatabaseName("ix_procedure_instance_quote_reconciliations_instance");
+
+                    b.HasIndex(new[] { "ProcedureInstanceId" }, "uq_procedure_instance_quote_reconciliations_current")
+                        .IsUnique()
+                        .HasDatabaseName("uq_procedure_instance_quote_reconciliations_current")
+                        .HasFilter("is_current");
+
+                    b.ToTable("procedure_instance_quote_reconciliations", "tramites", t =>
+                        {
+                            t.ExcludeFromMigrations();
+
+                            t.HasTrigger("tr_procedure_instance_quote_reconciliations_audit");
+
+                            t.HasTrigger("tr_procedure_instance_quote_reconciliations_immutable");
+
+                            t.HasTrigger("tr_procedure_instance_quote_reconciliations_row_version");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceRejectionReason", b =>
                 {
                     b.Property<Guid>("Id")
@@ -16972,6 +17075,23 @@ namespace Flit.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_procedure_instance_quote_lines_quotes");
+                });
+
+            modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceQuoteReconciliation", b =>
+                {
+                    b.HasOne("Flit.Tramites.Domain.Entities.ProcedureInstance", null)
+                        .WithMany()
+                        .HasForeignKey("ProcedureInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_procedure_instance_quote_reconciliations_instances");
+
+                    b.HasOne("Flit.Tramites.Domain.Entities.ProcedureInstanceQuote", null)
+                        .WithMany()
+                        .HasForeignKey("QuoteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_procedure_instance_quote_reconciliations_quotes");
                 });
 
             modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceRejectionReason", b =>
