@@ -386,7 +386,7 @@ internal sealed class OtTariffRowRepository : IOtTariffRowRepository
             Origin = row.Origin,
             ProcedureTypeIsActive = typeIsActive,
             FlitTypeRecognized = flitTypeRecognized,
-            UpdatedAt = row.UpdatedAt,
+            UpdatedAt = OtTariffOrigins.EditedAt(row.Origin, row.UpdatedAt),
             RowVersion = row.RowVersion,
         };
 }

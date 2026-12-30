@@ -177,7 +177,7 @@ internal sealed class OtAdditionalChargeRepository : IOtAdditionalChargeReposito
             Data = ToDraft(x.charge),
             VehicleClassCode = x.Code ?? OtAdditionalChargeCatalog.TodasLasClases,
             Origin = x.charge.Origin,
-            UpdatedAt = x.charge.UpdatedAt,
+            UpdatedAt = OtTariffOrigins.EditedAt(x.charge.Origin, x.charge.UpdatedAt),
             RowVersion = x.charge.RowVersion,
         }).ToList();
     }

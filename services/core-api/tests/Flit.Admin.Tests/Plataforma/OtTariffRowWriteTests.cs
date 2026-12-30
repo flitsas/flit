@@ -203,6 +203,37 @@ public sealed class OtTariffRowWriteTests : IClassFixture<WebApplicationFactory<
         fila.GetProperty("isQuotable").GetBoolean().Should().BeTrue();
     }
 
+    [Fact]
+    public async Task AC2_LoRecienImportado_NoSaleComoEditado_HastaQueAlguienLoEdita()
+    {
+        await using var ot = await OrganismoAsync();
+        var quien = Guid.NewGuid();
+        using var client = SuperAdmin(quien);
+        await ot.CargarAsync(
+            client,
+            Libro.VariasHojas(
+                Libro.HojaOrganismo(Libro.Texto(ot.Codigo), Libro.Numero("2085"), Libro.Texto("SI")),
+                Libro.HojaTarifas(Libro.Fila()),
+                Libro.HojaCobros(Libro.Cobro("Papelería", "SI", "", "TODAS", "FIJO", Libro.Numero("1000")))),
+            Ct);
+
+        var fila = (await VigentesAsync(client, ot)).Single();
+        var cobro = (await ot.CobrosVigentesAsync(client, Ct)).Single();
+        fila.GetProperty("updatedAt").ValueKind.Should().Be(JsonValueKind.Null, "confirmar un archivo no es editar la fila");
+        cobro.GetProperty("updatedAt").ValueKind.Should().Be(JsonValueKind.Null, "confirmar un archivo no es editar el cobro");
+        foreach (var tabla in new[] { Tabla, "transit_office_additional_charges" })
+            (await ot.ContarAsync(tabla, $"is_current AND updated_at IS NOT NULL AND updated_by = '{quien}'", Ct))
+                .Should().Be(1, "quién publicó sigue guardado");
+
+        fila = await EditarAsync(client, ot, fila);
+        fila.GetProperty("updatedAt").ValueKind.Should().Be(JsonValueKind.String);
+        cobro = await JsonAsync(
+            await client.PutAsJsonAsync(
+                $"{ot.Cobros}/{cobro.GetProperty("id").GetGuid()}", Cobro(("rowVersion", Version(cobro))), Ct),
+            HttpStatusCode.OK, Ct);
+        cobro.GetProperty("updatedAt").ValueKind.Should().Be(JsonValueKind.String);
+    }
+
     // ── AC3 retirar ─────────────────────────────────────────────────────────────────────────────
 
     [Fact]
@@ -422,12 +453,30 @@ public sealed class OtTariffRowWriteTests : IClassFixture<WebApplicationFactory<
         (await client.DeleteAsync(ConVersion(ot, editada), Ct)).StatusCode.Should().Be(HttpStatusCode.NoContent);
     }
 
+    [Fact]
+    public async Task AC6_VersionViejaConUnTipoQueYaNoEsElDeLaFila_409_YNo422()
+    {
+        await using var ot = await OrganismoAsync();
+        using var client = SuperAdmin();
+        await ot.CargarAsync(client, UnaHoja(ot, Libro.Fila(("F", Libro.Texto("TRASPASO_X")))), Ct);
+        var vista = (await VigentesAsync(client, ot)).Single();
+        await EditarAsync(client, ot, vista);
+        var antes = await ot.VigenteAsync(Ct);
+
+        await CotizacionTestSupport.EsperarErrorAsync(
+            await client.PutAsJsonAsync(
+                Ruta(ot, vista), await FilaAsync(ot, ("flitTypeRaw", "TRASPASO_X"), ("rowVersion", Version(vista))), Ct),
+            HttpStatusCode.Conflict, "conflicto_concurrencia", Ct);
+        (await ot.VigenteAsync(Ct)).Should().Be(antes);
+    }
+
     [Theory]
     [InlineData("crear fila")]
     [InlineData("editar fila")]
     [InlineData("retirar fila")]
     [InlineData("corregir total")]
     [InlineData("crear cobro")]
+    [InlineData("retirar cobro")]
     [InlineData("marca de impuesto")]
     [InlineData("otra carga")]
     [InlineData("lote sin huella")]
@@ -436,6 +485,7 @@ public sealed class OtTariffRowWriteTests : IClassFixture<WebApplicationFactory<
         await using var ot = await OrganismoAsync();
         using var client = SuperAdmin();
         var fila = await CrearFilaAsync(client, ot);
+        var cobro = await ot.CrearCobroAsync(client, Cobro(("concept", "Previo")), Ct);
         var preview = await ot.PrevisualizarAsync(client, UnaHoja(ot, Libro.Fila()), Ct);
         var importId = preview.GetProperty("importId").GetGuid();
         preview.GetProperty("isStale").GetBoolean().Should().BeFalse();
@@ -458,6 +508,10 @@ public sealed class OtTariffRowWriteTests : IClassFixture<WebApplicationFactory<
                 break;
             case "crear cobro":
                 await ot.CrearCobroAsync(client, Cobro(), Ct);
+                break;
+            case "retirar cobro":
+                (await client.DeleteAsync($"{ot.Cobros}/{cobro.GetProperty("id").GetGuid()}?rowVersion={Version(cobro)}", Ct))
+                    .StatusCode.Should().Be(HttpStatusCode.NoContent);
                 break;
             case "marca de impuesto":
                 await JsonAsync(
