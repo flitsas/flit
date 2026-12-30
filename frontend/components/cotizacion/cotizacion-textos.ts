@@ -70,7 +70,13 @@ export interface ErrorAlCotizar {
 
 const ERRORES_COTIZAR = new Map<string, { mensaje: string; accion?: AccionErrorCotizar; tono?: "info" }>([
   ["cotizacion_solo_borrador", { mensaje: "El trámite ya no está en borrador. No se puede cotizar.", accion: "releer_y_retirar" }],
-  ["conflicto_concurrencia", { mensaje: "La cotización cambió mientras tanto. Te mostramos la vigente.", accion: "releer" }],
+  [
+    "conflicto_concurrencia",
+    {
+      mensaje: "Algo cambió en el trámite o en su cotización mientras tanto. Revisa los datos antes de cotizar de nuevo.",
+      accion: "releer",
+    },
+  ],
   ["cotizacion_en_curso", { mensaje: "Ya hay una cotización en curso para este trámite. Espera un momento.", accion: "actualizar" }],
   ["vehiculo_no_consultable", { mensaje: "No hay placa o VIN para consultar el vehículo." }],
   ["vehiculo_no_encontrado", { mensaje: "El vehículo no aparece en el RUNT. No se puede cotizar." }],
