@@ -129,6 +129,38 @@ describe("Compañías del Mandatario de FLIT (HU #15265)", () => {
     expect(await screen.findByTestId("flit-companias-vacio")).toBeInTheDocument();
   });
 
+  it("Bug #15347: sin organismos, quitar no muestra el texto de asociar", async () => {
+    const user = userEvent.setup();
+    api.list.mockResolvedValue([asociada]);
+    api.preview.mockResolvedValue(vista({ operation: "remove", offices: [] }));
+    render(<FlitMandatarioCompanias signer={ana} />);
+    await user.click(await screen.findByRole("button", { name: "Quitar Repuestos Alba" }));
+    const dialogo = await screen.findByTestId("flit-vista-previa");
+
+    expect(dialogo).toHaveTextContent(
+      "Repuestos Alba no tiene organismos hoy. Si se le agregan, el Mandatario de FLIT ya no firmará allí.",
+    );
+    expect(dialogo).not.toHaveTextContent("La asignación valdrá");
+  });
+
+  it("Bug #15347: sin organismos, asociar conserva su texto", async () => {
+    const user = userEvent.setup();
+    api.preview.mockResolvedValue(vista({ offices: [] }));
+    render(<FlitMandatarioCompanias signer={ana} />);
+
+    expect(await elegir(user)).toHaveTextContent("La asignación valdrá para los que se agreguen.");
+  });
+
+  it("Bug #15346: la etiqueta «No se reemplaza» se parte en líneas en vez de cortarse", async () => {
+    const user = userEvent.setup();
+    render(<FlitMandatarioCompanias signer={ana} />);
+    const dialogo = await elegir(user);
+
+    const etiqueta = within(dialogo).getByRole("status", { name: "Estado: No se reemplaza: institucional" });
+    expect(etiqueta).toHaveClass("whitespace-normal", "max-w-full");
+    expect(etiqueta).not.toHaveClass("whitespace-nowrap");
+  });
+
   it("AC3: un 409 informa, muestra la vista actualizada y no guarda", async () => {
     const user = userEvent.setup();
     const actual = vista({ fingerprint: "h2", offices: [{ ...vista().offices[0], current: persona("Dora Demo") }] });
