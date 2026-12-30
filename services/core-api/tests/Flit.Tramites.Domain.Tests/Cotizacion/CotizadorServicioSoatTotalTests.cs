@@ -156,6 +156,17 @@ public sealed class CotizadorServicioSoatTotalTests
     }
 
     [Theory]
+    [InlineData("ok", "not_applicable", "soat_vigente")]
+    [InlineData("unknown", "unavailable", "soat_sin_vigencia")]
+    [InlineData("fail", "unavailable", "clase_runt_ausente")]
+    public void Soat_SinClase_MandaPrimeroLaVigencia(string estado, string esperado, string motivo) =>
+        DebeQuedar((ConSoat(s => s with { EstadoCheck = estado, EstadoTarifa = CotizacionSoatTarifaEstado.SinCilindraje }) with
+        {
+            ClaseRunt = null,
+            ClaseCanonicaId = null,
+        }).Rubro(Soat), esperado, motivo);
+
+    [Theory]
     [InlineData(CotizacionSoatTarifaEstado.SinCilindraje, "cilindraje_no_disponible")]
     [InlineData(CotizacionSoatTarifaEstado.SinTramo, "cilindraje_sin_tramo")]
     [InlineData(CotizacionSoatTarifaEstado.SinTarifa, "soat_sin_tarifa")]
@@ -181,7 +192,6 @@ public sealed class CotizadorServicioSoatTotalTests
     }
 
     [Theory]
-    [InlineData("0", 0)]
     [InlineData("150", 150)]
     [InlineData("99999", 99_999)]
     [InlineData("1.600", 1600)]
@@ -193,6 +203,10 @@ public sealed class CotizadorServicioSoatTotalTests
     [Theory]
     [InlineData(null)]
     [InlineData("")]
+    [InlineData("0")]
+    [InlineData("000")]
+    [InlineData("0.0")]
+    [InlineData("0.000")]
     [InlineData("100000")]
     [InlineData("1600 cc")]
     [InlineData("1600.5")]

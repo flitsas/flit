@@ -41,19 +41,23 @@ public sealed record CotizacionCalculada
     public required IReadOnlyList<CotizacionFuenteComparendos> FuentesComparendos { get; init; }
 
     /// <summary>
-    /// Sin repetir y solo los que tienen un valor válido. También trae los encontrados cuando el rubro quedó No
-    /// disponible.
+    /// Sin repetir. También trae los encontrados cuando el rubro quedó No disponible.
     /// </summary>
     public required IReadOnlyList<CotizacionComparendo> Comparendos { get; init; }
 }
 
 /// <param name="Tipo">De <see cref="CotizacionFuentesComparendos"/>.</param>
 /// <param name="Motivo">Null solo si respondió.</param>
-public sealed record CotizacionFuenteComparendos(string Tipo, string Estado, string? Motivo);
+/// <param name="Cantidad">
+/// Comparendos de esta fuente, aunque otra también los traiga. Null si falló, no se consultó o no dijo cuáles son.
+/// </param>
+/// <param name="ValorCop">Suma de esos comparendos; null también si alguno viene sin valor.</param>
+public sealed record CotizacionFuenteComparendos(string Tipo, string Estado, string? Motivo, int? Cantidad, long? ValorCop);
 
 /// <param name="Numero">Normalizado; null si no tiene o no es usable.</param>
+/// <param name="ValorCop">El mayor que reportó una fuente; null si ninguna dio un valor válido, nunca 0.</param>
 /// <param name="Fuente">La primera que lo reportó.</param>
-public sealed record CotizacionComparendo(string? Numero, long ValorCop, string Fuente)
+public sealed record CotizacionComparendo(string? Numero, long? ValorCop, string Fuente)
 {
     /// <summary>Sin el número, para que no llegue a un log.</summary>
     public override string ToString() => nameof(CotizacionComparendo);

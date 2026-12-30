@@ -49,9 +49,53 @@ public sealed class CotizadorComparendosTests
         resultado.TieneComparendos.Should().BeFalse();
         resultado.Comparendos.Should().BeEmpty();
         resultado.FuentesComparendos.Should().Equal(
-            new CotizacionFuenteComparendos("vehicle", "answered", null),
-            new CotizacionFuenteComparendos("buyer", "answered", null),
-            new CotizacionFuenteComparendos("seller", "answered", null));
+            new CotizacionFuenteComparendos("vehicle", "answered", null, 0, 0),
+            new CotizacionFuenteComparendos("buyer", "answered", null, 0, 0),
+            new CotizacionFuenteComparendos("seller", "answered", null, 0, 0));
+    }
+
+    [Fact]
+    public void RespuestaOkSinDetalle_EsSinComparendos() =>
+        DebeQuedar(
+            Calcular(new ComparendosConsulta([ComparendosRol.Vehiculo], "ok", false, null), CompradorOk, VendedorOk),
+            "not_applicable", "sin_comparendos");
+
+    [Fact]
+    public void ElMayorValorEnMedio_TambienGana()
+    {
+        var resultado = Calcular(
+            Vehiculo(C("1", 100_000m)),
+            Consulta(ComparendosRol.Comprador, "warn", C("1", 120_000m)),
+            Consulta(ComparendosRol.Vendedor, "warn", C("1", 90_000m)));
+
+        DebeSumar(resultado, 120_000);
+        resultado.Comparendos.Should().Equal(new CotizacionComparendo("1", 120_000, "vehicle"));
+    }
+
+    [Fact]
+    public void UnaFuenteSinValorYOtraConValor_CuentaUnaVezConElValor()
+    {
+        var resultado = Calcular(
+            Vehiculo(C("1", null)), Consulta(ComparendosRol.Comprador, "warn", C("1", 100_000m)), VendedorOk);
+
+        DebeSumar(resultado, 100_000);
+        resultado.Comparendos.Should().Equal(new CotizacionComparendo("1", 100_000, "vehicle"));
+        DebeSumar(Calcular(Vehiculo(C("1", 100_000m)), Consulta(ComparendosRol.Comprador, "warn", C("1", null)), VendedorOk), 100_000);
+    }
+
+    [Fact]
+    public void Fuentes_CuentanLoSuyoAntesDeUnirlasEntreSi()
+    {
+        var resultado = Calcular(
+            Vehiculo(C("1", 100_000m)),
+            Consulta(ComparendosRol.Comprador, "warn", C("1", 120_000m), C("2", 10_000m)),
+            Consulta(ComparendosRol.Comprador, "warn", C("2", 10_000m)),
+            Consulta(ComparendosRol.Vendedor, "warn", C("3", null)));
+
+        resultado.FuentesComparendos.Should().Equal(
+            new CotizacionFuenteComparendos("vehicle", "answered", null, 1, 100_000),
+            new CotizacionFuenteComparendos("buyer", "answered", null, 2, 130_000),
+            new CotizacionFuenteComparendos("seller", "answered", null, 1, null));
     }
 
     [Fact]
@@ -102,12 +146,12 @@ public sealed class CotizadorComparendosTests
 
         var conFallo = Calcular(VehiculoOk, uno, Consulta(ComparendosRol.Comprador, null), VendedorOk);
         DebeQuedar(conFallo, "unavailable", "comparendos_consulta_fallida");
-        conFallo.FuentesComparendos[1].Should().Be(new CotizacionFuenteComparendos("buyer", "failed", "comparendos_consulta_fallida"));
+        conFallo.FuentesComparendos[1].Should().Be(new CotizacionFuenteComparendos("buyer", "failed", "comparendos_consulta_fallida", null, null));
     }
 
     [Fact]
     public void ValorConDecimales_SeRedondeaAlPeso() =>
-        DebeSumar(Calcular(Vehiculo(C("1", 100.5m), C("2", 100.49m), C("3", 0m)), CompradorOk, VendedorOk), 201);
+        DebeSumar(Calcular(Vehiculo(C("1", 100.5m), C("2", 100.5m), C("3", 100.49m), C("4", 0m)), CompradorOk, VendedorOk), 302);
 
     [Theory]
     [InlineData(null)]
@@ -153,7 +197,7 @@ public sealed class CotizadorComparendosTests
         DebeQuedar(resultado, "unavailable", "sin_placa");
         resultado.TieneComparendos.Should().BeTrue();
         resultado.Comparendos.Should().ContainSingle();
-        resultado.FuentesComparendos[0].Should().Be(new CotizacionFuenteComparendos("vehicle", "not_applicable", "sin_placa"));
+        resultado.FuentesComparendos[0].Should().Be(new CotizacionFuenteComparendos("vehicle", "not_applicable", "sin_placa", null, null));
     }
 
     [Fact]
@@ -183,7 +227,7 @@ public sealed class CotizadorComparendosTests
         });
 
         DebeSumar(resultado, 10_000);
-        resultado.FuentesComparendos[2].Should().Be(new CotizacionFuenteComparendos("seller", "not_applicable", "sin_vendedor"));
+        resultado.FuentesComparendos[2].Should().Be(new CotizacionFuenteComparendos("seller", "not_applicable", "sin_vendedor", null, null));
     }
 
     [Fact]
@@ -195,6 +239,7 @@ public sealed class CotizadorComparendosTests
 
             DebeQuedar(resultado, "unavailable", "comparendo_sin_valor");
             resultado.TieneComparendos.Should().BeTrue();
+            resultado.FuentesComparendos[0].Should().Be(new CotizacionFuenteComparendos("vehicle", "answered", null, null, null));
         }
     }
 
@@ -203,7 +248,7 @@ public sealed class CotizadorComparendosTests
         DebeSumar(Calcular(Consulta(ComparendosRol.Vehiculo, "ok", C("1", 10_000m)), CompradorOk, VendedorOk), 10_000);
 
     [Fact]
-    public void ValorAusenteOFueraDeRango_NoSumaNiSeGuarda()
+    public void ValorAusenteOFueraDeRango_ApareceSinValorYNoSuma()
     {
         foreach (var valor in new decimal?[] { null, -0.4m, -1m, 1_000_000_000_000m, decimal.MaxValue })
         {
@@ -211,7 +256,8 @@ public sealed class CotizadorComparendosTests
 
             DebeQuedar(resultado, "unavailable", "comparendo_sin_valor");
             resultado.TieneComparendos.Should().BeTrue();
-            resultado.Comparendos.Should().Equal(new CotizacionComparendo("1", 10_000, "vehicle"));
+            resultado.Comparendos.Should().Equal(
+                new CotizacionComparendo("1", 10_000, "vehicle"), new CotizacionComparendo("2", null, "vehicle"));
         }
     }
 
@@ -240,6 +286,17 @@ public sealed class CotizadorComparendosTests
         DebeQuedar(resultado, "unavailable", "comparendos_consulta_fallida");
         resultado.Comparendos.Should().BeEmpty();
         resultado.TieneComparendos.Should().BeTrue();
+        resultado.FuentesComparendos.Should().OnlyContain(f =>
+            f.Estado == "failed" && f.Motivo == "comparendos_consulta_fallida" && f.Cantidad == null && f.ValorCop == null);
+    }
+
+    [Fact]
+    public void MasDe200DeUnaFuente_SoloFallaLaQueLosTrajo()
+    {
+        var resultado = Calcular(Vehiculo([.. Enumerable.Range(0, 201).Select(i => C($"{i}", 1m))]), CompradorOk, VendedorOk);
+
+        DebeQuedar(resultado, "unavailable", "comparendos_consulta_fallida");
+        resultado.FuentesComparendos.Select(f => f.Estado).Should().Equal("failed", "answered", "answered");
     }
 
     [Fact]
@@ -259,7 +316,7 @@ public sealed class CotizadorComparendosTests
 
         DebeQuedar(resultado, "unavailable", "consulta_simulada");
         resultado.Comparendos.Should().Equal(new CotizacionComparendo("2", 5_000, "buyer"));
-        resultado.FuentesComparendos[0].Should().Be(new CotizacionFuenteComparendos("vehicle", "failed", "consulta_simulada"));
+        resultado.FuentesComparendos[0].Should().Be(new CotizacionFuenteComparendos("vehicle", "failed", "consulta_simulada", null, null));
         DebeQuedar(Calcular(VehiculoOk with { Simulada = true }, CompradorOk, VendedorOk), "unavailable", "consulta_simulada");
     }
 
