@@ -108,13 +108,13 @@ internal sealed partial class AdminAuditWriter : IAdminAuditWriter
             // Auditar es best-effort: si la propia escritura falla no debe romper la
             // respuesta al cliente ni ocultar el desenlace original. Se traga deliberadamente, pero queda en el log:
             // sin él, una operación sin rastro pasaría inadvertida (HU #15310, SG-4).
-            EscrituraFallida(_logger, entry.Module, entry.EntityName, entry.Operation, entry.ActorUserId, ex.GetType().Name);
+            EscrituraFallida(_logger, entry.Module, entry.EntityName, entry.Operation, entry.ActorUserId, entry.TenantId, ex.GetType().Name);
         }
     }
 
     /// <summary>Sin los valores ni el texto de la excepción: pueden traer datos de la operación.</summary>
     [LoggerMessage(EventId = 10678, Level = LogLevel.Error,
-        Message = "No se guardó la auditoría {Module}/{EntityName}/{Operation} de {ActorUserId}: {TipoExcepcion}")]
+        Message = "No se guardó la auditoría {Module}/{EntityName}/{Operation} de {ActorUserId} sobre la compañía {TenantId}: {TipoExcepcion}")]
     private static partial void EscrituraFallida(
-        ILogger logger, string module, string entityName, string operation, Guid? actorUserId, string tipoExcepcion);
+        ILogger logger, string module, string entityName, string operation, Guid? actorUserId, Guid? tenantId, string tipoExcepcion);
 }

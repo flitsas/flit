@@ -252,6 +252,8 @@ public sealed class CotizacionContratoOpenApiTests
                      "#/components/schemas/QuoteSimulationError", "#/components/schemas/QuoteLimitError",
                  })
             ruta.Should().Contain(codigo);
+        Regex.Match(ruta, "\"400\":[^\\n]*(\\n {10,}[^\\n]*)*").Value.Should()
+            .Contain("un número que no se puede representar").And.Contain("no un código").And.Contain("#/components/schemas/QuoteError");
         Schema("QuoteSimulationError").Should().Contain("field: { type: string, enum: [buyerDocument, sellerDocument]");
         Schema("SimulateQuoteRequest").Should().Contain("required: [plate, procedureTypeId, companyTenantId]").And.Contain("maximum: 999999999999");
         Schema("QuoteFinesSource").Should().Contain("enum: [answered, failed, not_applicable, not_requested]");

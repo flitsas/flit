@@ -4,7 +4,6 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Nodes;
-using Flit.Admin.Application.Auditing;
 using Flit.Integration.Tests.Postgres;
 using Flit.Integration.Tests.Tenancy;
 using Flit.Tramites.Application.UseCases.Avaluos;
@@ -54,7 +53,7 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
             new HydratedField("vin", "CENTINELAVIN", null), new HydratedField("transit_office_name", "SECRETARIA DE MOVILIDAD DE MEDELLIN", null),
         ]);
 
-    private WebApplicationFactory<Program> Host(WebApplicationFactory<Program> original, bool encendido = true, IAdminAuditWriter? escritor = null)
+    private WebApplicationFactory<Program> Host(WebApplicationFactory<Program> original, bool encendido = true)
     {
         _vehiculos.ConsultAsync(default, null!, null, default).ReturnsForAnyArgs(c => _runt(c.ArgAt<CancellationToken>(3)));
         var multas = Substitute.For<IConsultationProvider>();
@@ -74,8 +73,6 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
                 s.AddScoped(_ => proveedores);
                 s.AddScoped(_ => avaluos);
                 s.AddSingleton<ILoggerProvider>(this);
-                if (escritor is not null)
-                    s.AddScoped(_ => escritor);
             }));
     }
 
@@ -185,7 +182,8 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
             await using var host = Host(original);
             using var cliente = SuperAdmin(host);
             var habilitado = await EstaHabilitadoAsync(host);
-            var antes = await ConteosAsync();
+            var tramite = await SembrarTramiteCotizadoAsync();
+            var (antes, tramiteAntes) = (await ConteosAsync(), await HuellaDelTramiteAsync(tramite));
 
             var (estado, cuerpo, texto, respuesta) = await SimularAsync(cliente, Cuerpo());
 
@@ -204,6 +202,7 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
             foreach (var ausente in new[] { "id", "quotedAt", "frozenAt", "canRequote", "reconciliation", "fines", "procedureInstanceId" })
                 cuerpo.AsObject().ContainsKey(ausente).Should().BeFalse(ausente);
 
+            (await HuellaDelTramiteAsync(tramite)).Should().Be(tramiteAntes, "el trámite con la misma placa no cambia, ni su cotización");
             var despues = await ConteosAsync();
             // Del servidor, no de la simulación: su clave de firma al arrancar y el contador de uso de toda la API, que no lleva datos.
             string[] delServidor = ["security.jwt_signing_keys", "analytics.app_usage_events"];
@@ -218,6 +217,35 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
             await EjecutarAsync(borrarClase + " DELETE FROM catalogs.ot_tariff_procedure_codes WHERE code = 'P15310';");
         }
     }
+
+    /// <summary>Un borrador de la misma gestora y con la misma placa, ya cotizado.</summary>
+    private async Task<Guid> SembrarTramiteCotizadoAsync()
+    {
+        var (tramite, cotizacion) = (HierarchyScenario.DraftProcedureOf(Gestora), Guid.NewGuid());
+        await EjecutarAsync(
+            $"""
+            UPDATE tramites.procedure_instances SET plate = '{Placa}' WHERE id = '{tramite}';
+            INSERT INTO tramites.procedure_instance_field_values (tenant_id, procedure_instance_id, field_key, value_text) VALUES ('{Gestora}', '{tramite}', 'plate', '{Placa}');
+            INSERT INTO tramites.procedure_instance_commercial (tenant_id, procedure_instance_id, valor_venta) VALUES ('{Gestora}', '{tramite}', 1000);
+            INSERT INTO tramites.procedure_instance_quotes (id, tenant_id, procedure_instance_id, tariff_year, quoted_at, total_cop)
+                VALUES ('{cotizacion}', '{Gestora}', '{tramite}', 2026, now(), 1000);
+            INSERT INTO tramites.procedure_instance_quote_lines (tenant_id, quote_id, concept, status, amount_cop, label, sort_order)
+                VALUES ('{Gestora}', '{cotizacion}', 'soat', 'calculated', 1000, 'SOAT', 4);
+            """);
+        (await EscalarAsync<bool>($"SELECT is_current FROM tramites.procedure_instance_quotes WHERE id = '{cotizacion}'")).Should().BeTrue();
+        return tramite;
+    }
+
+    private Task<string> HuellaDelTramiteAsync(Guid tramite) => EscalarAsync<string>(
+        $"""
+        SELECT concat_ws('|',
+            (SELECT to_jsonb(t) FROM tramites.procedure_instances t WHERE id = '{tramite}'),
+            (SELECT jsonb_agg(to_jsonb(f) ORDER BY f.id) FROM tramites.procedure_instance_field_values f WHERE procedure_instance_id = '{tramite}'),
+            (SELECT jsonb_agg(to_jsonb(c)) FROM tramites.procedure_instance_commercial c WHERE procedure_instance_id = '{tramite}'),
+            (SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM tramites.procedure_instance_quotes q WHERE procedure_instance_id = '{tramite}'),
+            (SELECT jsonb_agg(to_jsonb(l) ORDER BY l.id) FROM tramites.procedure_instance_quote_lines l
+                JOIN tramites.procedure_instance_quotes q ON q.id = l.quote_id WHERE q.procedure_instance_id = '{tramite}'))
+        """);
 
     private static async Task<bool> EstaHabilitadoAsync(WebApplicationFactory<Program> host)
     {
@@ -283,6 +311,96 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
 
         _log.Should().Contain(l => l.Contains(HierarchyScenario.UserOf(HierarchyScenario.S).ToString(), StringComparison.Ordinal)
             && l.Contains(_tipo.ToString(), StringComparison.Ordinal));
+    }
+
+    [PostgresFact]
+    public async Task SG4_SiElRastroNoSePuedeGuardar_LaSimulacionSigue_YQuedaElError()
+    {
+        await PrepararAsync();
+        await using var original = new WebApplicationFactory<Program>();
+        await using var host = Host(original);
+        using var cliente = SuperAdmin(host);
+        const string restriccion = "ck_falla_15310";
+        await EjecutarAsync($"ALTER TABLE admin.tenant_config_audit_logs ADD CONSTRAINT {restriccion} CHECK (entity_name <> 'quote_simulation')");
+        try
+        {
+            var respuesta = await SimularAsync(cliente, Cuerpo());
+
+            respuesta.Estado.Should().Be(200, "respuesta: {0}", respuesta.Texto);
+            (await RastrosAsync()).Should().Be(0);
+            _log.Where(l => l.StartsWith("[10678]", StringComparison.Ordinal)).Should().ContainSingle()
+                .Which.Should().Contain("quote_simulation").And.Contain(HierarchyScenario.UserOf(HierarchyScenario.S).ToString());
+            _log.Where(l => Centinelas.Any(c => l.Contains(c, StringComparison.Ordinal))).Should().BeEmpty();
+        }
+        finally
+        {
+            await EjecutarAsync($"ALTER TABLE admin.tenant_config_audit_logs DROP CONSTRAINT {restriccion}");
+        }
+    }
+
+    [PostgresFact]
+    public async Task Enmienda3_RastroBloqueado_SigueALosCincoSegundos_YQuedaElErrorConLaGestora()
+    {
+        await PrepararAsync();
+        await using var original = new WebApplicationFactory<Program>();
+        await using var host = Host(original);
+        using var cliente = SuperAdmin(host);
+        (await SimularAsync(cliente, Cuerpo())).Estado.Should().Be(200, "deja el servidor caliente antes de medir");
+        await using var otra = await Fixture.OpenConnectionAsync();
+        await using (var bloqueo = await BloquearRastroAsync(otra))
+        {
+            var reloj = System.Diagnostics.Stopwatch.StartNew();
+
+            var respuesta = await SimularAsync(cliente, Cuerpo()).WaitAsync(TimeSpan.FromSeconds(20), Ct);
+
+            respuesta.Estado.Should().Be(200, "respuesta: {0}", respuesta.Texto);
+            reloj.Elapsed.Should().BeGreaterThan(TimeSpan.FromSeconds(4));
+        }
+
+        (await RastrosAsync()).Should().Be(1, "el de la primera simulación");
+        _log.Where(l => l.StartsWith("[15312]", StringComparison.Ordinal)).Should().ContainSingle()
+            .Which.Should().Contain(Gestora.ToString()).And.Contain(HierarchyScenario.UserOf(HierarchyScenario.S).ToString());
+        _log.Where(l => Centinelas.Any(c => l.Contains(c, StringComparison.Ordinal))).Should().BeEmpty();
+    }
+
+    [PostgresFact]
+    public async Task SG4_CortarMientrasSeGuardaElRastro_NoLoEvita()
+    {
+        await PrepararAsync();
+        await using var original = new WebApplicationFactory<Program>();
+        await using var host = Host(original);
+        using var cliente = SuperAdmin(host);
+        (await SimularAsync(cliente, Cuerpo())).Estado.Should().Be(200, "deja el servidor caliente antes de medir");
+        await using var otra = await Fixture.OpenConnectionAsync();
+        using var corte = new CancellationTokenSource();
+        await using (var bloqueo = await BloquearRastroAsync(otra))
+        {
+            var enVuelo = SimularAsync(cliente, Cuerpo(), corte.Token);
+            await EsperarAsync(() => EscalarAsync<bool>(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE relation = 'admin.tenant_config_audit_logs'::regclass AND NOT granted)"));
+            await corte.CancelAsync();
+            // El cliente de prueba no vuelve hasta que el servidor termina: primero se libera la tabla.
+            await bloqueo.RollbackAsync(Ct);
+            await FluentActions.Awaiting(() => enVuelo).Should().ThrowAsync<OperationCanceledException>();
+        }
+
+        (await RastrosAsync()).Should().Be(2, "la petición cortada también queda");
+    }
+
+    /// <summary>Otra sesión retiene la tabla del rastro hasta que se libera la transacción.</summary>
+    private static async Task<NpgsqlTransaction> BloquearRastroAsync(NpgsqlConnection otra)
+    {
+        var transaccion = await otra.BeginTransactionAsync(Ct);
+        await using var cmd = new NpgsqlCommand("LOCK TABLE admin.tenant_config_audit_logs IN ACCESS EXCLUSIVE MODE", otra, transaccion);
+        await cmd.ExecuteNonQueryAsync(Ct);
+        return transaccion;
+    }
+
+    private static async Task EsperarAsync(Func<Task<bool>> condicion)
+    {
+        for (var i = 0; i < 100 && !await condicion(); i++)
+            await Task.Delay(100, Ct);
+        (await condicion()).Should().BeTrue();
     }
 
     [PostgresFact]
@@ -371,6 +489,11 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
         var malTipado = await SimularAsync(cliente, new { plate = Placa, procedureTypeId = "CENTINELAVIN" });
         malTipado.Estado.Should().Be(400);
         malTipado.Texto.Should().NotContain("CENTINELA");
+        var ventaEnorme = await SimularAsync(cliente, new { plate = Placa, procedureTypeId = _tipo, companyTenantId = Gestora, saleCop = 1e30 });
+        ventaEnorme.Estado.Should().Be(400, "ningún decimal la representa");
+        ventaEnorme.Respuesta.Content.Headers.ContentType!.MediaType.Should().Be("application/json");
+        ventaEnorme.Cuerpo!.AsObject().Select(p => p.Key).Should().Equal("error");
+        ventaEnorme.Texto.Should().NotContainEquivalentOf("1E+30").And.NotContain(Placa);
         _vehiculos.ReceivedCalls().Should().BeEmpty();
         (await RastrosAsync()).Should().Be(0);
 
@@ -447,5 +570,5 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
     bool ILogger.IsEnabled(LogLevel logLevel) => true;
 
     void ILogger.Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-        _log.Enqueue($"{formatter(state, exception)} {exception}");
+        _log.Enqueue($"[{eventId.Id}] {formatter(state, exception)} {exception}");
 }

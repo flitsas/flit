@@ -23,17 +23,17 @@ public sealed class AdminAuditWriterFalloTests : ILoggerProvider, ILogger
             .BuildServiceProvider();
         await using var _ = servicios;
         var escritor = ActivatorUtilities.CreateInstance<AdminAuditWriter>(servicios); // sin IIdentityDb: escribir falla
-        var actor = Guid.NewGuid();
+        var (actor, compania) = (Guid.NewGuid(), Guid.NewGuid());
 
         await escritor.WriteAsync(
             new AdminAuditEntry(
-                Guid.NewGuid(), null, "tramites", "quote_simulation", "simulate", "success", null, actor, "COMPANY", Guid.NewGuid(),
+                compania, null, "tramites", "quote_simulation", "simulate", "success", null, actor, "COMPANY", compania,
                 "CENTINELAIP", "CENTINELANAVEGADOR", NewValue: "CENTINELAVALOR"),
             TestContext.Current.CancellationToken);
 
         var (nivel, texto) = _log.Should().ContainSingle().Subject;
         nivel.Should().Be(LogLevel.Error);
-        texto.Should().Contain("quote_simulation").And.Contain("simulate").And.Contain(actor.ToString())
+        texto.Should().Contain("quote_simulation").And.Contain("simulate").And.Contain(actor.ToString()).And.Contain(compania.ToString())
             .And.Contain(nameof(InvalidOperationException)).And.NotContain("CENTINELA");
     }
 
