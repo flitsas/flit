@@ -1,7 +1,8 @@
 # E2E de la cotización del trámite (épica #15203)
 
 Navegador, gateway, core-api y PostgreSQL reales. Cubre F1 (#15291), F2 (#15295, #15296, #15318, #15319), F3 (#15299, #15300)
-y F4b y F5, la cotización dentro del trámite (#15304 a #15309). Todos los datos son inventados y nada sale del equipo: RUNT, Fasecolda y
+F4b y F5, la cotización dentro del trámite (#15304 a #15309), F6, el simulador (#15310, #15311), y F7, la conciliación
+(#15312, #15313). Todos los datos son inventados y nada sale del equipo: RUNT, Fasecolda y
 comparendos los responde un doble local (`proveedores.mjs`); las notificaciones y el bus apuntan a un puerto cerrado.
 
 ## Preparar (una vez)
@@ -43,11 +44,14 @@ Después de cambiar código .NET: `apagar`, compilar y `levantar`. Después de c
 
 - `global-setup.ts` **borra los tarifarios, años y tramos SOAT de la base, y los trámites con `external_ref` que empieza por `E2E-`**. Crea
   los usuarios ficticios de `entorno.ts` y el rol `E2E_Consulta`, que solo puede ver.
-- `levantar.mjs` enciende la cotización y acepta consultas de prueba solo en esta pila; en el repo siguen apagadas. También sube el tope
+- `levantar.mjs` enciende la cotización y el simulador y acepta consultas de prueba solo en esta pila; en el repo siguen apagadas. También sube el tope
   de cotizaciones por usuario y minuto; el de cada trámite por hora queda como en el repo.
 - `escenarios.ts` dice qué responde cada proveedor para una placa o un documento (caído, lento, sin valor…) y qué consultas recibió.
 - `tramites.ts` siembra las tarifas del año en curso y crea por SQL trámites con los pasos previos completos. El estado también se
   cambia por SQL: el congelado de la cotización es un trigger y no depende de la pantalla.
+- **Entre dos corridas en la misma hora hay que reiniciar la API** (`apagar core-api` y `levantar`): el tope de 30 simulaciones por usuario y hora
+  vive en su memoria. La prueba del 429 lo agota con `superC`, que no se usa para nada más.
+- `simulador.ts` crea placas y documentos que no están en ningún trámite y llena el formulario.
 - `axe()` no revisa el pie general de la página: sus fallos de contraste son previos y ajenos a la cotización.
 - **Hueco conocido:** salir por el menú de cuenta con cambios sin guardar no se prueba; hoy cierra la sesión sin preguntar.
 - Cada archivo usa su propio año. Los tramos SOAT son globales, por eso `visual.spec.ts` va al final.

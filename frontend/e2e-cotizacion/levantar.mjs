@@ -29,12 +29,14 @@ mkdirSync(LOGS, { recursive: true });
 const pids = existsSync(PIDS) ? JSON.parse(readFileSync(PIDS, "utf8")) : {};
 const guardar = () => writeFileSync(PIDS, JSON.stringify(pids, null, 2));
 
-const escucha = (puerto) =>
+const responde = (host, port) =>
   new Promise((ok) => {
-    const s = connect({ port: puerto, host: "127.0.0.1" });
+    const s = connect({ port, host });
     s.once("connect", () => (s.destroy(), ok(true)));
     s.once("error", () => ok(false));
   });
+// El frontend escucha en `localhost`, que en Windows puede ser solo ::1.
+const escucha = async (puerto) => (await responde("127.0.0.1", puerto)) || (await responde("::1", puerto));
 
 async function iniciar(nombre, puerto, cwd, exe, args, env, listo, segundos) {
   if (await escucha(puerto)) {
@@ -93,6 +95,7 @@ await iniciar("core-api", PUERTO.api, join(CORE, "Flit.Api"), "dotnet", [dll("Fl
   Consultas__Remoto__Address: `http://127.0.0.1:${PUERTO.proveedores}`,
   // Apagadas por omisión en el repo: aquí se encienden solo para esta pila.
   Cotizacion__Habilitada: "true",
+  Cotizacion__SimuladorHabilitado: "true",
   Cotizacion__PermitirSimulado: "true",
   // Un solo usuario cotiza muchas veces por minuto. El tope por trámite y hora queda como en el repo.
   Cotizacion__Limites__PorUsuarioMinuto: "500",
