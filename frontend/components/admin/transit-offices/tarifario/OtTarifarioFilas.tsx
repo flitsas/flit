@@ -185,7 +185,10 @@ export function OtTarifarioFilas({
           <CreateButton label="Nueva fila" onClick={() => setDialogo({ tipo: "crear" })} disabled={ocupado} />
         )}
         <p className={`${HINT_CLS} w-full`}>
-          {`Tarifario vigente de ${anio}. Se cotiza con el TOTAL de la fila base. Desplaza la tabla en horizontal para ver todas las columnas.${conOrigen ? " Origen y Acciones no forman parte de la plantilla." : ""}`}
+          {`Tarifario vigente de ${anio}. Se cotiza con el TOTAL de la fila base. `}
+          {/* Por debajo de 1024 px son tarjetas: no hay nada que desplazar. */}
+          <span className="max-lg:hidden">Desplaza la tabla en horizontal para ver todas las columnas.</span>
+          {conOrigen && " Origen y Acciones no forman parte de la plantilla."}
         </p>
       </div>
       <UiStateBoundary

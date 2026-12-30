@@ -1,6 +1,15 @@
 "use client";
 
-import { useState, type ClipboardEvent, type HTMLAttributes, type RefObject } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type FocusEvent,
+  type HTMLAttributes,
+  type MouseEvent,
+  type RefObject,
+} from "react";
 import {
   FIELD_ERROR_CLS,
   HINT_CLS,
@@ -59,7 +68,7 @@ export const CampoPesos = (props: CampoNumeroProps) => <CampoNumero {...props} f
 export const CampoPorcentaje = (props: CampoNumeroProps) => <CampoNumero {...props} formato={PORCENTAJE} />;
 
 /**
- * Con el foco muestra lo escrito tal cual; al salir le da formato si el valor es válido y, si no, conserva el texto y
+ * Al recibir el foco muestra lo escrito tal cual y lo selecciona, para que un valor nuevo reemplace al anterior; al salir le da formato si el valor es válido y, si no, conserva el texto y
  * avisa. Entrega texto: quien lo usa lo interpreta, también al enviar, porque Enter no saca el foco. Vacío no es un error
  * aquí.
  */
@@ -77,11 +86,38 @@ function CampoNumero({
   campoRef,
 }: CampoNumeroProps & { formato: Formato }) {
   const [enfocado, setEnfocado] = useState(false);
+  /** Campo recién enfocado, por seleccionar cuando ya muestre el texto sin formato. */
+  const porSeleccionar = useRef<HTMLInputElement | null>(null);
   const leido = formato.interpretar(valor);
   const conFormato = leido.tipo === "valido" ? formato.mostrar(leido.valor) : valor;
 
-  function alSalir() {
-    setEnfocado(false);
+  // Cambiar el texto quita la selección que hace el navegador: se repone después de pintarlo.
+  useLayoutEffect(() => {
+    if (enfocado) porSeleccionar.current?.select();
+    porSeleccionar.current = null;
+  }, [enfocado]);
+
+  function alEntrar(e: FocusEvent<HTMLInputElement>) {
+    if (!soloLectura) porSeleccionar.current = e.currentTarget;
+    setEnfocado(true);
+  }
+
+  function alPulsar(e: MouseEvent<HTMLInputElement>) {
+    const campo = e.currentTarget;
+    if (soloLectura || e.button !== 0) return;
+    if (document.activeElement !== campo) {
+      // En un clic el navegador coloca el cursor después del foco y desharía la selección.
+      e.preventDefault();
+      campo.focus({ preventScroll: true });
+    } else if (!e.shiftKey && campo.selectionStart === 0 && campo.selectionEnd === campo.value.length) {
+      // Sobre un texto seleccionado, arrastrar lo movería. Sin selección, el navegador coloca el cursor y selecciona.
+      campo.setSelectionRange(0, 0);
+    }
+  }
+
+  function alSalir(e: FocusEvent<HTMLInputElement>) {
+    // Al cambiar de ventana sigue siendo el elemento activo: conserva el texto y el cursor para cuando se vuelva.
+    if (document.activeElement !== e.currentTarget) setEnfocado(false);
     if (leido.tipo === "error") return onError(leido.mensaje);
     if (leido.tipo === "vacio") return;
     const escrito = formato.escribir(leido.valor);
@@ -109,7 +145,8 @@ function CampoNumero({
         autoComplete="off"
         value={enfocado ? valor : conFormato}
         onChange={(e) => onChange(e.target.value)}
-        onFocus={() => setEnfocado(true)}
+        onFocus={alEntrar}
+        onMouseDown={alPulsar}
         onBlur={alSalir}
         onPaste={alPegar}
         required={obligatorio}
