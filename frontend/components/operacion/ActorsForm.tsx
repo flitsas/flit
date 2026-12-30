@@ -1490,7 +1490,8 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
         .filter((a) => a.rol === rol)
         .sort((a, b) => (a.ordinal ?? 1) - (b.ordinal ?? 1));
       if (foundForRol.length === 0) {
-        nextActors.push(emptyActor(rol));
+        // Bug #15351 — el documento del propietario puede haberse sembrado antes de esta respuesta.
+        nextActors.push(withOwnerSeed(emptyActor(rol), true));
         continue;
       }
       if (foundForRol.length > 1) revealedByRol[rol] = true;
@@ -2416,6 +2417,31 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
 
   const parteGuardadaSinCambios = (index: number): boolean =>
     !!parteGuardada(index) && !parteGuardadaSinNombre(index);
+
+  // Bug #15351 — la consulta restaurada de sessionStorage deja la parte «consultada», pero su nombre solo
+  // vivía en el formulario: sin guardado previo quedaba vacío, en un campo oculto, y apagaba «Continuar».
+  // Depende también de `actors`: el documento sembrado o los actores del backend pueden llegar después.
+  useEffect(() => {
+    if (readOnly) return;
+    actors.forEach((actor, index) => {
+      if (actor.nombreCompleto.trim() || runt[index]?.status !== 'found') return;
+      const cached = restoreActorConsultation(instanceId, actor);
+      if (cached?.status !== 'found') return;
+      const nombre = sanitizeName(
+        cached.kind === 'runt'
+          ? (cached.result.fullName ?? '')
+          : shortRuesRazonSocial(
+              cached.kind === 'rues' ? cached.result.razonSocial : cached.result.company.razonSocial,
+            ),
+      );
+      if (!nombre.trim()) return;
+      // Mismo criterio que la consulta en vivo: lo confirmado a mano o lo guardado sin nombre se persiste.
+      if ((cached.kind === 'runt' && cached.result.mode === 'manual') || parteGuardadaSinNombre(index))
+        markDirty();
+      updateActor(index, { nombreCompleto: nombre }, { preserveConsultation: true });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- updateActor lee los actores actuales
+  }, [instanceId, readOnly, actors, runt]);
 
   /** ¿Hay que ofrecer «Consultar RUNT» donde normalmente no aparece? */
   const necesitaBotonRunt = (index: number, status: LookupState['status']): boolean =>
