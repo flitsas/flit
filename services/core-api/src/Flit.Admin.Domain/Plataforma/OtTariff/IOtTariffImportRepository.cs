@@ -15,29 +15,36 @@ public interface IOtTariffImportRepository
     Task<IReadOnlyDictionary<string, Guid>> GetClassIdsByCodeAsync(
         CancellationToken cancellationToken = default);
 
-    Task<IReadOnlySet<string>> GetTemplateProcedureCodesAsync(
+    /// <summary>Código activo de la plantilla → nombre del trámite.</summary>
+    Task<IReadOnlyDictionary<string, string>> GetTemplateProcedureNamesAsync(
         CancellationToken cancellationToken = default);
 
     Task<IReadOnlyDictionary<string, Guid>> GetActiveProcedureTypeIdsByCodeAsync(
         CancellationToken cancellationToken = default);
 
-    Task<OtTariffImportItem> SaveRejectedAsync(
+    Task SaveRejectedAsync(
         Guid transitOfficeId,
         short year,
         string filename,
         string title,
         string officeCode,
+        string sourceFormat,
         Guid? actorId,
         CancellationToken cancellationToken = default);
 
-    Task<OtTariffImportItem> SavePreviewAsync(
+    /// <summary>Compara el archivo con lo vigente y guarda lote, filas y cobros sin publicarlos.</summary>
+    Task<OtTariffImportDetailItem> SavePreviewAsync(
         Guid transitOfficeId,
         short year,
-        string filename,
-        string title,
-        string officeCode,
-        IReadOnlyList<OtTariffRowDraft> rows,
+        OtTariffPreviewDraft draft,
         Guid? actorId,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Lote con los avisos de su vista previa; null si no es de ese organismo × año.</summary>
+    Task<OtTariffImportDetailItem?> GetImportDetailAsync(
+        Guid transitOfficeId,
+        short year,
+        Guid importId,
         CancellationToken cancellationToken = default);
 
     Task<OtTariffImportItem?> GetImportAsync(

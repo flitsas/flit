@@ -338,6 +338,10 @@ public static class AdminInfrastructureExtensions
         services.AddScoped<Flit.Admin.Domain.Plataforma.OtTariff.IOtTariffRowRepository,
             Flit.Infrastructure.Persistence.Repositories.OtTariffRowRepository>();
 
+        // HU #15316 (Épica #15203) — cobros adicionales por organismo y año.
+        services.AddScoped<Flit.Admin.Domain.Plataforma.OtTariff.IOtAdditionalChargeRepository,
+            Flit.Infrastructure.Persistence.Repositories.OtAdditionalChargeRepository>();
+
         // HU #14071 (Feature J, Épica #14021) — tarifas del portal de Persona Natural (admin.persona_natural_tariffs).
         services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalTarifaRepository,
             Flit.Infrastructure.PersonaNatural.PersonaNaturalTarifaRepository>();

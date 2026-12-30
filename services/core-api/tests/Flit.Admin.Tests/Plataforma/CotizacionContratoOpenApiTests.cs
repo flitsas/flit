@@ -79,6 +79,47 @@ public sealed class CotizacionContratoOpenApiTests
         Path("/api/v1/admin/transit-offices/{id}/vehicle-class-maps").Should().Contain("clase_ot_invalida");
     }
 
+    [Fact]
+    public void HU15316_Importacion_DeclaraDetalleYCodigosNuevos()
+    {
+        var preview = Path(Tarifas + "/imports/preview");
+        foreach (var codigo in new[] { "hoja_organismo_incompleta", "tipo_flit_duplicado", "cobro_duplicado", "limite_cobros" })
+            preview.Should().Contain(codigo);
+        preview.Should().Contain("#/components/schemas/OtTariffImportDetail");
+        Path(Tarifas + "/imports/{importId}").Should().Contain("importacion_no_encontrada")
+            .And.Contain("#/components/schemas/OtTariffImportDetail").And.Contain("\"403\"");
+        var detalle = Schema("OtTariffImportDetail");
+        foreach (var campo in new[]
+                 {
+                     "taxFlag:", "controlCounts:", "unrecognizedTypes:", "unrecognizedTypesTruncated:", "manualChanges:",
+                     "manualChangesTruncated:", "additionalCharges:", "warnings:",
+                 })
+            detalle.Should().Contain(campo);
+        Schema("OtTariffImport").Should().Contain("sourceFormat:").And.Contain("additionalChargeCount:");
+        Schema("OtTariffRow").Should().Contain("REVISAR");
+    }
+
+    [Fact]
+    public void HU15316_CobrosAdicionales_DeclaranRutasYCodigos()
+    {
+        var lista = Path(Tarifas + "/additional-charges");
+        var uno = Path(Tarifas + "/additional-charges/{chargeId}");
+        foreach (var codigo in new[]
+                 {
+                     "anio_invalido", "concepto_obligatorio", "concepto_reservado", "aplica_invalido", "tipo_valor_invalido",
+                     "valor_invalido", "clase_desconocida", "texto_demasiado_largo", "cobro_duplicado", "actor_requerido",
+                 })
+        {
+            lista.Should().Contain(codigo);
+            uno.Should().Contain(codigo);
+        }
+
+        lista.Should().Contain("limite_cobros").And.Contain("\"201\"").And.Contain("organismo_no_encontrado | anio_no_encontrado");
+        uno.Should().Contain("cobro_no_encontrado").And.Contain("conflicto_concurrencia").And.Contain("\"204\"")
+            .And.Contain("row_version_obligatorio");
+        Schema("OtAdditionalCharge").Should().Contain("isNotice:").And.Contain("rowVersion:");
+    }
+
     private static readonly Lazy<string> Yaml = new(() =>
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

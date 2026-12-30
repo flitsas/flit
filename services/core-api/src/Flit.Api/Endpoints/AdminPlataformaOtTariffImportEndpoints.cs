@@ -8,8 +8,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Flit.Api.Endpoints;
 
 /// <summary>
-/// HU #15293 — Super Admin descarga la plantilla de 21 columnas e importa el tarifario OT
-/// con preview y confirmación idempotente. Solo <c>SuperAdminPolicy</c>.
+/// HU #15293 y #15316 — Super Admin descarga la plantilla de 21 columnas e importa el tarifario OT,
+/// en Excel de una o de varias hojas, con preview y confirmación idempotente. Solo <c>SuperAdminPolicy</c>.
 /// </summary>
 public static class AdminPlataformaOtTariffImportEndpoints
 {
@@ -39,11 +39,17 @@ public static class AdminPlataformaOtTariffImportEndpoints
             .Produces<OtTariffImportListResponse>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status404NotFound);
 
+        imports.MapGet("/{importId:guid}", GetImportAsync)
+            .WithName("AdminTransitOfficeTariffImportsGet")
+            .Produces<OtTariffImportDetail>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces(StatusCodes.Status422UnprocessableEntity);
+
         imports.MapPost("/preview", PreviewAsync)
             .WithName("AdminTransitOfficeTariffImportsPreview")
             .DisableAntiforgery()
             .Accepts<IFormFile>("multipart/form-data")
-            .Produces<OtTariffImportResponse>(StatusCodes.Status200OK)
+            .Produces<OtTariffImportDetail>(StatusCodes.Status200OK)
             .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status409Conflict)
@@ -122,6 +128,19 @@ public static class AdminPlataformaOtTariffImportEndpoints
         return ToResult(result, error, notFound);
     }
 
+    private static async Task<IResult> GetImportAsync(
+        Guid id,
+        int year,
+        Guid importId,
+        [FromServices] GetOtTariffImportHandler handler,
+        CancellationToken cancellationToken)
+    {
+        var (detail, error, notFound) = await handler
+            .HandleAsync(id, year, importId, cancellationToken)
+            .ConfigureAwait(false);
+        return ToResult(detail, error, notFound);
+    }
+
     private static async Task<IResult> ListImportsAsync(
         Guid id,
         int year,
@@ -136,7 +155,7 @@ public static class AdminPlataformaOtTariffImportEndpoints
         return Results.Ok(list);
     }
 
-    private static IResult ToResult(OtTariffImportResponse? body, string? error, bool notFound)
+    private static IResult ToResult<T>(T? body, string? error, bool notFound)
     {
         if (notFound)
             return Results.NotFound(new ErrorResponse(error!));
