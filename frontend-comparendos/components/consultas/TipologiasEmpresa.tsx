@@ -32,7 +32,7 @@ export function TipologiasEmpresa({ empresa }: { empresa?: string | null }) {
           { key: "codigo", header: "Código", render: (t) => <span className="font-mono font-semibold">{t.codigo}</span> },
           { key: "nombre", header: "Escrito", render: (t) => t.nombre },
           { key: "estados", header: "Procede en", render: (t) => t.estadosLegalesPermitidos.map((e) => estadoLegal(e).texto).join(", ") },
-          { key: "plazo", header: "Plazo de respuesta del OT", align: "right", render: (t) => `${t.plazoRespuestaOtDiasHabiles} días hábiles` },
+          { key: "plazo", header: "Plazo de respuesta del OT", align: "right", render: (t) => (t.plazoRespuestaOtDiasHabiles === 1 ? "1 día hábil" : `${t.plazoRespuestaOtDiasHabiles} días hábiles`) },
         ]}
       />
     </section>

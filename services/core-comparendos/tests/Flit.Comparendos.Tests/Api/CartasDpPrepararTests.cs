@@ -4,6 +4,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Flit.Comparendos.Api.Modulos.DerechosPeticion;
 using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Persistence;
 using Flit.Comparendos.Api.Persistence.Modelo;
@@ -212,6 +213,8 @@ public sealed class CartasDpPrepararTests(ApiConCartas api) : PruebasDeCartas(ap
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
         var (empresa, cliente, ids) = await ListaAsync("REINTENTO", 1);
         var an = await HabilitarAsync(empresa, "AN");
+        await CanalAsync(CanalRadicacionDp.Correo, (Buzon, "Peticiones"));
+        await NombreOficialAsync("Secretaría de Movilidad de Prueba");
         Api.Fallan[Buzon] = "ERROR";
         (await EnviarAsync(cliente, ids, tipologia: an)).EnsureSuccessStatusCode();
         await ProcesarAsync();
@@ -226,8 +229,19 @@ public sealed class CartasDpPrepararTests(ApiConCartas api) : PruebasDeCartas(ap
         var (carta, dps, _) = await LeerAsync(id);
         carta.Should().BeEquivalentTo(new { Estado = EstadoCartaDp.Enviada, fallida.Radicado, fallida.DocumentoArchivoId });
         dps.Should().ContainSingle().Which.DocumentoArchivoId.Should().Be(fallida.DocumentoArchivoId);
-        Api.Enviados.Single(c => c.Asunto.Contains(carta.Radicado)).DestinatarioEmail.Should().Be("nuevo@movilidad.test");
+        var correo = Api.Enviados.Single(c => c.Asunto.Contains(carta.Radicado));
+        correo.DestinatarioEmail.Should().Be("nuevo@movilidad.test");
+        WebUtility.HtmlDecode(correo.Html).Should().Contain("Señores Secretaría de Movilidad de Prueba:", "no el nombre abreviado del catálogo");
+        // El PDF nombra al organismo con otra variable: las dos dicen lo mismo.
+        await using var scope = Api.App.Services.CreateAsyncScope();
+        var comparendo = await Api.EnDbAsync(db => db.Comparendos.AsNoTracking().SingleAsync(c => c.Id == ids[0], Ct));
+        var valores = await scope.ServiceProvider.GetRequiredService<ServicioDp>().ValoresAsync(comparendo, new(), Ct);
+        new[] { valores["ot.nombre"], valores["comparendo.secretaria"] }.Should().AllBe("Secretaría de Movilidad de Prueba");
+        await NombreOficialAsync(null);
     }
+
+    private Task<int> NombreOficialAsync(string? nombre) => Api.EnDbAsync(db =>
+        db.OrganismosCanalDp.Where(o => o.OrganismoTransitoId == Guid.Parse("aaaaaaaa-0001-4000-8000-000000000001")).ExecuteUpdateAsync(u => u.SetProperty(o => o.NombreOficial, nombre), Ct));
 
     [Fact]
     public async Task UnEscritoAMano_QueYaNoProcede_NoSeReintenta()

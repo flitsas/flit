@@ -7,6 +7,9 @@ import { P } from "@/lib/nav";
 /** El mismo tope de la API (PreparadorCartas.MaximoSeleccion). */
 export const MAXIMO_SELECCION = 1000;
 
+/** Hasta aquí, los comparendos de una carta se ven enteros en el diálogo; con más, la lista se desplaza aparte. */
+export const MAXIMO_SIN_DESPLAZAR = 20;
+
 /** Los escritos que siguen a mano, de a un comparendo: audiencia, notificación del acto y acto administrativo. */
 export const ESCRITOS_A_MANO: readonly string[] = ["DA", "AN", "AA"];
 

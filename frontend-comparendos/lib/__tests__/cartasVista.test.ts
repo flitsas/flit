@@ -99,6 +99,10 @@ describe("qué decir de cada carta", () => {
     expect(ids(detalle({ estado: "EnPreparacion" }))).toEqual(["preparando"]);
     expect(ids(detalle({ estado: "Descartada" }))).toEqual(["descartada"]);
     expect(ids(detalle({ porConfirmar: true, plazoVencido: true, puedeInsistir: true }))).toEqual(["porRegistrar", "vencida"]);
+    // El que no se reconoció avisa, y se puede insistir; con una respuesta por registrar sobra.
+    expect(ids(detalle({ correoPorLeer: true, plazoVencido: true, puedeInsistir: true }))).toEqual(["porLeer", "vencida"]);
+    expect(seInsiste(fila({ correoPorLeer: true, puedeInsistir: true }))).toBe(true);
+    expect(ids(detalle({ correoPorLeer: true, porConfirmar: true }))).toEqual(["porRegistrar"]);
     expect(avisosDeCarta(detalle({ estado: "EnvioFallido" }, { motivoFallo: "El buzón está lleno." }))[0]).toMatchObject({ titulo: "La carta no salió", texto: "El buzón está lleno." });
     // Por portal FLIT no envía nada: lo que falló fue el PDF.
     expect(avisosDeCarta(detalle({ estado: "EnvioFallido", canal: "Portal" }))[0].titulo).toBe("No se pudo armar el PDF");

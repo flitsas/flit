@@ -48,7 +48,7 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         return new(id, radicado, empresa, cliente, ids);
     }
 
-    private async Task<(Guid Id, Guid Archivo)> CorreoAsync(string asunto, string? cuerpo = null, string remitente = Organismo, ClasificacionCorreo clasificacion = ClasificacionCorreo.SinClasificar, DateTimeOffset? recibido = null)
+    private async Task<(Guid Id, Guid Archivo)> CorreoAsync(string asunto, string? cuerpo = null, string remitente = Organismo, ClasificacionCorreo clasificacion = ClasificacionCorreo.SinClasificar, DateTimeOffset? recibido = null, bool conPdf = true)
     {
         await using var scope = Api.App.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<ComparendosDb>();
@@ -60,10 +60,11 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         var pdf = Encoding.ASCII.GetBytes($"%PDF-1.4\n% {correo.Id}\n%%EOF\n");
         var archivo = await scope.ServiceProvider.GetRequiredService<RegistroArchivos>().GuardarAsync(null, "correo_entrante", "respuesta.pdf", "application/pdf", pdf, Ct);
         db.CorreosEntrantes.Add(correo);
-        db.CorreoEntranteAdjuntos.Add(new CorreoEntranteAdjunto
-        {
-            Id = Guid.CreateVersion7(), CorreoId = correo.Id, ArchivoId = archivo, Nombre = "respuesta.pdf", ContentType = "application/pdf", TamanoBytes = pdf.Length, Sha256 = Convert.ToHexStringLower(SHA256.HashData(pdf)),
-        });
+        if (conPdf)
+            db.CorreoEntranteAdjuntos.Add(new CorreoEntranteAdjunto
+            {
+                Id = Guid.CreateVersion7(), CorreoId = correo.Id, ArchivoId = archivo, Nombre = "respuesta.pdf", ContentType = "application/pdf", TamanoBytes = pdf.Length, Sha256 = Convert.ToHexStringLower(SHA256.HashData(pdf)),
+            });
         await db.SaveChangesAsync(Ct);
         return (correo.Id, archivo);
     }
@@ -234,13 +235,15 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
 
     // ---------------- radicado del organismo e insistencia ----------------
 
-    [Fact]
-    public async Task ElAcuse_GuardaElRadicadoEnLaCartaYEnCadaComparendo_YDesasociarLoQuita()
+    [Theory]
+    [InlineData(ClasificacionCorreo.AcuseRadicacion)]
+    [InlineData(ClasificacionCorreo.Otro)] // Un acuse que parece decidir, sin PDF: lo lee una persona, pero su radicado no se pierde.
+    public async Task ElAcuse_GuardaElRadicadoEnLaCartaYEnCadaComparendo_YDesasociarLoQuita(ClasificacionCorreo clasificacion)
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
-        var e = await EnviadaAsync("ACUSE", 2);
+        var e = await EnviadaAsync($"ACUSE{(int)clasificacion}", 2);
         var numero = $"2026{RandomNumberGenerator.GetInt32(1000000, 9999999)}";
-        var (id, archivo) = await CorreoAsync($"Radicación exitosa No. {numero}", $"Recibimos {e.Radicado}.", clasificacion: ClasificacionCorreo.AcuseRadicacion);
+        var (id, archivo) = await CorreoAsync($"Radicación exitosa No. {numero}", $"Recibimos {e.Radicado}.", clasificacion: clasificacion, conPdf: clasificacion == ClasificacionCorreo.AcuseRadicacion);
 
         (await AsociarAsync(id)).CartaId.Should().Be(e.Id);
         var (carta, dps, _) = await LeerAsync(e.Id);

@@ -43,7 +43,7 @@ export function carta(clave: string, extra: Partial<CartaPreparada> = {}): Carta
 export const fila = (extra: Partial<CartaFila> = {}): CartaFila => ({
   id: "k1", tenantId: "e1", empresa: "Empresa de Prueba", radicado: "DP-20261223-0001", propietarioDocumento: "900000001", propietarioNombre: "Transportes de Prueba S.A.S.",
   organismoId: "ot-1", organismo: "Movilidad de Prueba", canal: "Correo", estado: "Enviada", total: 3, valorTotal: 1500000, sinValor: 0, creadaEn: "2026-12-01T15:00:00Z", fechaRadicacion: "2026-12-01",
-  fechaLimiteRespuesta: "2026-12-23", limiteVigente: "2026-12-23", plazoVencido: false, respondidos: 0, favorables: 0, desfavorables: 0, sinFondo: 0, insistencias: 0, puedeInsistir: false, envioAutomatico: false, porConfirmar: false,
+  fechaLimiteRespuesta: "2026-12-23", limiteVigente: "2026-12-23", plazoVencido: false, respondidos: 0, favorables: 0, desfavorables: 0, sinFondo: 0, insistencias: 0, puedeInsistir: false, envioAutomatico: false, porConfirmar: false, correoPorLeer: false,
   ...extra,
 });
 

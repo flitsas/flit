@@ -746,6 +746,64 @@ public sealed class CartasDpInsistenciaTests(ApiConCartas api) : PruebasDeCartas
         (await InsistirAsync(cliente, id)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    /// <summary>Lo que FLIT no reconoce se ve en la lista de cartas, pero no impide insistir: lo decide quien lo lea.</summary>
+    [Theory]
+    [InlineData("contestó en el cuerpo", true)]
+    [InlineData("trae un PDF", true)]
+    [InlineData("acuse sin PDF", false)]
+    [InlineData("aviso del servidor de correo", false)]
+    [InlineData("de otra empresa", false)]
+    [InlineData("de uno que ya tiene respuesta", false)]
+    public async Task UnCorreoNoReconocido_SeVeEnLaLista_HastaQueUnaPersonaDecide(string caso, bool avisa)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var (id, cliente, ids, empresa) = await EnviadaAsync("LEER", 2);
+        if (caso == "de uno que ya tiene respuesta")
+            await ResponderAsync(empresa, id, [(ids[0], Favorable)]);
+        Api.Reloj.Ahora = Api.Reloj.Ahora.AddMinutes(1);
+        await (caso switch
+        {
+            "trae un PDF" => RecibidoAsync(empresa, id, ClasificacionCorreo.SinClasificar, null),
+            "acuse sin PDF" => RecibidoAsync(empresa, id, ClasificacionCorreo.AcuseRadicacion, null, conPdf: false),
+            "aviso del servidor de correo" => RecibidoAsync(empresa, id, ClasificacionCorreo.AcuseEntrega, null),
+            "de otra empresa" => RecibidoAsync(Guid.NewGuid(), id, ClasificacionCorreo.Otro, null, conPdf: false),
+            "de uno que ya tiene respuesta" => RecibidoAsync(empresa, id, ClasificacionCorreo.Otro, null, conPdf: false, dp: (await LeerAsync(id)).Dps.Single(d => d.ComparendoId == ids[0])),
+            _ => RecibidoAsync(empresa, id, ClasificacionCorreo.Otro, null, conPdf: false),
+        });
+
+        (await PorLeerAsync()).Should().Be(avisa ? (true, false, 1, 1) : (false, false, 0, 0));
+        if (!avisa)
+            return;
+
+        // Registran lo que dice de uno: ya lo leyeron, aunque el otro siga esperando.
+        Api.Reloj.Ahora = Api.Reloj.Ahora.AddMinutes(1);
+        await ResponderAsync(empresa, id, [(ids[0], Favorable)]);
+        (await PorLeerAsync()).Should().Be((false, false, 0, 0));
+
+        // Llega otro que no contesta: quien lo lee insiste por el que falta.
+        Api.Reloj.Hoy(Vencida);
+        await RecibidoAsync(empresa, id, ClasificacionCorreo.Otro, null, conPdf: false);
+        (await PorLeerAsync()).Should().Be((true, false, 1, 1));
+        Api.Reloj.Ahora = Api.Reloj.Ahora.AddMinutes(1);
+        (await InsistirAsync(cliente, id)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await PorLeerAsync()).Should().Be((false, false, 0, 0));
+
+        // La insistencia no sale y la descartan: vuelve a faltar. Si pagan lo que quedaba, ya no hay por qué leerlo.
+        await Api.EnDbAsync(db => db.CartaDpInsistencias.Where(i => i.CartaId == id).ExecuteUpdateAsync(u => u.SetProperty(i => i.Estado, EstadoCartaDp.EnvioFallido), Ct));
+        (await DescartarAsync(cliente, id, (await InsistenciaAsync(id)).Id)).IsSuccessStatusCode.Should().BeTrue();
+        (await PorLeerAsync()).Should().Be((true, false, 1, 1));
+        await PagarAsync(ids[1]);
+        (await PorLeerAsync()).Should().Be((false, false, 0, 0));
+
+        async Task<(bool PorLeer, bool PorConfirmar, int Tarjeta, int Filtro)> PorLeerAsync()
+        {
+            var fila = await FilaAsync(cliente, id);
+            var resumen = await JsonAsync(await cliente.GetAsync($"{Raiz}/cartas-dp/resumen", Ct));
+            var lista = await JsonAsync(await cliente.GetAsync($"{Raiz}/cartas-dp?porConfirmar=true", Ct));
+            return (fila.GetProperty("correoPorLeer").GetBoolean(), fila.GetProperty("porConfirmar").GetBoolean(), resumen.GetProperty("porConfirmar").GetInt32(), lista.GetProperty("total").GetInt32());
+        }
+    }
+
     [Fact]
     public async Task ElCorreoYaRegistrado_SigueAtendidoAunqueLaRespuestaSeReemplace_YVuelveSiSeAnula()
     {
