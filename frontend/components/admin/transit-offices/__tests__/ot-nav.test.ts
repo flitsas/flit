@@ -46,6 +46,12 @@ describe("ot-nav — refactor adminOT", () => {
     );
   });
 
+  // HU #15295 (Épica #15203, A-1) — tarifario del organismo, última pestaña, después de Configuración.
+  it("HU15295 A-1 — 'tarifario' es la última pestaña y arma su ruta", () => {
+    expect(OT_HUB_TABS.at(-1)).toEqual({ id: "tarifario", label: "Tarifario", segment: "tarifario" });
+    expect(otHubModulePath("ot-1", "tarifario")).toBe("/admin/transit-offices/ot-1/tarifario");
+  });
+
   it("incluye el tab 'usuarios' en OT_HUB_TABS", () => {
     const tab = OT_HUB_TABS.find((t) => t.id === "usuarios");
     expect(tab).toBeDefined();

@@ -97,6 +97,7 @@ Los encabezados de `columnas-tarifario.tsx` pasan a `EncabezadoFiltrable`, con `
 |---|---|
 | `anio_no_encontrado` | `Ese año tarifario ya no existe. Elige otro.` |
 | `organismo_no_encontrado` | `No se encontró el organismo.` |
+| 409 `conflicto_concurrencia` | `Otra persona cambió este tarifario al mismo tiempo. Revisa el valor actual e inténtalo de nuevo.` Se vuelven a leer las filas y el aviso sigue visible |
 | 403 | `No tienes permiso para administrar el tarifario de este organismo.` |
 | Otro | `No se pudo guardar la marca de impuesto. Inténtalo de nuevo.` |
 
@@ -150,7 +151,10 @@ Nombre accesible, que no cambiará con #15319: `Editar {código} · {variante o 
 | Suma y CONTROL | Valor actual, y debajo `El servidor los calcula al guardar.` |
 | Botones | `Cancelar` · `Guardar` |
 
-- `CampoPesos`: `inputMode="numeric"`, `digitsOnly` y `groupThousands`; máximo 12 dígitos.
+- `CampoPesos`: `inputMode="numeric"`; interpreta el texto completo, agrupa miles al salir y rechaza centavos, formatos ambiguos y más de 12 dígitos sin alterar lo escrito.
+  - Centavos: `Tiene centavos. Escribe pesos enteros.`
+  - Formato: `No se reconoce el valor. Escribe solo pesos enteros, por ejemplo 279.000.`
+  - Máximo: `El valor máximo es 999.999.999.999.`
 - TOTAL `null` abre el campo vacío; `0` abre `0`.
 - El foco inicial va al TOTAL. `Total y control` es la única sección con campo; en 375 px queda a la vista al abrir, porque el foco la desplaza.
 - Si la fila no se cotiza por su tipo o variante, `InlineAlert tone="info"`: `Puedes corregir el TOTAL, pero esta fila no se usa al cotizar.`
@@ -201,7 +205,7 @@ Se mantienen los de #15295 §7.3 y se añade el vacío por filtro. Son tres vac�
 
 ## 9. Componentes
 
-**Reutilizados, además de los de #15295:** `EncabezadoFiltrable` y `TablaFiltrosVacio` (`frontend/components/atom/TablaFiltrosBar`), `useTablaFiltros` y `filtrarFilas` (`frontend/lib/tablas/`), `Interruptor` y `ListaDefinicion` (`packages/ui/src/`), `RowActions` y `Modal` (`frontend/components/atom/`), `digitsOnly`, `groupThousands` y `formatCOP` (`frontend/lib/format/currency.ts`).
+**Reutilizados, además de los de #15295:** `EncabezadoFiltrable` y `TablaFiltrosVacio` (`frontend/components/atom/TablaFiltrosBar`), `useTablaFiltros` y `filtrarFilas` (`frontend/lib/tablas/`), `Interruptor` y `ListaDefinicion` (`packages/ui/src/`), `RowActions` y `Modal` (`frontend/components/atom/`), `groupThousands` y `formatCOP` (`frontend/lib/format/currency.ts`).
 
 **Nuevos, en `frontend/components/admin/transit-offices/tarifario/`:** `MarcaImpuesto`, `FilaTarifarioFormModal`, `CampoPesos`.
 

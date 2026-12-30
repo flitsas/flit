@@ -241,7 +241,7 @@ Cifras con `TarjetaMetrica` en `METRICAS_GRID_CLS`, en este orden:
 
 **Si llega `controlCounts`**, bajo las cifras: `CONTROL: {ok} OK · {sinDesglose} SIN DESGLOSE · {totalEnCero} TOTAL EN CERO · {faltaTotal} FALTA TOTAL · {revisar} REVISAR`.
 
-**Si llega `unrecognizedTypes` con elementos**, `InlineAlert tone="warning"`: `FLIT no reconoce estos valores de TIPO EN FLIT. Las filas se cargan, pero no se cotizan:` y una lista `{valor} · {n} filas`.
+**Si llega `unrecognizedTypes` con elementos**, `InlineAlert tone="warning"`: `FLIT no reconoce estos valores de TIPO EN FLIT. Las filas se cargan, pero no se cotizan:` y una lista `{valor} · {n} filas`. Si además llega `unrecognizedTypesTruncated` en `true`, después de la lista y dentro del mismo aviso: `Se muestran los primeros 50 valores. Puede haber más.`
 
 Acciones: `Descartar vista previa` (`ghost`; solo limpia la pantalla, el lote sigue en el historial) y `Confirmar carga` (primario).
 
