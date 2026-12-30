@@ -1,11 +1,10 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
-import { Button, buttonClass } from "@flit/ui/Button";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { Button } from "@flit/ui/Button";
 import { SelectorSegmentado } from "@flit/ui/SelectorSegmentado";
 import {
   etiquetaCanonico,
-  FIELD_ERROR_CLS,
   HINT_CLS,
   INPUT_CLS,
   INPUT_ERROR_CLS,
@@ -25,11 +24,14 @@ import {
   type TipoValorCobro,
 } from "@/lib/api/admin-ot-tarifario";
 import { listVehicleTariffClasses } from "@/lib/api/admin-plataforma-clases-tarifario";
+import { Asterisco, CampoTexto, ErrorCampo, soloCierraLaLista } from "./campos-formulario";
 import { CampoPesos, CampoPorcentaje } from "./CampoPesos";
-import { APLICA, errorCobro, TIPO_VALOR, TODAS_LAS_CLASES } from "./columnas-cobros";
+import { APLICA, TIPO_VALOR, TODAS_LAS_CLASES } from "./columnas-cobros";
+import { CONFLICTO_AL_CREAR, errorCobro } from "./error-registro";
 import { interpretarPesos } from "./interpretar-pesos";
 import { interpretarPorcentaje, textoPorcentaje } from "./interpretar-porcentaje";
 import { useCarga } from "./useCarga";
+import { useSalidaConCambios } from "./useSalidaConCambios";
 
 /** Lo escrito en el formulario; el importe y el porcentaje, como texto. */
 interface Valores {
@@ -49,8 +51,6 @@ type Errores = Partial<Record<Campo | "general", string>>;
 const MAXIMOS = { concepto: 120, tramites: 300, observacion: 500 };
 const CONCEPTO_VACIO = "Escribe el concepto.";
 const CLASE_NO_DISPONIBLE = "Esa clase ya no está disponible. Elige otra.";
-/** Aún no hay cobro que recargar: basta con volver a enviarlo. */
-const CONFLICTO_AL_CREAR = "El tarifario cambió mientras guardabas. Inténtalo de nuevo.";
 const AYUDA_VALOR = "Si no lo conoces, déjalo vacío y se mostrará «Valor por confirmar».";
 
 const valoresDe = (cobro: OtAdditionalCharge | null): Valores => ({
@@ -126,76 +126,6 @@ const GENERALES = new Map([
   ["limite_cobros", "El organismo ya tiene 200 cobros adicionales en este año, que es el máximo."],
 ]);
 
-function CampoTexto({
-  id,
-  etiqueta,
-  valor,
-  onChange,
-  ayuda,
-  error,
-  obligatorio = false,
-  soloLectura,
-  multilinea = false,
-}: {
-  id: string;
-  etiqueta: string;
-  valor: string;
-  onChange: (texto: string) => void;
-  ayuda?: string;
-  error?: string;
-  obligatorio?: boolean;
-  soloLectura: boolean;
-  multilinea?: boolean;
-}) {
-  const Control = multilinea ? "textarea" : "input";
-  return (
-    <div>
-      <label htmlFor={id} className={LABEL_CLS}>
-        {etiqueta}
-      </label>
-      {obligatorio && <Asterisco />}
-      <Control
-        id={id}
-        rows={multilinea ? 3 : undefined}
-        value={valor}
-        onChange={(e) => onChange(e.target.value)}
-        required={obligatorio}
-        readOnly={soloLectura}
-        aria-invalid={Boolean(error)}
-        aria-describedby={[error && `${id}-error`, ayuda && `${id}-ayuda`].filter(Boolean).join(" ") || undefined}
-        className={`${INPUT_CLS} ${error ? INPUT_ERROR_CLS : ""}`}
-      />
-      <ErrorCampo id={`${id}-error`}>{error}</ErrorCampo>
-      {ayuda && (
-        <p id={`${id}-ayuda`} className={HINT_CLS}>
-          {ayuda}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** Fuera de la etiqueta: el campo ya se anuncia como obligatorio. */
-const Asterisco = () => (
-  <span aria-hidden="true" className={LABEL_CLS}>
-    {" *"}
-  </span>
-);
-
-function ErrorCampo({ id, children }: { id: string; children: ReactNode }) {
-  if (!children) return null;
-  return (
-    <p id={id} role="alert" className={FIELD_ERROR_CLS}>
-      {children}
-    </p>
-  );
-}
-
-/** Con la lista de clases abierta, Escape cierra la lista y no llega al modal. */
-function soloCierraLaLista(e: KeyboardEvent) {
-  if (e.key === "Escape" && (e.target as HTMLElement).getAttribute("aria-expanded") === "true") e.stopPropagation();
-}
-
 /** Crea o edita un cobro adicional (HU #15318 AC2). Los textos largos se avisan; nunca se recortan. */
 export function CobroAdicionalFormModal({
   transitOfficeId,
@@ -226,18 +156,15 @@ export function CobroAdicionalFormModal({
   const [obsoleto, setObsoleto] = useState(false);
   const [sinPermiso, setSinPermiso] = useState(false);
   const [guardando, setGuardando] = useState(false);
-  const [saliendo, setSaliendo] = useState(false);
   const [foco, setFoco] = useState<{ campo: Campo } | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
-  const seguirRef = useRef<HTMLButtonElement>(null);
-  /** Control que tenía el foco al pedir la salida. */
-  const previoRef = useRef<Element | null>(null);
 
-  useEffect(() => {
-    if (saliendo) seguirRef.current?.focus();
-  }, [saliendo]);
-
-  const cerrar = sinPermiso ? onSinAcceso : onClose;
+  const { salir, pie } = useSalidaConCambios({
+    conCambios: !obsoleto && (Object.keys(inicial) as Campo[]).some((c) => valores[c] !== inicial[c]),
+    onCerrar: sinPermiso ? onSinAcceso : onClose,
+    formRef,
+    idAlSeguir: idDe("concepto"),
+  });
 
   // En un efecto: al volver un error del servidor, el campo sigue deshabilitado hasta el siguiente render.
   useEffect(() => {
@@ -251,7 +178,6 @@ export function CobroAdicionalFormModal({
     formRef.current?.querySelector<HTMLElement>(selector)?.focus();
   }, [foco, id]);
 
-  const conCambios = (Object.keys(inicial) as Campo[]).some((c) => valores[c] !== inicial[c]);
   const activas = clases.datos?.filter((c) => c.isActive) ?? [];
   const claseInactiva =
     clases.status === "ready" && valores.clase !== "" && !activas.some((c) => c.id === valores.clase);
@@ -277,23 +203,9 @@ export function CobroAdicionalFormModal({
     if (campo) setFoco({ campo });
   }
 
-  function salir() {
-    if (!conCambios || obsoleto) return cerrar();
-    if (saliendo) return;
-    previoRef.current = document.activeElement;
-    setSaliendo(true);
-  }
-
-  function seguir() {
-    setSaliendo(false);
-    const previo = previoRef.current;
-    const destino = previo && formRef.current?.contains(previo) ? previo : document.getElementById(idDe("concepto"));
-    (destino as HTMLElement | null)?.focus();
-  }
-
   async function guardar(e: FormEvent) {
     e.preventDefault();
-    if (guardando || obsoleto || saliendo) return;
+    if (guardando || obsoleto || pie) return;
     const lectura = leer(valores);
     if ("errores" in lectura) return mostrar(lectura.errores);
     if (claseInactiva) return mostrar({ clase: CLASE_NO_DISPONIBLE });
@@ -318,19 +230,7 @@ export function CobroAdicionalFormModal({
     }
   }
 
-  const botones = saliendo ? (
-    <>
-      <p role="status" className="mr-auto self-center text-sm font-medium">
-        Tienes cambios sin guardar.
-      </p>
-      <button ref={seguirRef} type="button" onClick={seguir} className={buttonClass({ variant: "secondary" })}>
-        Seguir editando
-      </button>
-      <Button variant="alerta" onClick={cerrar}>
-        Descartar cambios
-      </Button>
-    </>
-  ) : (
+  const botones = pie ?? (
     <>
       <Button variant="secondary" onClick={salir} disabled={guardando}>
         Cancelar

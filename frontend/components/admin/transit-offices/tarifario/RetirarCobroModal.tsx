@@ -5,7 +5,8 @@ import { Button } from "@flit/ui/Button";
 import { InlineAlert } from "@/components/atom/InlineAlert";
 import { Modal } from "@/components/atom/Modal";
 import { retirarCobroAdicional, type OtAdditionalCharge } from "@/lib/api/admin-ot-tarifario";
-import { errorCobro, nombreCobro, type ErrorCobro } from "./columnas-cobros";
+import { nombreCobro } from "./columnas-cobros";
+import { errorCobro, type ErrorRegistro } from "./error-registro";
 
 /** Confirma el retiro de un cobro adicional (HU #15318 AC2). */
 export function RetirarCobroModal({
@@ -28,7 +29,7 @@ export function RetirarCobroModal({
   onSinAcceso: () => void;
 }) {
   const [retirando, setRetirando] = useState(false);
-  const [error, setError] = useState<ErrorCobro | null>(null);
+  const [error, setError] = useState<ErrorRegistro | null>(null);
   const cerrar = error?.sinPermiso ? onSinAcceso : onClose;
 
   async function retirar() {

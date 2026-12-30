@@ -4,20 +4,24 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as sesion from "@/lib/auth/session";
 import {
   actualizarCobroAdicional,
+  actualizarFilaTarifario,
   confirmarTarifario,
   corregirTotalTarifario,
   crearCobroAdicional,
   crearAnioTarifario,
+  crearFilaTarifario,
   detallesError,
   guardarMarcaImpuesto,
   listarAniosTarifario,
   listarCargasTarifario,
   listarCobrosAdicionales,
   listarFilasTarifario,
+  listarOpcionesTarifario,
   mensajeErrorTarifario,
   obtenerCargaTarifario,
   previsualizarTarifario,
   retirarCobroAdicional,
+  retirarFilaTarifario,
 } from "../admin-ot-tarifario";
 import { ApiError } from "../types";
 
@@ -112,6 +116,32 @@ describe("HU #15318 — cobros adicionales y detalle de la carga", () => {
     expect(init.method).toBe("DELETE");
     expect(new URL(url).pathname + new URL(url).search).toBe(`${BASE}/additional-charges/c1?rowVersion=4`);
     expect(init.body).toBeUndefined();
+  });
+});
+
+describe("HU #15319 — filas a mano", () => {
+  const FILAS = "/api/v1/admin/transit-offices/ot-1/tariffs/2026/rows";
+  const datos = {
+    templateProcedureCode: "TRASPASO", procedureName: null, variant: null, vehicleTariffClassId: "c1", documentName: null,
+    flitTypeRaw: "TRASPASO_STANDARD", organismRightsCop: 0, ministryRightsCop: null, runtRightsCop: null, cuplCop: null,
+    licenseOrPlateCop: null, plateSpeciesCop: null, plateIssueCop: null, provisionalPermitCop: null, taxiStickersCop: null,
+    operationCardCop: null, totalCop: null, sourcePage: null, observation: null,
+  };
+
+  it("opciones, crear, editar y retirar usan las rutas del contrato; los vacíos viajan como null y el 0 como 0", async () => {
+    responder(200, {});
+    await listarOpcionesTarifario();
+    expect([ultima().init.method, ultima().ruta]).toEqual(["GET", "/api/v1/admin/plataforma/ot-tariff-options"]);
+    await crearFilaTarifario("ot-1", 2026, datos);
+    expect([ultima().init.method, ultima().ruta]).toEqual(["POST", FILAS]);
+    expect(JSON.parse(String(ultima().init.body))).toEqual(datos);
+    await actualizarFilaTarifario("ot-1", 2026, "f/1", { ...datos, rowVersion: 4 });
+    expect([ultima().init.method, ultima().ruta]).toEqual(["PUT", `${FILAS}/f%2F1`]);
+    expect(JSON.parse(String(ultima().init.body))).toEqual({ ...datos, rowVersion: 4 });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+    await expect(retirarFilaTarifario("ot-1", 2026, "f/1", 4)).resolves.toBeUndefined();
+    const [url, init] = vi.mocked(fetch).mock.calls[0] as [string, RequestInit];
+    expect([init.method, new URL(url).pathname + new URL(url).search]).toEqual(["DELETE", `${FILAS}/f%2F1?rowVersion=4`]);
   });
 });
 
