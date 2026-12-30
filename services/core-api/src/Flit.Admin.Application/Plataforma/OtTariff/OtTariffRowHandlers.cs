@@ -116,6 +116,11 @@ public sealed class UpdateOtTariffRowHandler(IOtTariffRowRepository repository)
         if (stored is null)
             return (null, OtTariffRowErrors.FilaNoEncontrada, true);
 
+        // Antes de validar: lo que se escribió sobre una versión vieja puede no ser válido para la actual.
+        // Al guardar se vuelve a comparar con el candado tomado.
+        if (request.RowVersion is { } seen && seen != stored.RowVersion)
+            return (null, OtTariffRowErrors.ConflictoConcurrencia, false);
+
         var options = await repository.GetOptionsAsync(cancellationToken).ConfigureAwait(false);
         var (data, error) = OtTariffRowRules.Validate(request, options, stored);
         if (data is null)

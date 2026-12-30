@@ -689,6 +689,10 @@ public sealed class OtTariffWorkbookImportTests : IClassFixture<WebApplicationFa
         (await confirmar).StatusCode.Should().BeOneOf(HttpStatusCode.OK, HttpStatusCode.Conflict);
         foreach (var (nombre, peticion) in escrituras.Where(e => e.Nombre is not ("patch" or "editar fila" or "retirar fila")))
             ((int)(await peticion).StatusCode).Should().BeInRange(200, 204, nombre);
+
+        // Las tres compiten por la misma fila: gana la primera y las demás la encuentran cambiada o retirada.
+        foreach (var (nombre, peticion) in escrituras.Where(e => e.Nombre is "patch" or "editar fila" or "retirar fila"))
+            ((int)(await peticion).StatusCode).Should().BeOneOf([200, 204, 404, 409], nombre);
     }
 
     [Fact]

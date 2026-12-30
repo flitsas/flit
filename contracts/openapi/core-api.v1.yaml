@@ -30326,7 +30326,7 @@ components:
         observation: { type: string, nullable: true }
         isNotice: { type: boolean, description: Falso si no aplica. }
         origin: { type: string, enum: [import, manual, import_edited] }
-        updatedAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true, description: Null hasta la primera edición a mano; confirmar un archivo no cuenta. }
         rowVersion: { type: integer, format: int64 }
       required: [id, transitOfficeId, year, concept, applies, proceduresText, vehicleClassCode, valueType, isNotice, origin, rowVersion]
     OtAdditionalChargeList:
@@ -30397,7 +30397,7 @@ components:
         origin: { type: string, enum: [import, manual, import_edited] }
         isQuotable: { type: boolean, description: "Fila base, con tipo FLIT activo y TOTAL mayor que cero." }
         flitTypeRecognized: { type: boolean, description: "TIPO EN FLIT es un tipo activo, SIN TIPO ACTIVO o VARIANTE." }
-        updatedAt: { type: string, format: date-time, nullable: true }
+        updatedAt: { type: string, format: date-time, nullable: true, description: Null hasta la primera edición a mano; confirmar un archivo no cuenta. }
         rowVersion: { type: integer, format: int64 }
       required: [id, transitOfficeId, year, templateProcedureCode, variant, vehicleTariffClassId, vehicleClassCode, flitTypeRaw, controlStatus, origin, isQuotable, flitTypeRecognized, rowVersion]
     OtTariffYearRows:
