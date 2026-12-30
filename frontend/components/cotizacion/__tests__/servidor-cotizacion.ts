@@ -119,6 +119,13 @@ export function pendiente<T>() {
   return { promesa, resolver };
 }
 
+/** Sesión con esos permisos; sin argumentos, cierra la sesión. */
+export function entrarCon(...permissions: string[]) {
+  document.cookie = permissions.length
+    ? `flit_token=h.${btoa(JSON.stringify({ sub: "u1", roles: [], permissions }))}.s; path=/`
+    : "flit_token=; path=/; Max-Age=0";
+}
+
 export function crearServidorCotizacion() {
   const llamadas: { metodo: string; ruta: string; tenant: string | null; cuerpo: unknown }[] = [];
   const estado = {
