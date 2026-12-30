@@ -70,7 +70,7 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
         var entity = NewImport(transitOfficeId, year, filename, title, officeCode, "rejected", actorId);
         _context.TransitOfficeTariffImports.Add(entity);
         await SaveAsync(entity, cancellationToken).ConfigureAwait(false);
-        return ToItem(entity, 0, 0);
+        return ToItem(entity, default);
     }
 
     public async Task<OtTariffImportItem> SavePreviewAsync(
@@ -91,12 +91,6 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
         var inserted = incoming.Count(g => !current.Contains(g));
         var updated = incoming.Count(g => current.Contains(g));
         var retired = current.Count(g => !incoming.Contains(g));
-        var sinTipo = rows.Count(r =>
-            string.Equals(r.Parsed.FlitTypeRaw, OtTariffTemplateCatalog.SinTipoActivo, StringComparison.Ordinal));
-        var variantes = rows.Count(r =>
-            string.Equals(r.Parsed.FlitTypeRaw, OtTariffTemplateCatalog.Variante, StringComparison.Ordinal)
-            || r.Parsed.Variant.Length > 0);
-
         var import = NewImport(transitOfficeId, year, filename, title, officeCode, "preview", actorId);
         import.RowCount = rows.Count;
         import.InsertedCount = inserted;
@@ -105,13 +99,11 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
         _context.TransitOfficeTariffImports.Add(import);
 
         var now = DateTimeOffset.UtcNow;
-        foreach (var draft in rows)
-        {
-            _context.TransitOfficeTariffRows.Add(ToEntity(draft, import.Id, transitOfficeId, year, actorId, now));
-        }
+        var entities = rows.Select(r => ToEntity(r, import.Id, transitOfficeId, year, actorId, now)).ToList();
+        _context.TransitOfficeTariffRows.AddRange(entities);
 
         await SaveAsync(import, cancellationToken).ConfigureAwait(false);
-        return ToItem(import, sinTipo, variantes);
+        return ToItem(import, CountMarks(entities));
     }
 
     public async Task<OtTariffImportItem?> GetImportAsync(
@@ -128,8 +120,8 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
         if (entity is null)
             return null;
 
-        var counts = await CountMarksAsync(importId, cancellationToken).ConfigureAwait(false);
-        return ToItem(entity, counts.SinTipo, counts.Variante);
+        var marks = await CountMarksAsync([importId], cancellationToken).ConfigureAwait(false);
+        return ToItem(entity, marks.GetValueOrDefault(importId));
     }
 
     public async Task<OtTariffImportItem> ConfirmAsync(
@@ -143,6 +135,10 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
         var strategy = _context.Database.CreateExecutionStrategy();
         return await strategy.ExecuteAsync(async () =>
         {
+            // Un corte transitorio repite este bloque: la base revirtió, pero lo rastreado seguiría como
+            // «confirmado» y se respondería 200 sin haber publicado nada. Cada intento relee todo.
+            _context.ChangeTracker.Clear();
+
             await using var tx = await _context.Database.BeginTransactionAsync(cancellationToken)
                 .ConfigureAwait(false);
 
@@ -155,18 +151,21 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
                 throw new OtTariffImportReferenceException();
             if (import.Status == "confirmed")
             {
-                var already = await CountMarksAsync(importId, cancellationToken).ConfigureAwait(false);
+                var already = await CountMarksAsync([importId], cancellationToken).ConfigureAwait(false);
                 await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
-                return ToItem(import, already.SinTipo, already.Variante);
+                return ToItem(import, already.GetValueOrDefault(importId));
             }
 
             if (import.Status != "preview")
-                throw new OtTariffImportReferenceException();
+                throw new OtTariffImportNotPendingException();
 
             var previewRows = await _context.TransitOfficeTariffRows
                 .Where(x => x.ImportId == importId)
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false);
+            if (previewRows.Count == 0)
+                throw new OtTariffImportEmptyException();
+
             var incoming = previewRows
                 .Select(r => Grain(r.TemplateProcedureCode, r.Variant, r.VehicleTariffClassId))
                 .ToHashSet(StringComparer.Ordinal);
@@ -235,8 +234,7 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
                 throw TranslateWriteFailure(ex);
             }
 
-            var marks = CountMarks(previewRows);
-            return ToItem(import, marks.SinTipo, marks.Variante);
+            return ToItem(import, CountMarks(previewRows));
         }).ConfigureAwait(false);
     }
 
@@ -253,14 +251,8 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
 
-        var result = new List<OtTariffImportItem>(imports.Count);
-        foreach (var import in imports)
-        {
-            var counts = await CountMarksAsync(import.Id, cancellationToken).ConfigureAwait(false);
-            result.Add(ToItem(import, counts.SinTipo, counts.Variante));
-        }
-
-        return result;
+        var marks = await CountMarksAsync(imports.Select(x => x.Id).ToList(), cancellationToken).ConfigureAwait(false);
+        return imports.Select(x => ToItem(x, marks.GetValueOrDefault(x.Id))).ToList();
     }
 
     private async Task<HashSet<string>> CurrentGrainsAsync(
@@ -278,26 +270,34 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
             .ToHashSet(StringComparer.Ordinal);
     }
 
-    private async Task<(int SinTipo, int Variante)> CountMarksAsync(Guid importId, CancellationToken cancellationToken)
+    /// <summary>Conteos de todos los lotes pedidos en una sola consulta agrupada (CR-8).</summary>
+    private async Task<Dictionary<Guid, Marks>> CountMarksAsync(
+        List<Guid> importIds,
+        CancellationToken cancellationToken)
     {
-        var rows = await _context.TransitOfficeTariffRows.AsNoTracking()
-            .Where(x => x.ImportId == importId)
-            .Select(x => new { x.FlitTypeRaw, x.Variant })
+        if (importIds.Count == 0)
+            return [];
+
+        var groups = await _context.TransitOfficeTariffRows.AsNoTracking()
+            .Where(x => x.ImportId != null && importIds.Contains(x.ImportId.Value))
+            .GroupBy(x => x.ImportId!.Value)
+            .Select(g => new
+            {
+                ImportId = g.Key,
+                SinTipo = g.Count(x => x.FlitTypeRaw == OtTariffTemplateCatalog.SinTipoActivo),
+                Variante = g.Count(x => x.FlitTypeRaw == OtTariffTemplateCatalog.Variante || x.Variant != string.Empty),
+                ControlNoOk = g.Count(x => x.ControlStatus != OtTariffTemplateCatalog.ControlOk),
+            })
             .ToListAsync(cancellationToken)
             .ConfigureAwait(false);
-        return (
-            rows.Count(x => string.Equals(x.FlitTypeRaw, OtTariffTemplateCatalog.SinTipoActivo, StringComparison.Ordinal)),
-            rows.Count(x =>
-                string.Equals(x.FlitTypeRaw, OtTariffTemplateCatalog.Variante, StringComparison.Ordinal)
-                || x.Variant.Length > 0));
+        return groups.ToDictionary(x => x.ImportId, x => new Marks(x.SinTipo, x.Variante, x.ControlNoOk));
     }
 
-    private static (int SinTipo, int Variante) CountMarks(IReadOnlyList<TransitOfficeTariffRow> rows) =>
-        (
-            rows.Count(x => string.Equals(x.FlitTypeRaw, OtTariffTemplateCatalog.SinTipoActivo, StringComparison.Ordinal)),
-            rows.Count(x =>
-                string.Equals(x.FlitTypeRaw, OtTariffTemplateCatalog.Variante, StringComparison.Ordinal)
-                || x.Variant.Length > 0));
+    private static Marks CountMarks(IReadOnlyList<TransitOfficeTariffRow> rows) =>
+        new(
+            rows.Count(x => x.FlitTypeRaw == OtTariffTemplateCatalog.SinTipoActivo),
+            rows.Count(x => x.FlitTypeRaw == OtTariffTemplateCatalog.Variante || x.Variant.Length > 0),
+            rows.Count(x => x.ControlStatus != OtTariffTemplateCatalog.ControlOk));
 
     private static TransitOfficeTariffImport NewImport(
         Guid transitOfficeId,
@@ -376,7 +376,7 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
         }
     }
 
-    private static OtTariffImportItem ToItem(TransitOfficeTariffImport entity, int sinTipo, int variante) =>
+    private static OtTariffImportItem ToItem(TransitOfficeTariffImport entity, Marks marks) =>
         new()
         {
             Id = entity.Id,
@@ -390,8 +390,9 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
             InsertedCount = entity.InsertedCount,
             UpdatedCount = entity.UpdatedCount,
             RetiredCount = entity.RetiredCount,
-            SinTipoActivoCount = sinTipo,
-            VarianteCount = variante,
+            SinTipoActivoCount = marks.SinTipo,
+            VarianteCount = marks.Variante,
+            ControlNoOkCount = marks.ControlNoOk,
             CreatedAt = entity.CreatedAt,
             ConfirmedAt = entity.ConfirmedAt,
         };
@@ -408,4 +409,7 @@ internal sealed class OtTariffImportRepository : IOtTariffImportRepository
 
     private static bool IsForeignKeyViolation(DbUpdateException ex) =>
         ex.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation };
+
+    /// <summary>Conteos de un lote; un lote sin filas (rechazado) vale cero en todos.</summary>
+    private readonly record struct Marks(int SinTipo, int Variante, int ControlNoOk);
 }

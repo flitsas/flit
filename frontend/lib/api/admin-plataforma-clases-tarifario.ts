@@ -1,7 +1,7 @@
 // HU #15291 / #15289 — SuperAdmin: catálogo canónico de clases de tarifario y mapeos RUNT / organismo.
 // Contrato: contracts/openapi/core-api.v1.yaml (VehicleTariffClass, RuntVehicleClassMap, TransitOfficeVehicleClassMap).
 import { apiFetch } from "./client";
-import { ApiError } from "./types";
+import { ApiError, ApiValidationError } from "./types";
 
 const CLASES = "/api/v1/admin/plataforma/vehicle-tariff-classes";
 const RUNT = "/api/v1/admin/plataforma/runt-vehicle-class-maps";
@@ -16,6 +16,8 @@ export interface VehicleTariffClass {
 export interface CreateVehicleTariffClassRequest {
   code: string;
   name: string;
+  /** Omitido = activa. */
+  isActive?: boolean;
 }
 
 export interface UpdateVehicleTariffClassRequest {
@@ -33,7 +35,8 @@ export interface RuntVehicleClassMap {
 
 export interface RuntVehicleClassMapRequest {
   runtClass: string;
-  vehicleTariffClassId: string;
+  /** Omitido: cambia solo `isActive` del mapeo existente y conserva su clase. */
+  vehicleTariffClassId?: string;
   isActive?: boolean;
 }
 
@@ -48,8 +51,32 @@ export interface TransitOfficeVehicleClassMap {
 
 export interface TransitOfficeVehicleClassMapRequest {
   otClass: string;
-  vehicleTariffClassId: string;
+  /** Omitido: cambia solo `isActive` del mapeo existente y conserva su clase. */
+  vehicleTariffClassId?: string;
   isActive?: boolean;
+}
+
+/**
+ * `apiFetch` convierte todo 422 sin `detail` en un `ApiValidationError` vacío y se pierde el código. Estas rutas responden
+ * `{ error: "<codigo>" }`: se lee de una copia de la respuesta y se relanza como `ApiError`, igual que un 404 o un 409.
+ */
+async function escribir<T>(path: string, method: "POST" | "PATCH" | "PUT", body: unknown): Promise<T> {
+  let copia: Response | undefined;
+  try {
+    return await apiFetch<T>(path, {
+      method,
+      body,
+      onResponse: (r) => {
+        if (r.status === 422) copia = r.clone();
+      },
+    });
+  } catch (err) {
+    if (err instanceof ApiValidationError && copia) {
+      const data = (await copia.json().catch(() => null)) as { error?: unknown } | null;
+      if (typeof data?.error === "string") throw new ApiError(422, data.error, data);
+    }
+    throw err;
+  }
 }
 
 export function listVehicleTariffClasses(signal?: AbortSignal): Promise<VehicleTariffClass[]> {
@@ -57,14 +84,14 @@ export function listVehicleTariffClasses(signal?: AbortSignal): Promise<VehicleT
 }
 
 export function createVehicleTariffClass(body: CreateVehicleTariffClassRequest): Promise<VehicleTariffClass> {
-  return apiFetch<VehicleTariffClass>(CLASES, { method: "POST", body });
+  return escribir<VehicleTariffClass>(CLASES, "POST", body);
 }
 
 export function patchVehicleTariffClass(
   id: string,
   body: UpdateVehicleTariffClassRequest,
 ): Promise<VehicleTariffClass> {
-  return apiFetch<VehicleTariffClass>(`${CLASES}/${encodeURIComponent(id)}`, { method: "PATCH", body });
+  return escribir<VehicleTariffClass>(`${CLASES}/${encodeURIComponent(id)}`, "PATCH", body);
 }
 
 export function listRuntVehicleClassMaps(signal?: AbortSignal): Promise<RuntVehicleClassMap[]> {
@@ -74,7 +101,7 @@ export function listRuntVehicleClassMaps(signal?: AbortSignal): Promise<RuntVehi
 export function upsertRuntVehicleClassMaps(
   body: RuntVehicleClassMapRequest[],
 ): Promise<RuntVehicleClassMap[]> {
-  return apiFetch<RuntVehicleClassMap[]>(RUNT, { method: "PUT", body });
+  return escribir<RuntVehicleClassMap[]>(RUNT, "PUT", body);
 }
 
 export function listTransitOfficeVehicleClassMaps(
@@ -91,10 +118,16 @@ export function upsertTransitOfficeVehicleClassMaps(
   id: string,
   body: TransitOfficeVehicleClassMapRequest[],
 ): Promise<TransitOfficeVehicleClassMap[]> {
-  return apiFetch<TransitOfficeVehicleClassMap[]>(
+  return escribir<TransitOfficeVehicleClassMap[]>(
     `/api/v1/admin/transit-offices/${encodeURIComponent(id)}/vehicle-class-maps`,
-    { method: "PUT", body },
+    "PUT",
+    body,
   );
+}
+
+/** El servidor rechazó el cambio porque la clase canónica está inactiva: el catálogo en pantalla quedó viejo. */
+export function esClaseInactiva(err: unknown): boolean {
+  return err instanceof ApiError && (err.body as { error?: unknown } | null | undefined)?.error === "clase_inactiva";
 }
 
 export function mensajeErrorClasesTarifario(err: unknown): string {
@@ -108,6 +141,16 @@ export function mensajeErrorClasesTarifario(err: unknown): string {
     if (codigo === "codigo_obligatorio") return "El código es obligatorio.";
     if (codigo === "nombre_obligatorio") return "El nombre es obligatorio.";
     if (codigo === "codigo_invalido") return "El código no es válido.";
+    if (codigo === "clase_inactiva") {
+      return "La clase canónica está inactiva. Elige una clase activa o reactívala en «Clases canónicas».";
+    }
+    if (codigo === "mapa_no_encontrado") {
+      return "Este mapeo ya no existe. Recarga la página para ver la lista vigente.";
+    }
+    if (codigo === "estado_obligatorio") return "Indica si el mapeo queda activo o inactivo.";
+    if (codigo === "actor_requerido") {
+      return "No pudimos identificar tu usuario. Cierra sesión, vuelve a entrar e inténtalo de nuevo.";
+    }
     if (typeof cuerpo.message === "string" && cuerpo.message.trim()) return cuerpo.message;
     if (err.message && err.message !== codigo) return err.message;
   }

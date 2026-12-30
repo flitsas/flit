@@ -25,6 +25,7 @@ public static class CompanyTariffYearErrors
     public const string AnioNoEncontrado = "anio_no_encontrado";
     public const string OrganismoNoEncontrado = "organismo_no_encontrado";
     public const string FlagObligatorio = "flag_obligatorio";
+    public const string ConflictoConcurrencia = "conflicto_concurrencia";
 }
 
 public static class CompanyTariffCalendar

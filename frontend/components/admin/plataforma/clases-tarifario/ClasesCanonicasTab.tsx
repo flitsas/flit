@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { iconoComo } from "@flit/ui/iconoComo";
-import { UiStateBoundary, type UiStatus } from "@/components/admin/UiStateBoundary";
+import { UiStateBoundary } from "@/components/admin/UiStateBoundary";
 import { useToast } from "@/components/admin/Toast";
 import { CarLoaderModal } from "@/components/atom/CarLoader";
 import { CreateButton } from "@/components/atom/CreateButton";
@@ -12,7 +12,6 @@ import { StatusBadge } from "@/components/atom/StatusBadge";
 import { EncabezadoFiltrable, TablaFiltrosVacio } from "@/components/atom/TablaFiltrosBar";
 import { usePaginacion } from "@/components/atom/usePaginacion";
 import {
-  listVehicleTariffClasses,
   mensajeErrorClasesTarifario,
   patchVehicleTariffClass,
   type VehicleTariffClass,
@@ -21,7 +20,8 @@ import { filtrarFilas, type ColumnaFiltro } from "@/lib/tablas/filtrar-filas";
 import { useTablaFiltros } from "@/lib/tablas/useTablaFiltros";
 import { ClaseFormModal } from "./ClaseFormModal";
 import { ConfirmarEstadoModal } from "./ConfirmarEstadoModal";
-import { esAborto, etiquetaEstado } from "./clases-tarifario-ui";
+import { etiquetaEstado } from "./clases-tarifario-ui";
+import type { CatalogoClases } from "./useClasesCanonicas";
 
 const COLUMNAS_FILTRO: ColumnaFiltro[] = [
   { id: "codigo", label: "Código", tipo: "texto" },
@@ -37,10 +37,16 @@ const COLUMNAS_FILTRO: ColumnaFiltro[] = [
   },
 ];
 
-export function ClasesCanonicasTab() {
+export function ClasesCanonicasTab({
+  catalogo,
+  visible,
+}: {
+  catalogo: CatalogoClases;
+  /** El loader es un velo de pantalla completa: solo se muestra con esta pestaña a la vista. */
+  visible: boolean;
+}) {
+  const { clases, status, recargar } = catalogo;
   const { show } = useToast();
-  const [clases, setClases] = useState<VehicleTariffClass[]>([]);
-  const [status, setStatus] = useState<UiStatus>("loading");
   const [form, setForm] = useState<"create" | VehicleTariffClass | null>(null);
   const [baja, setBaja] = useState<{ clase: VehicleTariffClass; modo: "desactivar" | "reactivar" } | null>(null);
   const [busyBaja, setBusyBaja] = useState(false);
@@ -49,26 +55,6 @@ export function ClasesCanonicasTab() {
   const { setPage } = pg;
   const volverAPrimeraPagina = useCallback(() => setPage(1), [setPage]);
   const filtros = useTablaFiltros({ columnas: COLUMNAS_FILTRO, onCambio: volverAPrimeraPagina });
-
-  const load = useCallback(async (signal?: AbortSignal) => {
-    setStatus("loading");
-    try {
-      const list = await listVehicleTariffClasses(signal);
-      if (signal?.aborted) return;
-      setClases(list);
-      setStatus(list.length === 0 ? "empty" : "ready");
-    } catch (err) {
-      if (signal?.aborted || esAborto(err)) return;
-      setStatus("error");
-    }
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- carga inicial
-    void load(controller.signal);
-    return () => controller.abort();
-  }, [load]);
 
   const visibles = useMemo(
     () =>
@@ -90,7 +76,7 @@ export function ClasesCanonicasTab() {
       await patchVehicleTariffClass(baja.clase.id, { isActive: baja.modo === "reactivar" });
       setBaja(null);
       show("Clase guardada.", "success");
-      void load();
+      recargar();
     } catch (err) {
       setErrorBaja(mensajeErrorClasesTarifario(err));
     } finally {
@@ -167,13 +153,13 @@ export function ClasesCanonicasTab() {
       </div>
 
       {status === "loading" ? (
-        <CarLoaderModal label="Cargando clases canónicas…" />
+        visible && <CarLoaderModal label="Cargando clases canónicas…" />
       ) : (
         <UiStateBoundary
           status={status}
           emptyMessage="Aún no hay clases canónicas. Crea la primera para armar el tarifario de compañía."
           errorMessage="No se pudieron cargar las clases canónicas."
-          onRetry={() => void load()}
+          onRetry={recargar}
         >
           <DataTable<VehicleTariffClass>
             ariaLabel="Clases canónicas de tarifario"
@@ -199,7 +185,7 @@ export function ClasesCanonicasTab() {
           onSaved={() => {
             setForm(null);
             show("Clase guardada.", "success");
-            void load();
+            recargar();
           }}
         />
       )}

@@ -15,6 +15,8 @@ import { ERROR_PORCENTAJE, interpretarPorcentaje, textoPorcentaje } from "./inte
 interface CampoNumeroProps {
   id: string;
   etiqueta: string;
+  /** La etiqueta queda solo para lectores de pantalla: en una tabla ya la da el encabezado. */
+  etiquetaOculta?: boolean;
   valor: string;
   /** Texto escrito, sin interpretar. */
   onChange: (texto: string) => void;
@@ -24,6 +26,8 @@ interface CampoNumeroProps {
   error?: string;
   obligatorio?: boolean;
   soloLectura?: boolean;
+  /** `false`: el error se ve y describe el campo, pero no se anuncia al aparecer. */
+  anunciarError?: boolean;
   campoRef?: RefObject<HTMLInputElement | null>;
 }
 
@@ -67,6 +71,7 @@ function CampoNumero({
   formato,
   id,
   etiqueta,
+  etiquetaOculta = false,
   valor,
   onChange,
   onError,
@@ -74,6 +79,7 @@ function CampoNumero({
   error,
   obligatorio = false,
   soloLectura = false,
+  anunciarError = true,
   campoRef,
 }: CampoNumeroProps & { formato: Formato }) {
   const [enfocado, setEnfocado] = useState(false);
@@ -98,7 +104,7 @@ function CampoNumero({
   const descripcion = [error && `${id}-error`, ayuda && `${id}-ayuda`].filter(Boolean).join(" ");
   return (
     <div>
-      <label htmlFor={id} className={LABEL_CLS}>
+      <label htmlFor={id} className={etiquetaOculta ? "sr-only" : LABEL_CLS}>
         {etiqueta}
       </label>
       <input
@@ -119,7 +125,7 @@ function CampoNumero({
         className={`${INPUT_CLS} ${error ? INPUT_ERROR_CLS : ""}`}
       />
       {error && (
-        <p id={`${id}-error`} role="alert" className={FIELD_ERROR_CLS}>
+        <p id={`${id}-error`} role={anunciarError ? "alert" : undefined} className={FIELD_ERROR_CLS}>
           {error}
         </p>
       )}

@@ -36,7 +36,7 @@ Ficha de la compañía
 
 - `TabId` `servicio-flit`, icono `iconoComo("pesos")`, `isConfig: false`, después de `integraciones`.
 - `servicioFlitSlot` solo se inyecta si `isSuperAdmin`. Sin slot, o con `restrictedToRepresentatives`, la pestaña no existe y no se llama a la API.
-- Guarda por su cuenta. El botón `Guardar todo` no aparece en esta pestaña ni incluye estos valores.
+- Guarda por su cuenta. El botón `Guardar todo` no aparece en esta pestaña ni incluye estos valores. Tampoco el aviso de compañía sin configuración, que pide pulsarlo.
 
 **La pestaña conserva lo escrito.** Hoy `CompanyConfigTabs` desmonta el panel al cambiar de pestaña, y se perderían los cambios. Este panel se monta en la primera visita y después se oculta con `hidden`, sin desmontarse. Las demás pestañas no cambian. La página le pasa `visible`, que ya puede deducir de `onTabChange`.
 
@@ -53,12 +53,12 @@ En `frontend/components/admin/montos-anuales/`. Nada de esto va a `packages/ui`.
 | `useMontosEditables` | Borradores por clave de fila, errores, recuento, conciliación tras recargar |
 | `CeldaMonto` | `CampoPesos` + texto de estado + `Deshacer` |
 | `BarraCambios` | Recuento, errores generales, `Descartar cambios`, `Guardar` |
-| `SelectorAnio` | Años desde `listarAniosTarifario`, con la misma regla de año inicial de #15295 |
+| `SelectorAnio` | Años desde `listarAniosTarifario`, con la misma regla de año inicial de #15295. El año se fija al entrar: después solo lo cambia el selector |
 | `useAvisoSalida` + `SalirSinGuardarModal` | Aviso antes de perder cambios |
 
 **Cambios mínimos en piezas existentes del módulo**
 
-- `CampoPesos`: prop opcional `etiquetaOculta`, que pinta la etiqueta con `sr-only`. Sin ella todo sigue igual.
+- `CampoPesos`: props opcionales `etiquetaOculta`, que pinta la etiqueta con `sr-only`, y `anunciarError` (`true` por omisión). Sin ellas todo sigue igual.
 - `columnas-tarifario.tsx`: exportar `RotuloMovil`.
 - `admin-ot-tarifario.ts`: exportar `solicitar`, para conservar el código de error de los 422 en los clientes nuevos.
 
@@ -85,7 +85,7 @@ Etiqueta accesible: `Valor de {nombre de la fila}, en pesos`. Una sola línea de
 
 - Si la fila tiene cambios, se añade `Deshacer` (`Button` `ghost` `sm`), con nombre `Deshacer el cambio de {fila}`. Vuelve al valor guardado y lleva el foco al campo, porque el botón desaparece.
 - El vacío no lleva `0` ni un guion dentro del campo, tampoco como `placeholder`.
-- La línea se asocia al campo con `aria-describedby`; el error, además, con `role="alert"` y `aria-invalid`.
+- La línea se asocia al campo con `aria-describedby`; el error, además, con `aria-invalid`. Lleva `role="alert"` solo si se salió de ese campo o se pegó en él; los errores que marca `Guardar` los resume la barra.
 
 ### 3.3 Errores del valor
 
@@ -111,7 +111,7 @@ Va **encima** de la tabla y queda fija arriba al desplazar, como la cabecera de 
 
 - `Guardar` (`primary`) siempre recibe foco. Sin cambios usa `aria-disabled` y el texto asociado, y no llama a la API. Así no se pierde el foco al terminar de guardar.
 - `Descartar cambios` (`secondary`) solo aparece con cambios. Pide confirmación (§3.6) y deja el foco en `Guardar`.
-- Los errores generales van dentro de la barra, encima de los botones, en `InlineAlert tone="error"`.
+- Los errores generales van dentro de la barra, encima de los botones, en `InlineAlert tone="error"`. La barra mide como máximo media pantalla; si el aviso no cabe, se desplaza solo el aviso y los botones siguen a la vista. `Ir al siguiente` va debajo del texto, dentro del aviso.
 - La barra no tapa el campo enfocado: los campos llevan `scroll-margin-top` igual o mayor que su alto.
 
 ### 3.5 Guardar
@@ -175,6 +175,8 @@ Después aparece `Guardar`, con el foco, y un aviso `info`:
 - Sin borradores: `Datos actualizados. No quedan cambios por guardar.`
 - Con descartes añade: `Se descartaron los cambios de {nombres}, porque ya no se pueden editar.`
 
+Si la recarga deja la tabla sin filas, el aviso se muestra encima del texto de vacío y el foco va al `h2`.
+
 Si la recarga falla: `No se pudieron recargar los valores. Inténtalo de nuevo.` La tabla, los borradores y `Recargar` siguen.
 
 Este camino también resuelve un corte de red en el que el servidor sí guardó: el reintento da 409, la recarga encuentra los mismos valores y no queda nada pendiente.
@@ -206,6 +208,7 @@ Año inicial: el año en curso si existe; si no, el más reciente. No va en la U
 
 - El filtro de Valor es por estado y no por número: sirve para encontrar lo que falta.
 - **Tipo inactivo:** valor en texto, sin campo, y `Retirar valor` (`ghost`, nombre `Retirar el valor de {tipo}`). Al pulsarlo la celda dice `Se retirará al guardar. Antes: {valor}.` con `Deshacer`, que recibe el foco. Es lo único que admite el servidor.
+- Más de 200 cambios: no se envía. `Guarda máximo 200 cambios a la vez. Tienes {n}.`
 - El `PUT` lleva `procedureTypeId`, `amountCop` y `rowVersion`: el leído si la fila existe, `null` si no.
 
 ### 4.2 Los cuatro estados
@@ -252,7 +255,7 @@ El servidor no dice qué fila causó un `tipo_inactivo`; `Recargar` la identific
 - Con filtros aplicados se ve `Limpiar filtros` junto a `Se muestran {m} de {n}.` en cualquier ancho; al pulsarlo, el foco va al `h2`.
 - Filtrar por debajo de 1024 px sigue siendo un hueco del kit.
 - Vacío por filtro: contenido con `lg:sticky lg:left-0 lg:w-fit`, visible a 1440 px sin desplazar.
-- `BarraCambios` en 375 px: texto arriba y los dos botones debajo, sin desborde. Con error ocupa como máximo media pantalla.
+- `BarraCambios` en 375 px: texto arriba y los dos botones debajo, sin desborde. Con error ocupa como máximo media pantalla y `Guardar` sigue a la vista.
 
 ## 6. Accesibilidad (WCAG 2.1 AA)
 

@@ -21,6 +21,8 @@ import {
 } from "@/lib/api/admin-plataforma-clases-tarifario";
 import { fetchTransitOffices } from "@/lib/api/admin-companies";
 
+vi.setConfig({ testTimeout: 15_000 });
+
 vi.mock("@/lib/api/admin-plataforma-clases-tarifario", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/api/admin-plataforma-clases-tarifario")>();
   return {

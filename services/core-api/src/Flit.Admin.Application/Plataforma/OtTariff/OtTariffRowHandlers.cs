@@ -79,7 +79,7 @@ public sealed class PatchOtTariffRowTotalHandler(IOtTariffRowRepository reposito
             return (null, OtTariffRowErrors.AnioInvalido, false);
         if (request.TotalCop is not { } total)
             return (null, OtTariffRowErrors.TotalObligatorio, false);
-        if (total < 0)
+        if (total is < 0 or > OtTariffTemplateCatalog.MaxAmountCop)
             return (null, OtTariffRowErrors.TotalInvalido, false);
         if (request.RowVersion is not { } rowVersion)
             return (null, OtTariffRowErrors.RowVersionObligatorio, false);

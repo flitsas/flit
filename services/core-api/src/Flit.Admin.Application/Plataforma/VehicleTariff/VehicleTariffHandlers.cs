@@ -26,16 +26,22 @@ public sealed class CreateVehicleTariffClassHandler(IVehicleTariffCatalogReposit
             return (null, VehicleTariffErrors.CodigoObligatorio);
         if (name.Length == 0)
             return (null, VehicleTariffErrors.NombreObligatorio);
-        if (code.Length > 40 || VehicleTariffClassText.ForbiddenTariffCodes.Contains(code))
+        if (code.Length > 40
+            || VehicleTariffClassText.HasControlCharacters(code)
+            || VehicleTariffClassText.ForbiddenTariffCodes.Contains(code))
+        {
             return (null, VehicleTariffErrors.CodigoInvalido);
-        if (name.Length > 80)
+        }
+
+        if (name.Length > 80 || VehicleTariffClassText.HasControlCharacters(name))
             return (null, VehicleTariffErrors.NombreObligatorio);
         if (await repository.ClassCodeExistsAsync(code, cancellationToken).ConfigureAwait(false))
             return (null, VehicleTariffErrors.CodigoDuplicado);
 
         try
         {
-            var created = await repository.CreateClassAsync(code, name, createdBy, cancellationToken).ConfigureAwait(false);
+            var created = await repository.CreateClassAsync(code, name, request.IsActive ?? true, createdBy, cancellationToken)
+                .ConfigureAwait(false);
             return (VehicleTariffMapper.ToResponse(created), null);
         }
         catch (VehicleTariffDuplicateException)
@@ -63,7 +69,7 @@ public sealed class UpdateVehicleTariffClassHandler(IVehicleTariffCatalogReposit
         if (request.Name is not null)
         {
             name = request.Name.Trim();
-            if (name.Length == 0 || name.Length > 80)
+            if (name.Length == 0 || name.Length > 80 || VehicleTariffClassText.HasControlCharacters(name))
                 return (null, VehicleTariffErrors.NombreObligatorio, false);
         }
 
@@ -72,6 +78,41 @@ public sealed class UpdateVehicleTariffClassHandler(IVehicleTariffCatalogReposit
         return updated is null
             ? (null, VehicleTariffErrors.ClaseNoEncontrada, true)
             : (VehicleTariffMapper.ToResponse(updated), null, false);
+    }
+}
+
+/// <summary>Reglas comunes de los mapeos RUNT y de organismo.</summary>
+internal static class VehicleTariffMapRules
+{
+    public const int MaxMapsPerRequest = 500;
+
+    /// <summary>El catálogo entero en una consulta: son pocas clases y la petición trae hasta 500 mapeos.</summary>
+    public static async Task<Dictionary<Guid, VehicleTariffClassItem>> LoadClassesAsync(
+        IVehicleTariffCatalogRepository repository,
+        CancellationToken cancellationToken) =>
+        (await repository.ListClassesAsync(cancellationToken).ConfigureAwait(false)).ToDictionary(c => c.Id);
+
+    /// <summary>
+    /// Un mapeo activo exige una clase activa: si la petición no trae clase, se mira la guardada.
+    /// </summary>
+    public static (string? Error, bool NotFound) Validate(
+        Dictionary<Guid, VehicleTariffClassItem> classes,
+        Guid? requestedClassId,
+        bool? isActive,
+        Guid? storedClassId)
+    {
+        if (requestedClassId == Guid.Empty)
+            return (VehicleTariffErrors.ClaseTarifarioObligatoria, false);
+        if (requestedClassId is null && isActive is null)
+            return (VehicleTariffErrors.EstadoObligatorio, false);
+        if ((requestedClassId ?? storedClassId) is not { } classId)
+            return (VehicleTariffErrors.MapaNoEncontrado, true);
+
+        if (!classes.TryGetValue(classId, out var vehicleClass))
+            return (VehicleTariffErrors.ClaseNoEncontrada, true);
+        return (isActive ?? true) && !vehicleClass.IsActive
+            ? (VehicleTariffErrors.ClaseInactiva, false)
+            : (null, false);
     }
 }
 
@@ -93,19 +134,25 @@ public sealed class UpsertRuntVehicleClassMapsHandler(IVehicleTariffCatalogRepos
     {
         if (request is null || request.Count == 0)
             return (null, VehicleTariffErrors.MapaVacio, false);
+        if (request.Count > VehicleTariffMapRules.MaxMapsPerRequest)
+            return (null, VehicleTariffErrors.LimiteMapeos, false);
 
+        var classes = await VehicleTariffMapRules.LoadClassesAsync(repository, cancellationToken).ConfigureAwait(false);
+        var stored = (await repository.ListRuntMapsAsync(cancellationToken).ConfigureAwait(false))
+            .ToDictionary(m => m.RuntClassNormalized, m => (Guid?)m.VehicleTariffClassId, StringComparer.Ordinal);
         var upserts = new List<RuntVehicleClassMapUpsert>(request.Count);
         foreach (var item in request)
         {
             var runtClass = VehicleTariffClassText.Normalize(item.RuntClass);
-            if (runtClass.Length == 0 || runtClass.Length > 80)
+            if (runtClass.Length is 0 or > 80 || VehicleTariffClassText.HasControlCharacters(runtClass))
                 return (null, VehicleTariffErrors.ClaseRuntObligatoria, false);
-            if (item.VehicleTariffClassId is not { } classId || classId == Guid.Empty)
-                return (null, VehicleTariffErrors.ClaseTarifarioObligatoria, false);
-            if (await repository.GetClassByIdAsync(classId, cancellationToken).ConfigureAwait(false) is null)
-                return (null, VehicleTariffErrors.ClaseNoEncontrada, true);
 
-            upserts.Add(new RuntVehicleClassMapUpsert(runtClass, classId, item.IsActive ?? true));
+            var (error, notFound) = VehicleTariffMapRules.Validate(
+                classes, item.VehicleTariffClassId, item.IsActive, stored.GetValueOrDefault(runtClass));
+            if (error is not null)
+                return (null, error, notFound);
+
+            upserts.Add(new RuntVehicleClassMapUpsert(runtClass, item.VehicleTariffClassId, item.IsActive ?? true));
         }
 
         try
@@ -116,6 +163,10 @@ public sealed class UpsertRuntVehicleClassMapsHandler(IVehicleTariffCatalogRepos
         catch (VehicleTariffDuplicateException)
         {
             return (null, VehicleTariffErrors.MapaDuplicado, false);
+        }
+        catch (VehicleTariffMapNotFoundException)
+        {
+            return (null, VehicleTariffErrors.MapaNoEncontrado, true);
         }
         catch (VehicleTariffReferenceException)
         {
@@ -150,19 +201,25 @@ public sealed class UpsertTransitOfficeVehicleClassMapsHandler(IVehicleTariffCat
             return (null, VehicleTariffErrors.OrganismoNoEncontrado, true);
         if (request is null || request.Count == 0)
             return (null, VehicleTariffErrors.MapaVacio, false);
+        if (request.Count > VehicleTariffMapRules.MaxMapsPerRequest)
+            return (null, VehicleTariffErrors.LimiteMapeos, false);
 
+        var classes = await VehicleTariffMapRules.LoadClassesAsync(repository, cancellationToken).ConfigureAwait(false);
+        var stored = (await repository.ListOfficeMapsAsync(transitOfficeId, cancellationToken).ConfigureAwait(false))
+            .ToDictionary(m => m.OtClassNormalized, m => (Guid?)m.VehicleTariffClassId, StringComparer.Ordinal);
         var upserts = new List<TransitOfficeVehicleClassMapUpsert>(request.Count);
         foreach (var item in request)
         {
             var otClass = VehicleTariffClassText.Normalize(item.OtClass);
-            if (otClass.Length == 0 || otClass.Length > 80)
+            if (otClass.Length is 0 or > 80 || VehicleTariffClassText.HasControlCharacters(otClass))
                 return (null, VehicleTariffErrors.ClaseOtObligatoria, false);
-            if (item.VehicleTariffClassId is not { } classId || classId == Guid.Empty)
-                return (null, VehicleTariffErrors.ClaseTarifarioObligatoria, false);
-            if (await repository.GetClassByIdAsync(classId, cancellationToken).ConfigureAwait(false) is null)
-                return (null, VehicleTariffErrors.ClaseNoEncontrada, true);
 
-            upserts.Add(new TransitOfficeVehicleClassMapUpsert(otClass, classId, item.IsActive ?? true));
+            var (error, notFound) = VehicleTariffMapRules.Validate(
+                classes, item.VehicleTariffClassId, item.IsActive, stored.GetValueOrDefault(otClass));
+            if (error is not null)
+                return (null, error, notFound);
+
+            upserts.Add(new TransitOfficeVehicleClassMapUpsert(otClass, item.VehicleTariffClassId, item.IsActive ?? true));
         }
 
         try
@@ -174,6 +231,10 @@ public sealed class UpsertTransitOfficeVehicleClassMapsHandler(IVehicleTariffCat
         catch (VehicleTariffDuplicateException)
         {
             return (null, VehicleTariffErrors.MapaDuplicado, false);
+        }
+        catch (VehicleTariffMapNotFoundException)
+        {
+            return (null, VehicleTariffErrors.MapaNoEncontrado, true);
         }
         catch (VehicleTariffReferenceException)
         {

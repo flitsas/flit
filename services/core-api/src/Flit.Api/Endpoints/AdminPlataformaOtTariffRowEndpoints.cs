@@ -1,4 +1,3 @@
-using System.Security.Claims;
 using Flit.Admin.Application.Plataforma.OtTariff;
 using Flit.Api.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -16,7 +15,7 @@ public static class AdminPlataformaOtTariffRowEndpoints
     {
         ArgumentNullException.ThrowIfNull(app);
 
-        var rows = app.MapGroup("/api/v1/admin/transit-offices/{id:guid}/tariffs/{year}")
+        var rows = app.MapGroup("/api/v1/admin/transit-offices/{id:guid}/tariffs/{year:int}")
             .RequireAuthorization(AdminAuthorization.SuperAdminPolicy)
             .WithTags("Admin · Plataforma · Cotización");
 
@@ -29,6 +28,7 @@ public static class AdminPlataformaOtTariffRowEndpoints
         rows.MapPatch("/rows/{rowId:guid}", PatchTotalAsync)
             .WithName("AdminTransitOfficeTariffRowsPatchTotal")
             .Produces<OtTariffRowResponse>(StatusCodes.Status200OK)
+            .Produces(StatusCodes.Status401Unauthorized)
             .Produces(StatusCodes.Status404NotFound)
             .Produces(StatusCodes.Status409Conflict)
             .Produces(StatusCodes.Status422UnprocessableEntity);
@@ -59,8 +59,11 @@ public static class AdminPlataformaOtTariffRowEndpoints
         [FromServices] PatchOtTariffRowTotalHandler handler,
         CancellationToken cancellationToken)
     {
+        if (!CotizacionActor.TryResolve(httpContext.User, out var actorId))
+            return CotizacionActor.Requerido();
+
         var (saved, error, notFound) = await handler
-            .HandleAsync(id, year, rowId, request, ResolveUserId(httpContext.User), cancellationToken)
+            .HandleAsync(id, year, rowId, request, actorId, cancellationToken)
             .ConfigureAwait(false);
         if (notFound)
             return Results.NotFound(new ErrorResponse(error!));
@@ -69,12 +72,6 @@ public static class AdminPlataformaOtTariffRowEndpoints
         if (error is not null)
             return Results.Json(new ErrorResponse(error), statusCode: StatusCodes.Status422UnprocessableEntity);
         return Results.Ok(saved);
-    }
-
-    private static Guid? ResolveUserId(ClaimsPrincipal user)
-    {
-        var raw = user.FindFirst("sub")?.Value ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-        return Guid.TryParse(raw, out var id) ? id : null;
     }
 
     private sealed record ErrorResponse(string Error);

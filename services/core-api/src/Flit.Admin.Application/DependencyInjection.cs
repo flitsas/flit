@@ -573,6 +573,17 @@ public static class DependencyInjection
         services.AddScoped<Flit.Admin.Domain.Plataforma.OtTariff.IOtTariffQuoteLookup,
             Plataforma.OtTariff.OtTariffQuoteLookup>();
 
+        // HU #15297 (Épica #15203) — servicio FLIT por compañía, tipo y año.
+        services.AddScoped<Plataforma.FlitService.GetFlitServiceTariffYearHandler>();
+        services.AddScoped<Plataforma.FlitService.UpdateFlitServiceTariffsHandler>();
+
+        // HU #15298 (Épica #15203) — tramos de cilindraje y primas SOAT.
+        services.AddScoped<Plataforma.Soat.ListSoatBandsHandler>();
+        services.AddScoped<Plataforma.Soat.CreateSoatBandHandler>();
+        services.AddScoped<Plataforma.Soat.UpdateSoatBandHandler>();
+        services.AddScoped<Plataforma.Soat.GetSoatTariffYearHandler>();
+        services.AddScoped<Plataforma.Soat.UpdateSoatTariffsHandler>();
+
         return services;
     }
 }
