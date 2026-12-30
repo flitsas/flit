@@ -11023,7 +11023,8 @@ paths:
         Solo Super Admin y solo con el trámite aprobado. Compara con el rubro organismo de la cotización vigente, no con
         su total. La nueva pasa a ser la vigente y la anterior queda en el historial. El rubro, la diferencia, la fecha
         y el autor los pone el servidor; cualquier otro campo del cuerpo se ignora. No cambia la cotización, los datos
-        comerciales, los documentos ni el estado del trámite. Si responde un error, no se guardó nada.
+        comerciales, los documentos ni el estado del trámite. Un 4xx no guarda nada. Tras un 5xx o un corte de red no se
+        sabe si quedó guardada: relee el historial antes de repetir.
       security:
         - bearerAuth: []
       parameters:
@@ -30432,7 +30433,7 @@ components:
         isCurrent: { type: boolean, description: La última registrada. }
         isComparable: { type: boolean, description: Corresponde a la cotización vigente. }
         reconciledAt: { type: string, format: date-time }
-        reconciledByName: { type: string, nullable: true, description: Null si no se encuentra el usuario. }
+        reconciledByName: { type: string, nullable: true, description: Null si no se encuentra el usuario o su nombre es el correo. }
       required: [id, quoteId, invoiceAmountCop, quotedOrganismAmountCop, differenceCop, isCurrent, isComparable, reconciledAt, reconciledByName]
     ReconciliationForbidden:
       type: object

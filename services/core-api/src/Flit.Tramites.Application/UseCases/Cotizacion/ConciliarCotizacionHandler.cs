@@ -10,7 +10,6 @@ namespace Flit.Tramites.Application.UseCases.Cotizacion;
 /// </summary>
 public sealed partial class ConciliarCotizacionHandler(
     IProcedureInstanceQuoteReconciliationRepository conciliaciones,
-    ListarConciliacionesHandler historial,
     TimeProvider reloj,
     ILogger<ConciliarCotizacionHandler> logger)
 {
@@ -27,12 +26,12 @@ public sealed partial class ConciliarCotizacionHandler(
         // El id se crea una sola vez: si la transacción se repite, la base reconoce que ya quedó guardada.
         var factura = new FacturaDelOrganismo(
             Guid.CreateVersion7(), tenantId, tramiteId, pedido.QuoteId, pedido.CurrentReconciliationId, monto, actorId, reloj.GetUtcNow());
-        var guardado = await conciliaciones.SaveAsync(factura, ct).ConfigureAwait(false);
-        if (guardado != ConciliacionGuardado.Guardada)
+        var (guardado, historial) = await conciliaciones.SaveAsync(factura, ct).ConfigureAwait(false);
+        if (guardado != ConciliacionGuardado.Guardada || historial is null)
             return Rechazo(tramiteId, tenantId, actorId, Codigo(guardado));
 
         Registrada(logger, factura.Id, tramiteId, tenantId, actorId);
-        return await historial.HandleAsync(tramiteId, tenantId, ct).ConfigureAwait(false);
+        return (ListarConciliacionesHandler.Proyectar(tramiteId, historial), null);
     }
 
     private static bool TryMonto(JsonElement json, out long monto)

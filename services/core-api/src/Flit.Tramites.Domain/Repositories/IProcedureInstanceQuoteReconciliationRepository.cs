@@ -16,7 +16,8 @@ public interface IProcedureInstanceQuoteReconciliationRepository
     /// orden, estado, cotización, organismo y conciliación. Si algo falla no cambia nada. Repetir la llamada con el
     /// mismo id no la duplica.
     /// </summary>
-    Task<ConciliacionGuardado> SaveAsync(FacturaDelOrganismo factura, CancellationToken ct);
+    /// <returns>El historial se lee en la misma transacción y solo viene si quedó guardada.</returns>
+    Task<(ConciliacionGuardado Resultado, ConciliacionesDelTramite? Historial)> SaveAsync(FacturaDelOrganismo factura, CancellationToken ct);
 }
 
 /// <param name="CotizacionEsperada">La vigente que vio quien registra.</param>
@@ -51,5 +52,5 @@ public sealed record ConciliacionesDelTramite(
 /// <param name="OrganismoCop">Null si el rubro organismo salió No disponible.</param>
 public sealed record CotizacionConciliable(Guid Id, DateTimeOffset CotizadaEn, long? OrganismoCop);
 
-/// <param name="Autor">Nombre de quien la registró; null si no se encuentra.</param>
+/// <param name="Autor">Nombre de quien la registró; null si no se encuentra o es su correo.</param>
 public sealed record ConciliacionRegistrada(ProcedureInstanceQuoteReconciliation Datos, string? Autor);

@@ -15,7 +15,7 @@ internal sealed class ProcedureInstanceQuoteReconciliationRepository(FlitDbConte
     public Task<ConciliacionesDelTramite?> GetHistoryAsync(Guid procedureInstanceId, Guid tenantId, CancellationToken ct) =>
         TenantRlsScope.ExecuteAsync(context, tenantId, () => LeerAsync(procedureInstanceId, tenantId, ct), ct);
 
-    public async Task<ConciliacionGuardado> SaveAsync(FacturaDelOrganismo factura, CancellationToken ct)
+    public async Task<(ConciliacionGuardado Resultado, ConciliacionesDelTramite? Historial)> SaveAsync(FacturaDelOrganismo factura, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(factura);
 
@@ -25,21 +25,23 @@ internal sealed class ProcedureInstanceQuoteReconciliationRepository(FlitDbConte
         }
         catch (GuardadoEnConflictoException)
         {
-            return ConciliacionGuardado.Conflicto;
+            return (ConciliacionGuardado.Conflicto, null);
         }
     }
 
-    private async Task<ConciliacionGuardado> GuardarAsync(FacturaDelOrganismo factura, CancellationToken ct)
+    private async Task<(ConciliacionGuardado Resultado, ConciliacionesDelTramite? Historial)> GuardarAsync(FacturaDelOrganismo factura, CancellationToken ct)
     {
         try
         {
             // Puede ser un reintento de la transacción: nada del intento anterior sirve.
             context.ChangeTracker.Clear();
             await context.Database.ExecuteSqlRawAsync("SET LOCAL lock_timeout = '5s'", ct).ConfigureAwait(false);
-            if (await DelTramite(factura.ProcedureInstanceId, factura.TenantId).AnyAsync(c => c.Id == factura.Id, ct).ConfigureAwait(false))
-                return ConciliacionGuardado.Guardada;
+            var resultado = await ValidarYReemplazarAsync(factura, ct).ConfigureAwait(false);
 
-            return await ValidarYReemplazarAsync(factura, ct).ConfigureAwait(false);
+            // Dentro de la transacción: si no se puede leer, tampoco queda guardada.
+            return resultado == ConciliacionGuardado.Guardada
+                ? (resultado, await LeerAsync(factura.ProcedureInstanceId, factura.TenantId, ct).ConfigureAwait(false))
+                : (resultado, null);
         }
         catch (Exception ex) when (EsConflicto(ex))
         {
@@ -59,6 +61,10 @@ internal sealed class ProcedureInstanceQuoteReconciliationRepository(FlitDbConte
             """).ToListAsync(ct).ConfigureAwait(false);
         if (estados is not [var estado])
             return ConciliacionGuardado.TramiteNoEncontrado;
+
+        // Un intento anterior pudo confirmar mientras este esperaba el bloqueo: por eso se mira aquí y antes que el estado.
+        if (await DelTramite(factura.ProcedureInstanceId, factura.TenantId).AnyAsync(c => c.Id == factura.Id, ct).ConfigureAwait(false))
+            return ConciliacionGuardado.Guardada;
         if (estado != TramiteEstado.Aprobado)
             return ConciliacionGuardado.SoloAprobado;
 
@@ -108,7 +114,8 @@ internal sealed class ProcedureInstanceQuoteReconciliationRepository(FlitDbConte
 
         var cotizacion = await CotizacionVigenteAsync(procedureInstanceId, tenantId, ct).ConfigureAwait(false);
 
-        // La vigente va primero aunque los relojes de dos réplicas no coincidan.
+        // La vigente va primero aunque los relojes de dos réplicas no coincidan. Sin nombre completo, la cuenta se creó con
+        // el correo como nombre: no se muestra (SG-14).
         var historial = await DelTramite(procedureInstanceId, tenantId)
             .AsNoTracking()
             .OrderByDescending(c => c.IsCurrent)
@@ -118,7 +125,10 @@ internal sealed class ProcedureInstanceQuoteReconciliationRepository(FlitDbConte
             .Select(c => new
             {
                 Datos = c,
-                Autor = context.Users.Where(u => u.Id == c.ReconciledBy).Select(u => u.DisplayName).FirstOrDefault(),
+                Autor = context.Users
+                    .Where(u => u.Id == c.ReconciledBy && u.DisplayName.ToLower() != u.Email.ToLower())
+                    .Select(u => u.DisplayName)
+                    .FirstOrDefault(),
             })
             .ToListAsync(ct).ConfigureAwait(false);
         return new ConciliacionesDelTramite(

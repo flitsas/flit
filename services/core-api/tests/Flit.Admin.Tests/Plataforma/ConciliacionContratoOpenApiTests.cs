@@ -43,7 +43,7 @@ public sealed class ConciliacionContratoOpenApiTests
         foreach (var propio in new[]
                  {
                      "\"201\"", "actor_requerido", "\"409\"", "conciliacion_solo_aprobado", "conflicto_concurrencia", "\"422\"",
-                     "monto_invalido", "cotizacion_ausente", "organismo_no_disponible", "required: false",
+                     "monto_invalido", "cotizacion_ausente", "organismo_no_disponible", "required: false", "5xx",
                  })
             alta.Should().Contain(propio);
         Schema("CreateReconciliationRequest").Should().Contain("minimum: 1, maximum: 999999999999");

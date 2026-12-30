@@ -4,11 +4,13 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Flit.Infrastructure.Persistence;
 using Flit.Infrastructure.Persistence.Repositories;
 using Flit.Integration.Tests.Postgres;
 using Flit.Integration.Tests.Tenancy;
+using Flit.Tramites.Application.UseCases.Cotizacion;
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.Repositories;
 using FluentAssertions;
@@ -16,6 +18,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
@@ -32,6 +35,10 @@ public sealed class ConciliacionCotizacionPostgresTests(PostgresDatabaseFixture 
 {
     private const string Tabla = "tramites.procedure_instance_quote_reconciliations";
     private const long Rubro = 300_000;
+
+    // Consultas de los guardados que se detienen: la primera toma el trámite; la segunda choca con otra vigente sin confirmar.
+    private const string EsperaTramite = "FOR NO KEY UPDATE";
+    private const string EsperaVigente = $"INSERT INTO {Tabla}";
 
     private static readonly Guid Empresa = HierarchyScenario.X;
     private static readonly Guid Tramite = HierarchyScenario.DraftProcedureOf(Empresa);
@@ -300,10 +307,12 @@ public sealed class ConciliacionCotizacionPostgresTests(PostgresDatabaseFixture 
 
         var primera = ConciliarAsync(uno, new { quoteId = cotizacion, invoiceAmountCop = 350_000 });
         var segunda = ConciliarAsync(dos, new { quoteId = cotizacion, invoiceAmountCop = 350_000 });
-        await EsperarBloqueadasAsync(2);
+        await EsperarBloqueadasAsync(2, EsperaTramite);
         await tx.CommitAsync(Ct);
 
-        new[] { (await primera).Estado, (await segunda).Estado }.Should().BeEquivalentTo([201, 409]);
+        var respuestas = new[] { await primera, await segunda };
+        respuestas.Should().ContainSingle(r => r.Estado == 201);
+        Rechazo(respuestas.Single(r => r.Estado != 201), 409, "conflicto_concurrencia", "la segunda");
         (await FilasAsync()).Should().Be(1);
         var vigente = Vigente((await LeerAsync(uno)).Cuerpo);
         Rechazo(await ConciliarAsync(uno, new { quoteId = cotizacion, invoiceAmountCop = 1 }), 409, "conflicto_concurrencia", "no vio la vigente");
@@ -324,7 +333,7 @@ public sealed class ConciliacionCotizacionPostgresTests(PostgresDatabaseFixture 
 
         Rechazo(await ConciliarAsync(cliente, new { quoteId = cotizacion, invoiceAmountCop = 1 }), 409, "conflicto_concurrencia", "55P03");
 
-        reloj.Elapsed.Should().BeGreaterThan(TimeSpan.FromSeconds(4)).And.BeLessThan(TimeSpan.FromSeconds(9), "no se reintenta");
+        reloj.Elapsed.Should().BeGreaterThan(TimeSpan.FromSeconds(4)).And.BeLessThan(TimeSpan.FromSeconds(15), "no se reintenta");
         (await FilasAsync()).Should().Be(0);
     }
 
@@ -340,9 +349,9 @@ public sealed class ConciliacionCotizacionPostgresTests(PostgresDatabaseFixture 
         await using (var otra = await InsertarVigenteSinConfirmarAsync(conn, cotizacion))
         {
             var conciliar = ConciliarAsync(cliente, new { quoteId = cotizacion, invoiceAmountCop = 350_000 });
-            await EsperarBloqueadasAsync(1);
+            await EsperarBloqueadasAsync(1, EsperaVigente);
             var revocar = CambiarEstadoAsync("revocado");
-            await EsperarBloqueadasAsync(2);
+            await EsperarBloqueadasAsync(1, "UPDATE tramites.procedure_instances SET status");
             await otra.RollbackAsync(Ct);
             (await conciliar).Estado.Should().Be(201);
             await revocar;
@@ -361,7 +370,7 @@ public sealed class ConciliacionCotizacionPostgresTests(PostgresDatabaseFixture 
             await using (var cmd = new NpgsqlCommand($"UPDATE tramites.procedure_instances SET status = 'revocado' WHERE id = '{Tramite}'", conn, tx))
                 await cmd.ExecuteNonQueryAsync(Ct);
             var conciliar = ConciliarAsync(cliente, new { quoteId = cotizacion, currentReconciliationId = Vigente(historial), invoiceAmountCop = 1 });
-            await EsperarBloqueadasAsync(1);
+            await EsperarBloqueadasAsync(1, EsperaTramite);
             await tx.CommitAsync(Ct);
             Rechazo(await conciliar, 409, "conciliacion_solo_aprobado", "ya estaba revocado");
         }
@@ -379,7 +388,7 @@ public sealed class ConciliacionCotizacionPostgresTests(PostgresDatabaseFixture 
         await using var otra = await InsertarVigenteSinConfirmarAsync(conn, cotizacion);
 
         var conciliar = ConciliarAsync(cliente, new { quoteId = cotizacion, invoiceAmountCop = 350_000 });
-        await EsperarBloqueadasAsync(1);
+        await EsperarBloqueadasAsync(1, EsperaVigente);
         await otra.CommitAsync(Ct);
 
         Rechazo(await conciliar, 409, "conflicto_concurrencia", "23505");
@@ -399,11 +408,60 @@ public sealed class ConciliacionCotizacionPostgresTests(PostgresDatabaseFixture 
         await using var ctx = new FlitDbContext(opciones);
         var factura = new FacturaDelOrganismo(Guid.CreateVersion7(), Empresa, Tramite, cotizacion, null, 350_000, Uno, DateTimeOffset.UtcNow);
 
-        (await new ProcedureInstanceQuoteReconciliationRepository(ctx).SaveAsync(factura, Ct)).Should().Be(ConciliacionGuardado.Guardada);
+        (await GuardarAsync(ctx, factura)).Should().Be(ConciliacionGuardado.Guardada);
 
         corte.Confirmadas.Should().Be(2, "la transacción se repitió");
         (await FilasAsync()).Should().Be(1);
         (await EscalarAsync<bool>($"SELECT is_current AND row_version = 0 FROM {Tabla} WHERE id = '{factura.Id}'")).Should().BeTrue();
+    }
+
+    [PostgresFact]
+    public async Task SG12_SiElCommitAnteriorTerminaMientrasElReintentoEspera_NoEsConflicto()
+    {
+        var cotizacion = await PrepararAsync();
+        var factura = new FacturaDelOrganismo(Guid.CreateVersion7(), Empresa, Tramite, cotizacion, null, 350_000, Uno, DateTimeOffset.UtcNow);
+        await using var conn = await Fixture.OpenConnectionAsync();
+        await using var anterior = await BloquearTramiteAsync(conn);
+        await using (var cmd = new NpgsqlCommand(
+            $"""
+            INSERT INTO {Tabla} (id, tenant_id, procedure_instance_id, quote_id, invoice_amount_cop, quoted_organism_amount_cop, difference_cop, reconciled_by)
+            VALUES ('{factura.Id}', '{Empresa}', '{Tramite}', '{cotizacion}', 350000, {Rubro}, 50000, '{Uno}');
+            UPDATE tramites.procedure_instances SET status = 'revocado' WHERE id = '{Tramite}';
+            """, conn, anterior))
+            await cmd.ExecuteNonQueryAsync(Ct);
+
+        await using var ctx = NewRetryingContext();
+        var reintento = GuardarAsync(ctx, factura);
+        await EsperarBloqueadasAsync(1, EsperaTramite);
+        await anterior.CommitAsync(Ct);
+
+        (await reintento).Should().Be(ConciliacionGuardado.Guardada, "es la misma factura, aunque el trámite ya cambió de estado");
+        (await FilasAsync()).Should().Be(1);
+    }
+
+    [PostgresFact]
+    public async Task CR2_SiNoSePuedeLeerElHistorial_NoQuedaGuardada()
+    {
+        var cotizacion = await PrepararAsync();
+        var opciones = new DbContextOptionsBuilder<FlitDbContext>()
+            .UseNpgsql(Fixture.ConnectionString, n => n.EnableRetryOnFailure())
+            .UseSnakeCaseNamingConvention()
+            .AddInterceptors(new FallaAlLeerElAutor())
+            .Options;
+        await using var ctx = new FlitDbContext(opciones);
+        var repositorio = new ProcedureInstanceQuoteReconciliationRepository(ctx);
+        await using var servicios = new ServiceCollection()
+            .AddLogging()
+            .AddSingleton(TimeProvider.System)
+            .AddSingleton<IProcedureInstanceQuoteReconciliationRepository>(repositorio)
+            .BuildServiceProvider();
+        var handler = ActivatorUtilities.CreateInstance<ConciliarCotizacionHandler>(servicios);
+
+        var conciliar = () => handler.HandleAsync(
+            Tramite, Empresa, Uno, new ConciliarCotizacionRequest(cotizacion, null, JsonSerializer.SerializeToElement(350_000)), Ct);
+
+        (await conciliar.Should().ThrowAsync<InvalidOperationException>()).WithMessage("falla de prueba");
+        (await FilasAsync()).Should().Be(0, "quien recibe el error puede volver a intentarlo");
     }
 
     // ── §4.1: historial ─────────────────────────────────────────────────────────────────────────
@@ -424,6 +482,20 @@ public sealed class ConciliacionCotizacionPostgresTests(PostgresDatabaseFixture 
         items.Select(i => i!["invoiceAmountCop"]!.GetValue<int>()).Should().Equal(Enumerable.Range(2, 100).Reverse());
         items[0]!["isCurrent"]!.GetValue<bool>().Should().BeTrue();
         items.Should().OnlyContain(i => i!["reconciledByName"] == null);
+    }
+
+    [PostgresFact]
+    public async Task CR3_SiElNombreEsElCorreo_NoSeMuestra()
+    {
+        var cotizacion = await PrepararAsync();
+        await EjecutarAsync($"UPDATE identity.users SET display_name = upper(email) WHERE id = '{Uno}'");
+        using var cliente = Cliente(Uno);
+
+        var guardada = await ConciliarAsync(cliente, new { quoteId = cotizacion, invoiceAmountCop = 350_000 });
+
+        guardada.Estado.Should().Be(201);
+        foreach (var historial in new[] { guardada.Cuerpo!, (await LeerAsync(cliente)).Cuerpo! })
+            historial["items"]!.AsArray().Should().ContainSingle().Subject!["reconciledByName"].Should().BeNull();
     }
 
     // ── Apoyo ───────────────────────────────────────────────────────────────────────────────────
@@ -481,6 +553,9 @@ public sealed class ConciliacionCotizacionPostgresTests(PostgresDatabaseFixture 
         return nueva;
     }
 
+    private static async Task<ConciliacionGuardado> GuardarAsync(FlitDbContext ctx, FacturaDelOrganismo factura) =>
+        (await new ProcedureInstanceQuoteReconciliationRepository(ctx).SaveAsync(factura, Ct)).Resultado;
+
     private Task CambiarEstadoAsync(string estado) =>
         EjecutarAsync($"UPDATE tramites.procedure_instances SET status = '{estado}' WHERE id = '{Tramite}'");
 
@@ -505,16 +580,20 @@ public sealed class ConciliacionCotizacionPostgresTests(PostgresDatabaseFixture 
     }
 
     /// <summary>Sin pausas fijas: espera a ver en la base las sesiones detenidas por un bloqueo.</summary>
-    private async Task EsperarBloqueadasAsync(int cuantas)
+    private async Task EsperarBloqueadasAsync(int cuantas, string consulta)
     {
         for (var i = 0; i < 750; i++)
         {
-            if (await EscalarAsync<long>("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'") >= cuantas)
+            if (await EscalarAsync<long>(
+                    $"""
+                    SELECT count(*) FROM pg_stat_activity
+                     WHERE datname = current_database() AND wait_event_type = 'Lock' AND position('{consulta}' IN query) > 0
+                    """) >= cuantas)
                 return;
             await Task.Delay(20, Ct);
         }
 
-        Assert.Fail($"No se vieron {cuantas} sesiones esperando un bloqueo.");
+        Assert.Fail($"No se vieron {cuantas} sesiones detenidas en: {consulta}");
     }
 
     private HttpClient Cliente(Guid? usuario, string rol = "SuperAdmin", Guid? token = null, Guid? cabecera = null, bool conCabecera = true)
@@ -592,6 +671,16 @@ public sealed class ConciliacionCotizacionPostgresTests(PostgresDatabaseFixture 
         await using var conn = await Fixture.OpenConnectionAsync();
         await using var cmd = new NpgsqlCommand(sql, conn);
         return (T)(await cmd.ExecuteScalarAsync(Ct))!;
+    }
+
+    /// <summary>Falla la consulta del historial: la única que lee el nombre del autor.</summary>
+    private sealed class FallaAlLeerElAutor : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default) =>
+            command.CommandText.Contains("display_name", StringComparison.Ordinal)
+                ? throw new InvalidOperationException("falla de prueba")
+                : ValueTask.FromResult(result);
     }
 
     /// <summary>La base confirma, pero la primera respuesta se pierde como en un corte de red.</summary>

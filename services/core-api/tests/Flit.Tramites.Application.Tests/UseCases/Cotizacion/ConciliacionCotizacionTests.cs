@@ -27,7 +27,7 @@ public sealed class ConciliacionCotizacionTests
 
     private Task<(ReconciliationHistoryDto? Historial, string? Error)> ConciliarAsync(string cuerpo) =>
         new ConciliarCotizacionHandler(
-            _guardadas, new ListarConciliacionesHandler(_guardadas), new RelojDeCotizacion(CotizacionDobles.Ahora), _log.Para<ConciliarCotizacionHandler>())
+            _guardadas, new RelojDeCotizacion(CotizacionDobles.Ahora), _log.Para<ConciliarCotizacionHandler>())
             .HandleAsync(
                 CotizacionDobles.Tramite, CotizacionDobles.Empresa, EscenarioCotizacion.Usuario,
                 JsonSerializer.Deserialize<ConciliarCotizacionRequest>(cuerpo, Web), Ct);
@@ -186,10 +186,10 @@ public sealed class ConciliacionCotizacionTests
 
         public Task<ConciliacionesDelTramite?> GetHistoryAsync(Guid procedureInstanceId, Guid tenantId, CancellationToken ct) => Task.FromResult(Leidas);
 
-        public Task<ConciliacionGuardado> SaveAsync(FacturaDelOrganismo factura, CancellationToken ct)
+        public Task<(ConciliacionGuardado Resultado, ConciliacionesDelTramite? Historial)> SaveAsync(FacturaDelOrganismo factura, CancellationToken ct)
         {
             Recibidas.Add(factura);
-            return Task.FromResult(Respuesta);
+            return Task.FromResult((Respuesta, Respuesta == ConciliacionGuardado.Guardada ? Leidas : null));
         }
     }
 }
