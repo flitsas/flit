@@ -8,13 +8,13 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Flit.Infrastructure.Persistence;
 using Flit.Infrastructure.Persistence.Repositories;
+using Flit.Integration.Tests.MarcaBlanca;
 using Flit.Integration.Tests.Postgres;
 using Flit.Integration.Tests.Tenancy;
 using Flit.Tramites.Application.UseCases.Cotizacion;
 using Flit.Tramites.Domain.Entities;
 using Flit.Tramites.Domain.Repositories;
 using FluentAssertions;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -31,7 +31,8 @@ namespace Flit.Integration.Tests.Tramites;
 /// <c>POST …/quote/reconciliations { "quoteId": "…", "currentReconciliationId": null, "invoiceAmountCop": 350000 }</c>.
 /// </summary>
 [Trait("Feature", "15287")]
-public sealed class ConciliacionCotizacionPostgresTests(PostgresDatabaseFixture fixture) : PostgresTestBase(fixture)
+public sealed class ConciliacionCotizacionPostgresTests(PostgresDatabaseFixture fixture, HostsPorClase hosts)
+    : PostgresTestBase(fixture), IClassFixture<HostsPorClase>
 {
     private const string Tabla = "tramites.procedure_instance_quote_reconciliations";
     private const long Rubro = 300_000;
@@ -47,23 +48,13 @@ public sealed class ConciliacionCotizacionPostgresTests(PostgresDatabaseFixture 
     private static readonly string[] CamposDelItem =
         ["id", "quoteId", "invoiceAmountCop", "quotedOrganismAmountCop", "differenceCop", "isCurrent", "isComparable", "reconciledAt", "reconciledByName"];
 
-    private readonly WebApplicationFactory<Program> _original = new();
-    private WebApplicationFactory<Program>? _host;
-
-    /// <summary>Se crea después de fijar la conexión. La cotización va apagada: conciliar no depende de ella (CG-1).</summary>
+    /// <summary>
+    /// Uno para toda la clase; se arranca después de fijar la conexión. La cotización va apagada: conciliar no depende de ella (CG-1).
+    /// </summary>
     private WebApplicationFactory<Program> Host =>
-        _host ??= _original.WithWebHostBuilder(b => b.UseSetting("Cotizacion:Habilitada", "false"));
+        hosts.Obtener(Fixture, new Dictionary<string, string?> { ["Cotizacion:Habilitada"] = "false" });
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    public override async ValueTask DisposeAsync()
-    {
-        if (_host is not null)
-            await _host.DisposeAsync();
-        await _original.DisposeAsync();
-        await base.DisposeAsync();
-        GC.SuppressFinalize(this);
-    }
 
     // ── AC1 ─────────────────────────────────────────────────────────────────────────────────────
 
