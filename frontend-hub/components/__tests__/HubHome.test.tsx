@@ -46,4 +46,13 @@ describe("HubHome", () => {
 
     expect(await screen.findByText("Tu empresa todavía no tiene productos habilitados.")).toBeInTheDocument();
   });
+
+  it("IRUC no se ofrece en el landing, pero quien lo tiene (el SuperAdmin siempre) lo sigue viendo aquí con su descripción", () => {
+    const iruc = { code: "iruc", name: "IRUC", icon: "file-text", url: "http://iruc", current: false, comingSoon: false };
+    render(<HubHome user={{ ...user, isSuperAdmin: true }} tramitesUrl="http://t" apps={[iruc]} />);
+
+    const tarjeta = screen.getByRole("link", { name: /Abrir IRUC/ });
+    expect(tarjeta).toHaveAttribute("href", "http://iruc");
+    expect(tarjeta).toHaveTextContent("Consulta la información que tu operación necesita, con tu cupo a la mano.");
+  });
 });
