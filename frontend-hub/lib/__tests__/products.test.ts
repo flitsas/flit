@@ -1,21 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { PRODUCTS, productInfo } from "../products";
+import { PRODUCTS, PUBLIC_PRODUCTS, productInfo } from "../products";
 
 // El catálogo de presentación: lo que dicen el landing, el inicio y «Próximamente».
 
 describe("catálogo de productos", () => {
-  it("presenta Trámites e IRUC disponibles y Comparendos, Diagnóstico, Impuestos y Flotas próximamente, en ese orden", () => {
-    expect(PRODUCTS.map((p) => [p.code, p.status])).toEqual([
+  it("al público le ofrece Trámites, Comparendos, Diagnóstico e Impuestos disponibles y Flotas próximamente, en ese orden", () => {
+    expect(PUBLIC_PRODUCTS.map((p) => [p.code, p.status])).toEqual([
       ["tramites", "available"],
-      ["comparendos", "soon"],
-      ["iruc", "available"],
-      ["diagnostico", "soon"],
-      ["impuestos", "soon"],
+      ["comparendos", "available"],
+      ["diagnostico", "available"],
+      ["impuestos", "available"],
       ["flotas", "soon"],
     ]);
   });
 
-  // HU #14695 · M19 (spec-visual §3.11): ficha de Impuestos «Próximamente» con los textos aprobados.
+  it("IRUC es interno: no se ofrece al público, pero conserva su ficha para el inicio con sesión", () => {
+    expect(PUBLIC_PRODUCTS.map((p) => p.code)).not.toContain("iruc");
+    expect(productInfo("iruc")?.name).toBe("IRUC");
+  });
+
+  // HU #14695 · M19 (spec-visual §3.11): ficha de Impuestos con los textos aprobados.
   it("Impuestos: nombre, ícono de la DDL, tagline, descripción, funciones y públicos", () => {
     expect(productInfo("impuestos")).toEqual({
       code: "impuestos",
@@ -33,7 +37,7 @@ describe("catálogo de productos", () => {
         "Reportes filtrables y exportables",
       ],
       audiences: ["Flotas", "Concesionarios", "Gestores de trámites"],
-      status: "soon",
+      status: "available",
     });
   });
 

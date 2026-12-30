@@ -1,6 +1,6 @@
 import { headers } from "next/headers";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { Icono } from "@flit/ui/Icono";
 import { getSession } from "@flit/auth/server";
 import { HubShell } from "@/components/HubShell";
@@ -9,20 +9,28 @@ import { StatusChip } from "@/components/ui/StatusChip";
 import { HUB_PRODUCT } from "@/lib/auth.server";
 import { hubConfig } from "@/lib/config.server";
 import { toHubUser } from "@/lib/hub-user";
+import { fetchMyAppsOnServer } from "@/lib/me-apps.server";
 import { productInfo } from "@/lib/products";
 import { CONTACT } from "@/lib/site";
 import { resolveTramitesUrl } from "@/lib/tramites-url";
 import { buttonClass } from "@flit/ui/Button";
 
-// Apertura de un producto que todavía no está desplegado (Comparendos, Diagnóstico): la tarjeta del inicio y el menú de
-// productos llegan aquí en vez de a un host que no responde. La API decide qué productos vienen aquí
-// (Suite:Hosts:ComingSoon); esta página los presenta con el catálogo de lib/products.ts.
+// Apertura de un producto que todavía no está desplegado: la tarjeta del inicio y el menú de productos llegan aquí en vez
+// de a un host que no responde. Con sesión manda la API (`comingSoon`, de Suite:Hosts:ComingSoon por ambiente); sin
+// sesión, el estado del catálogo de lib/products.ts, que es también el que presenta el producto.
 export const dynamic = "force-dynamic";
 
 export default async function ProximamentePage({ params }: { params: Promise<{ producto: string }> }) {
   const [{ producto }, user] = await Promise.all([params, getSession(HUB_PRODUCT)]);
   const product = productInfo(producto);
-  if (!product || product.status !== "soon") notFound();
+  if (!product) notFound();
+  if (product.status !== "soon") {
+    // El catálogo lo da por liberado, pero este ambiente puede tenerlo apagado: entonces la tarjeta del inicio trae aquí
+    // y hay que presentarlo. Si de verdad se liberó, es un enlace guardado de antes: al inicio, no a un 404.
+    const apps = user ? await fetchMyAppsOnServer(hubConfig(), (await headers()).get("host")) : null;
+    const apagadoAqui = Array.isArray(apps) && apps.some((app) => app.code === producto && app.comingSoon);
+    if (!apagadoAqui) redirect("/?inicio=1");
+  }
 
   const content = (
     <section className="mx-auto max-w-3xl py-10">
