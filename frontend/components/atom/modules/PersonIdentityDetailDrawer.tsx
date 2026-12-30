@@ -556,6 +556,7 @@ function SesionDeIdentidad({
     instanceId: v.procedureInstanceId,
     referenceNumber: v.referenceNumber,
     modalidad: v.modalidad,
+    status: v.procedureStatus,
     linkedProcedures: v.linkedProcedures,
   });
 
@@ -653,14 +654,17 @@ function SesionDeIdentidad({
         <InlineAlert tone="info" title="Los datos se corrigen desde el trámite" vivo={false}>
           Para cambiar nombre, correo o teléfono, edita los datos de la persona en el trámite. Si el trámite ya no se
           puede editar, hay que devolverlo a subsanación.
-          <div className="mt-2 text-foreground">
-            <AssociatedProceduresList
-              procedures={tramites}
-              ariaLabel="Trámites donde se corrigen los datos"
-              tenantId={tenantId}
-            />
-          </div>
         </InlineAlert>
+      ) : null}
+
+      {/* AB#15144 — la lista va fuera del aviso: con varios trámites lo convertía en un bloque enorme. */}
+      {!soloConsulta && v.procedureInstanceId ? (
+        <AssociatedProceduresList
+          procedures={tramites}
+          ariaLabel="Trámites donde se corrigen los datos"
+          tenantId={tenantId}
+          currentId={v.procedureInstanceId}
+        />
       ) : null}
 
       {!soloConsulta && onEditar ? (
