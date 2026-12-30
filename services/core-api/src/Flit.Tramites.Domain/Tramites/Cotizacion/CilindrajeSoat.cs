@@ -8,7 +8,7 @@ public static partial class CilindrajeSoat
 {
     /// <summary>
     /// Acepta <c>1600</c>, miles (<c>1.600</c> o <c>1,600</c>) y decimales en cero (<c>1600.0</c>). Cualquier otro
-    /// formato es ilegible y devuelve null; 0 es un valor leído.
+    /// formato es ilegible y devuelve null. 0 también es null: el RUNT no informó el cilindraje.
     /// </summary>
     public static int? Leer(string? cilindraje)
     {
@@ -21,7 +21,8 @@ public static partial class CilindrajeSoat
         return DecimalesEnCero().IsMatch(cilindraje) ? Numero(cilindraje[..cilindraje.IndexOfAny(['.', ','])]) : null;
     }
 
-    private static int Numero(string digitos) => int.Parse(digitos, NumberStyles.None, CultureInfo.InvariantCulture);
+    private static int? Numero(string digitos) =>
+        int.Parse(digitos, NumberStyles.None, CultureInfo.InvariantCulture) is > 0 and var cc ? cc : null;
 
     [GeneratedRegex(@"\A[0-9]{1,5}\z")]
     private static partial Regex Entero();

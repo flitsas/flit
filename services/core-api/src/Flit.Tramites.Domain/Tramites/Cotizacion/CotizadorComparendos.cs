@@ -46,67 +46,72 @@ internal static class CotizadorComparendos
             .Where(c => c.Roles.Count > 0)
             .OrderBy(c => c.Roles[0])
             .ToList();
+        if (consultas.Where(EsUsable).Sum(c => c.Consulta.Comparendos?.Count ?? 0) > MaximoComparendos)
+        {
+            // Demasiados para guardarlos: ninguna de las que los trajeron sirve, y no se muestra una lista recortada.
+            consultas = [.. consultas.Select(c => EsUsable(c) && TraeComparendos(c.Consulta)
+                ? c with { MotivoFallo = CotizacionMotivos.ComparendosConsultaFallida, ExcedeMaximo = true }
+                : c)];
+        }
+
         var fuentes = OrdenRoles
             .Select(rol => Aplica(rol)
                 ? Fuente(rol, consultas)
                 : FuenteQueNoAplica(rol, rol == ComparendosRol.Vehiculo ? CotizacionMotivos.SinPlaca : CotizacionMotivos.SinVendedor))
             .ToList();
 
-        var union = Unir(consultas.Where(c => c.MotivoFallo is null && TraeComparendos(c.Consulta)));
+        var union = Unir(consultas.Where(EsUsable));
+        var hay = union.Hay || consultas.Any(c => c.ExcedeMaximo);
         var motivo = !entrada.TienePlaca ? CotizacionMotivos.SinPlaca
-            : union.ExcedeMaximo || Alguna(fuentes, CotizacionMotivos.ComparendosConsultaFallida) ? CotizacionMotivos.ComparendosConsultaFallida
+            : Alguna(fuentes, CotizacionMotivos.ComparendosConsultaFallida) ? CotizacionMotivos.ComparendosConsultaFallida
             : Alguna(fuentes, CotizacionMotivos.ConsultaSimulada) ? CotizacionMotivos.ConsultaSimulada
-            : union.AlgunoSinValor ? CotizacionMotivos.ComparendoSinValor
-            : !union.Hay ? CotizacionMotivos.SinComparendos
+            : union.SumaCop is null ? CotizacionMotivos.ComparendoSinValor
+            : !hay ? CotizacionMotivos.SinComparendos
             : null;
 
         return new ComparendosEvaluados(
-            union.Comparendos.Sum(c => c.ValorCop),
+            union.SumaCop ?? 0,
             motivo,
             consultas.Any(c => c.Consulta.Simulada),
-            union.Hay,
+            hay,
             fuentes,
             union.Comparendos);
     }
 
-    private static Union Unir(IEnumerable<ConsultaAplicable> conComparendos)
+    /// <summary>Quita los repetidos antes de mirar el valor: basta con que una consulta lo traiga.</summary>
+    private static Union Unir(IEnumerable<ConsultaAplicable> consultas)
     {
-        var consultas = conComparendos.ToList();
-        if (consultas.Sum(c => c.Consulta.Comparendos?.Count ?? 0) > MaximoComparendos)
-            return new Union([], Hay: true, AlgunoSinValor: false, ExcedeMaximo: true);
-
         var comparendos = new List<CotizacionComparendo>();
         var posiciones = new Dictionary<string, int>(StringComparer.Ordinal);
-        var algunoSinValor = false;
+        var faltaLaLista = false;
 
-        foreach (var (roles, consulta, _) in consultas)
+        foreach (var consulta in consultas)
         {
-            // Advertencia de multas sin la lista: hay comparendos, pero no se sabe cuánto suman.
-            algunoSinValor |= consulta.Comparendos is not { Count: > 0 };
+            // Advertencia de multas sin la lista: hay comparendos, pero no se sabe cuáles ni cuánto suman.
+            faltaLaLista |= TraeComparendos(consulta.Consulta) && consulta.Consulta.Comparendos is not { Count: > 0 };
 
-            foreach (var reportado in consulta.Comparendos ?? [])
+            foreach (var reportado in consulta.Consulta.Comparendos ?? [])
             {
-                if (ValorAlPeso(reportado.Valor) is not { } valor)
-                {
-                    algunoSinValor = true;
-                    continue;
-                }
-
+                var valor = ValorAlPeso(reportado.Valor);
                 var numero = NormalizarNumero(reportado.Numero);
                 if (numero is not null && posiciones.TryGetValue(numero, out var posicion))
                 {
-                    comparendos[posicion] = comparendos[posicion] with { ValorCop = Math.Max(comparendos[posicion].ValorCop, valor) };
+                    var anterior = comparendos[posicion];
+                    if (anterior.ValorCop is null || valor > anterior.ValorCop)
+                        comparendos[posicion] = anterior with { ValorCop = valor };
                     continue;
                 }
 
                 if (numero is not null)
                     posiciones.Add(numero, comparendos.Count);
-                comparendos.Add(new CotizacionComparendo(numero, valor, Tipo(roles[0])));
+                comparendos.Add(new CotizacionComparendo(numero, valor, Tipo(consulta.Roles[0])));
             }
         }
 
-        return new Union(comparendos, consultas.Count > 0, algunoSinValor, ExcedeMaximo: false);
+        return new Union(comparendos, faltaLaLista);
     }
+
+    private static bool EsUsable(ConsultaAplicable consulta) => consulta.MotivoFallo is null;
 
     private static string? MotivoDeFallo(ComparendosConsulta consulta, bool permitirSimulado) =>
         !EsEstado(consulta, "ok") && !EsEstado(consulta, "warn") ? CotizacionMotivos.ComparendosConsultaFallida
@@ -126,12 +131,20 @@ internal static class CotizadorComparendos
             ? CotizacionMotivos.ComparendosConsultaFallida
             : delRol.Select(c => c.MotivoFallo).FirstOrDefault(m => m is not null);
 
+        if (motivo is not null)
+            return new CotizacionFuenteComparendos(Tipo(rol), CotizacionFuentesComparendos.Fallo, motivo, null, null);
+
+        var union = Unir(delRol);
         return new CotizacionFuenteComparendos(
-            Tipo(rol), motivo is null ? CotizacionFuentesComparendos.Respondio : CotizacionFuentesComparendos.Fallo, motivo);
+            Tipo(rol),
+            CotizacionFuentesComparendos.Respondio,
+            Motivo: null,
+            union.FaltaLaLista ? null : union.Comparendos.Count,
+            union.SumaCop);
     }
 
     private static CotizacionFuenteComparendos FuenteQueNoAplica(ComparendosRol rol, string motivo) =>
-        new(Tipo(rol), CotizacionFuentesComparendos.NoAplica, motivo);
+        new(Tipo(rol), CotizacionFuentesComparendos.NoAplica, motivo, null, null);
 
     private static bool Alguna(List<CotizacionFuenteComparendos> fuentes, string motivo) => fuentes.Any(f => f.Motivo == motivo);
 
@@ -163,7 +176,15 @@ internal static class CotizadorComparendos
     };
 
     /// <param name="Roles">Solo los que aplican, en orden: el primero da la fuente del comparendo.</param>
-    private sealed record ConsultaAplicable(IReadOnlyList<ComparendosRol> Roles, ComparendosConsulta Consulta, string? MotivoFallo);
+    private sealed record ConsultaAplicable(
+        IReadOnlyList<ComparendosRol> Roles, ComparendosConsulta Consulta, string? MotivoFallo, bool ExcedeMaximo = false);
 
-    private sealed record Union(IReadOnlyList<CotizacionComparendo> Comparendos, bool Hay, bool AlgunoSinValor, bool ExcedeMaximo);
+    private sealed record Union(IReadOnlyList<CotizacionComparendo> Comparendos, bool FaltaLaLista)
+    {
+        public bool Hay => FaltaLaLista || Comparendos.Count > 0;
+
+        /// <summary>Null si falta el valor de alguno: una suma parcial se leería como el total.</summary>
+        public long? SumaCop =>
+            FaltaLaLista || Comparendos.Any(c => c.ValorCop is null) ? null : Comparendos.Sum(c => c.ValorCop);
+    }
 }
