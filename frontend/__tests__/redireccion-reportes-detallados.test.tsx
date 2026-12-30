@@ -35,10 +35,10 @@ vi.mock("@/hooks/useAccessibleModules", () => ({
 }));
 vi.mock("@/lib/api/client", () => ({ getToken: () => null }));
 vi.mock("@/lib/auth/jwt", () => ({
+  isAdminCompany: () => false,
   // HU #13649: el menú se decide con claims; sin claims legibles solo hay Inicio y Ayuda.
   decodeJwtPayload: () => ({ sub: "u1", roles: [], permissions: [] }),
   isSuperAdmin: () => false,
-  isAdminCompany: () => false,
   isOtUser: () => false,
   hasPermission: () => false,
   hasRoleCode: () => false,

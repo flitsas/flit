@@ -35,9 +35,9 @@ vi.mock('@/hooks/useNetworkScope', () => ({
 vi.mock('@/lib/api/superadmin-client', () => ({ superadminClient: { listCompanies: vi.fn() } }));
 vi.mock('@/lib/api/client', () => ({ getToken: () => 'token-de-prueba' }));
 vi.mock('@/lib/auth/jwt', () => ({
+  isAdminCompany: () => false,
   decodeJwtPayload: () => ({}),
   isSuperAdmin: () => false,
-  isAdminCompany: () => false,
   hasPermission: () => true,
 }));
 vi.mock('@/components/atom/modules/CapturasIdentidadSuperAdmin', () => ({ CapturasIdentidadSuperAdmin: () => null }));
