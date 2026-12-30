@@ -20,6 +20,7 @@ const DEFINITIVOS = new Set([
   "conflicto_concurrencia",
   "importacion_no_pendiente",
   "importacion_no_encontrada",
+  "importacion_reemplazada",
 ]);
 
 export function ConfirmarCargaTarifarioModal({

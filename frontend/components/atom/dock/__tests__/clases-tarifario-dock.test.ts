@@ -18,7 +18,7 @@ const keys = (ctx: Partial<TramitesNavContext>, v: Partial<NavViewer>) =>
   );
 
 describe("HU15291 — entrada «Clases de tarifario» de Plataforma", () => {
-  it("el SuperAdmin la ve después de Tipos de trámites; le siguen Tarifas SOAT y Confirmación RUNT", () => {
+  it("el SuperAdmin la ve después de Tipos de trámites; le siguen Tarifas SOAT, Simulador de cotización y Confirmación RUNT", () => {
     const plataforma = buildDock(tramitesNav(base), viewer({ isSuperAdmin: true }), "/", "")
       .find((g) => g.id === "administradores")
       ?.items.find((i) => i.key === "admin-plataforma");
@@ -29,10 +29,12 @@ describe("HU15291 — entrada «Clases de tarifario» de Plataforma", () => {
     const iTipos = hijos.findIndex((c) => c.key === "admin-tipos-tramite");
     const iClases = hijos.findIndex((c) => c.key === "admin-clases-tarifario");
     const iSoat = hijos.findIndex((c) => c.key === "admin-tarifas-soat");
+    const iSimulador = hijos.findIndex((c) => c.key === "admin-simulador-cotizacion");
     const iRunt = hijos.findIndex((c) => c.key === "admin-confirmacion-runt");
     expect(iClases).toBe(iTipos + 1);
     expect(iSoat).toBe(iClases + 1);
-    expect(iRunt).toBe(iSoat + 1);
+    expect(iSimulador).toBe(iSoat + 1);
+    expect(iRunt).toBe(iSimulador + 1);
   });
 
   it("se declara solo para SuperAdmin y no pide ningún permiso", () => {
@@ -70,5 +72,24 @@ describe("HU15300 — entrada «Tarifas SOAT» de Plataforma", () => {
   it("otro rol no la ve", () => {
     expect(keys({}, { modules: ["tramites"], permissions: ["tramites.read"] })).not.toContain("admin-tarifas-soat");
     expect(keys({ isAdminCompany: true }, { roles: ["AdminCompany"] })).not.toContain("admin-tarifas-soat");
+  });
+});
+
+describe("HU15311 — entrada «Simulador de cotización» de Plataforma", () => {
+  it("lleva a la pantalla, solo para SuperAdmin y sin permiso nuevo", () => {
+    const entrada = tramitesNav(base)
+      .items.flatMap((i) => [i, ...(i.children ?? [])])
+      .find((i) => i.key === "admin-simulador-cotizacion");
+    expect(entrada?.label).toBe("Simulador de cotización");
+    expect(entrada?.href).toBe("/admin/plataforma/simulador-cotizacion");
+    expect(entrada?.superAdminOnly).toBe(true);
+    expect(entrada?.permission).toBeUndefined();
+  });
+
+  it("otro rol no la ve y el SuperAdmin sí", () => {
+    const clave = "admin-simulador-cotizacion";
+    expect(keys({}, { isSuperAdmin: true })).toContain(clave);
+    expect(keys({}, { modules: ["tramites"], permissions: ["tramites.read"] })).not.toContain(clave);
+    expect(keys({ isAdminCompany: true }, { roles: ["AdminCompany"] })).not.toContain(clave);
   });
 });
