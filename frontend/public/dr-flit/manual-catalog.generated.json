@@ -1206,7 +1206,7 @@
             "Dónde se corrige depende de si la validación tiene trámite. Lo puede hacer el gestor o el Super Admin; desde este módulo hace falta que tu rol pueda gestionar validaciones."
           ],
           "bullets": [
-            "Con trámite: se corrige desde el trámite. En este módulo, «Editar» solo muestra el aviso «Los datos se corrigen desde el trámite», con el enlace a cada trámite de esa persona. Debajo está «Trámites asociados», cerrado: púlsalo para ver la lista con número, tipo y estado. Sale primero el de este enlace, marcado, y luego los que todavía se pueden corregir. Con más de 15 puedes buscar por número. Ábrelo, ve al paso de las partes, cambia el dato de esa persona y guarda.",
+            "Con trámite: se corrige desde el trámite. En este módulo, «Editar» solo muestra el aviso «Los datos se corrigen desde el trámite», con el enlace a cada trámite de esa persona. Allí la lista muestra número, tipo y estado; en «Ver proceso» está en «Trámites asociados», cerrado: púlsalo para abrirlo. Sale primero el de este enlace, marcado, y luego los que todavía se pueden corregir. Con más de 15 puedes buscar por número. Ábrelo, ve al paso de las partes, cambia el dato de esa persona y guarda.",
             "Sin trámite (prevalidación): usa «Acciones» → «Editar». Puedes cambiar el nombre y el correo; el tipo y número de documento no se cambian.",
             "Si cambias el correo de una validación manual que espera las fotos (o de una rechazada con motivo que sigue esperándolas), sale un enlace nuevo al correo corregido y el anterior deja de funcionar. Antes de guardar te lo avisa.",
             "Con varios propietarios, cada uno tiene su propio correo: revisa que estés en la pestaña de la persona correcta antes de guardar."
