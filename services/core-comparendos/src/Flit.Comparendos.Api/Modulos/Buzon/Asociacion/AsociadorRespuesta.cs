@@ -429,10 +429,11 @@ public sealed partial class AsociadorRespuesta(
             var dp = await db.DerechosPeticion.AsNoTracking().FirstAsync(d => d.Id == elegido, ct).ConfigureAwait(false);
             // Contradicciones: una pista con candidatos que no incluyen al elegido (el remitente no cuenta: es la más débil).
             var contradicen = candidatosPorPista.Where(kv => kv.Key.Metodo != MetodoAsociacionCorreo.RemitenteYFecha && kv.Value.Count > 0 && !kv.Value.Contains(elegido)).ToList();
-            // Una placa solo busca lo que espera respuesta. Si también es de la carta elegida, donde ya se contestó, no la contradice.
+            // Una placa solo busca lo que espera respuesta. Si también es de la carta elegida, donde ya se contestó, no la contradice; salvo que a
+            // esa carta no le falte nada: entonces la respuesta es de la que espera, aunque venga en el hilo viejo.
             if (contradicen.Exists(kv => kv.Key.Metodo == MetodoAsociacionCorreo.Placa))
             {
-                var suyas = await PlacasDeLaCartaAsync(dp, ct).ConfigureAwait(false);
+                var suyas = await PlacasSiEsperaAsync(dp, ct).ConfigureAwait(false);
                 contradicen.RemoveAll(kv => kv.Key.Metodo == MetodoAsociacionCorreo.Placa && suyas.Contains(kv.Key.Valor));
             }
 
@@ -794,10 +795,12 @@ public sealed partial class AsociadorRespuesta(
                 || (d.CartaId != null && claves.Contains(d.CartaId.Value) && !db.DerechosPeticion.Any(x => x.CartaId == d.CartaId && x.Orden < d.Orden)))
             .Select(d => new { Clave = d.CartaId ?? d.Id, d.Id }).ToDictionaryAsync(x => x.Clave, x => x.Id, ct).ConfigureAwait(false);
 
-    /// <summary>Las placas de los comparendos de la carta de ese DP, contestados o no.</summary>
-    private async Task<List<string>> PlacasDeLaCartaAsync(DerechoPeticion dp, CancellationToken ct)
+    /// <summary>Las placas de los comparendos de la carta de ese DP, contestados o no. Ninguna si ya se contestaron todos.</summary>
+    private async Task<List<string>> PlacasSiEsperaAsync(DerechoPeticion dp, CancellationToken ct)
     {
         var suyos = db.DerechosPeticion.AsNoTracking().Where(d => dp.CartaId == null ? d.Id == dp.Id : d.CartaId == dp.CartaId);
+        if (!await suyos.AnyAsync(d => d.Estado == EstadoDp.Enviado || d.RespuestaOrigen == OrigenRespuestaOt.AutomaticaDesaparicion, ct).ConfigureAwait(false))
+            return [];
         return await (from d in suyos join c in db.Comparendos on d.ComparendoId equals c.Id where c.Placa != null select c.Placa!).Distinct().ToListAsync(ct).ConfigureAwait(false);
     }
 

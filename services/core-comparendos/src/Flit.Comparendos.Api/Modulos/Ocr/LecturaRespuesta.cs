@@ -84,8 +84,8 @@ public static class PromptLecturaRespuesta
         QUÉ EXTRAER:
         - radicadoOrganismo: número de radicado que el organismo asignó a la petición (por ejemplo «Radicado No. 2025...»).
         - radicadoDp: radicado del derecho de petición que se envió, con forma PREFIJO-AAMMDDHHMMSS-mmm (por ejemplo DA-261009090000-123).
-        - numeroComparendo: número del comparendo o de la orden de comparendo citado. Si cita varios, todos, sin omitir ninguno,
-          en un solo texto separados por coma y sin nada más. Si son más de 300, los primeros 300.
+        - numeroComparendo: número del comparendo o de la orden de comparendo citado. Si cita varios, todos, sin omitir ninguno
+          ni repetir, en un solo texto separados por coma y sin nada más. Si son más de 300, los primeros 300.
         - placa: placa del vehículo citada. Si cita varias, igual: todas, separadas por coma.
         - documentoPeticionario: número de documento (cédula o NIT, solo dígitos) de quien presentó la petición.
         - tipo: "acuse_radicacion" (confirma que recibió o radicó la petición), "en_estudio" (avisa que la está estudiando o

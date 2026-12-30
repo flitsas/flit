@@ -194,12 +194,14 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
 
     /// <summary>
     /// El mismo vehículo puede ir en dos cartas. Si en la primera ya se contestó su comparendo, la placa solo encuentra la segunda, que es la que
-    /// espera, y eso no contradice el radicado de la primera. Una placa que no está en la primera sí.
+    /// espera, y eso no contradice el radicado de la primera. Sí lo contradice una placa que no está en la primera, o que a la primera ya no le
+    /// falte ninguna respuesta: el organismo pudo contestar la segunda en el hilo viejo.
     /// </summary>
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task UnaPlacaDeLaCarta_NoContradiceSuRadicado_AunqueEspereEnOtra(bool enLasDos)
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task UnaPlacaDeLaCarta_NoContradiceSuRadicado_AunqueEspereEnOtra(bool enLasDos, bool faltaRespuesta)
     {
         Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
         var una = await EnviadaAsync("PLACAUNA", 2);
@@ -210,14 +212,14 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         await PonerPlacaAsync(otra.Comparendos[0], enLasDos ? placas[1] : placas[2]);
         var (primero, archivo) = await CorreoAsync($"RE: {una.Radicado}");
         await AsociarAsync(primero);
-        (await ResponderAsync(una.Cliente, una.Id, primero, archivo, (una.Comparendos[1], "Favorable"))).EnsureSuccessStatusCode();
+        (await ResponderAsync(una.Cliente, una.Id, primero, archivo, [.. una.Comparendos.Skip(faltaRespuesta ? 1 : 0).Select(c => (c, "Favorable"))])).EnsureSuccessStatusCode();
         var (id, _) = await CorreoAsync($"RE: {una.Radicado}", "Adjuntamos la respuesta.");
         Api.Lectura.PorMarcador[id.ToString()] = LecturaRespuestaTests.Lectura(placa: $"{placas[0]}, {(enLasDos ? placas[1] : placas[2])}");
 
         var correo = await AsociarAsync(id);
 
-        (correo.Estado, correo.CartaId).Should().Be(enLasDos ? (EstadoCorreoEntrante.Asociado, una.Id) : (EstadoCorreoEntrante.SinAsociar, null), correo.DatosExtraidos);
-        if (!enLasDos)
+        (correo.Estado, correo.CartaId).Should().Be(enLasDos && faltaRespuesta ? (EstadoCorreoEntrante.Asociado, una.Id) : (EstadoCorreoEntrante.SinAsociar, null), correo.DatosExtraidos);
+        if (correo.CartaId is null)
             (await CartasCandidatasAsync(correo)).Should().BeEquivalentTo([una.Id, otra.Id]);
 
         static string PlacaNueva() => $"{RandomNumberGenerator.GetString("BCDFGHJKLMNPQRSTVWXYZ", 3)}{RandomNumberGenerator.GetInt32(100, 999)}";
