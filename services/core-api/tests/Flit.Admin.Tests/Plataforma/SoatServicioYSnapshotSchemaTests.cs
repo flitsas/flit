@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using FluentAssertions;
+using Npgsql;
 using Xunit;
 
 namespace Flit.Admin.Tests.Plataforma;
@@ -304,6 +306,15 @@ public sealed class SoatServicioYSnapshotSchemaTests
 
         (await b.ValorTrasAplicarAsync(Migracion231, "SHOW lock_timeout")).Should().Be("5s");
         (await b.EscalarAsync<string>("SHOW lock_timeout")).Should().Be("0", "el tope no sale de la migración");
+
+        await using var otra = await b.OtraSesionAsync(Ct);
+        await using var tx = await otra.BeginTransactionAsync(Ct);
+        await using (var leer = new NpgsqlCommand("LOCK TABLE tramites.procedure_instances IN ACCESS SHARE MODE", otra, tx))
+            await leer.ExecuteNonQueryAsync(Ct);
+        var espera = Stopwatch.StartNew();
+        var aplicar = () => b.AplicarAsync(Migracion231);
+        (await aplicar.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.LockNotAvailable);
+        espera.Elapsed.Should().BeCloseTo(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(4));
     }
 
     // ── Ciclo de la migración y modelo EF ───────────────────────────────────────────────────────

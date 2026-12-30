@@ -60,6 +60,10 @@ public sealed class PostgresDatabaseFixture : IAsyncLifetime
         "catalogs.vehicle_service_types",
         "catalogs.vehicle_bodyworks",
         "catalogs.rejection_reasons",
+        // Épica #15203 (DDL 229): clases de vehículo del tarifario, su equivalencia con las del RUNT y los códigos de trámite.
+        "catalogs.vehicle_tariff_classes",
+        "catalogs.runt_vehicle_class_maps",
+        "catalogs.ot_tariff_procedure_codes",
         // Catálogo de tipos de trámite y su configuración (F08, seeds 38-F08 y sucesivos).
         "tramites.procedure_types",
         "tramites.procedure_steps",
