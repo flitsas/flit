@@ -21,7 +21,8 @@ public sealed class CotizacionContratoOpenApiTests
         var bloque = Path(ruta);
         bloque.Should().Contain($"\"404\": {{ description: {noEncontrados} | mapa_no_encontrado. }}");
         bloque.Should().Contain("\"409\": { description: mapa_duplicado. }");
-        bloque.Should().Contain("estado_obligatorio").And.Contain("clase_inactiva").And.Contain("actor_requerido");
+        bloque.Should().Contain("estado_obligatorio").And.Contain("clase_inactiva").And.Contain("actor_requerido")
+            .And.Contain("limite_mapeos").And.Contain("maxItems: 500");
     }
 
     [Fact]

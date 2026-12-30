@@ -17811,6 +17811,7 @@ paths:
           application/json:
             schema:
               type: array
+              maxItems: 500
               items: { $ref: "#/components/schemas/RuntVehicleClassMapRequest" }
       responses:
         "200":
@@ -17824,7 +17825,7 @@ paths:
         "403": { description: No es Super Admin. }
         "404": { description: clase_no_encontrada | mapa_no_encontrado. }
         "409": { description: mapa_duplicado. }
-        "422": { description: mapa_vacio | clase_runt_obligatoria | clase_tarifario_obligatoria | estado_obligatorio | clase_inactiva. }
+        "422": { description: mapa_vacio | limite_mapeos | clase_runt_obligatoria | clase_tarifario_obligatoria | estado_obligatorio | clase_inactiva. }
   /api/v1/admin/transit-offices/{id}/vehicle-class-maps:
     get:
       operationId: adminTransitOfficeVehicleClassMapsList
@@ -17862,6 +17863,7 @@ paths:
           application/json:
             schema:
               type: array
+              maxItems: 500
               items: { $ref: "#/components/schemas/TransitOfficeVehicleClassMapRequest" }
       responses:
         "200":
@@ -17875,7 +17877,7 @@ paths:
         "403": { description: No es Super Admin. }
         "404": { description: organismo_no_encontrado | clase_no_encontrada | mapa_no_encontrado. }
         "409": { description: mapa_duplicado. }
-        "422": { description: mapa_vacio | clase_ot_obligatoria | clase_tarifario_obligatoria | estado_obligatorio | clase_inactiva. }
+        "422": { description: mapa_vacio | limite_mapeos | clase_ot_obligatoria | clase_tarifario_obligatoria | estado_obligatorio | clase_inactiva. }
   /api/v1/admin/plataforma/company-tariff-years:
     get:
       operationId: adminPlataformaCompanyTariffYearsList

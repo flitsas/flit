@@ -26,9 +26,14 @@ public sealed class CreateVehicleTariffClassHandler(IVehicleTariffCatalogReposit
             return (null, VehicleTariffErrors.CodigoObligatorio);
         if (name.Length == 0)
             return (null, VehicleTariffErrors.NombreObligatorio);
-        if (code.Length > 40 || VehicleTariffClassText.ForbiddenTariffCodes.Contains(code))
+        if (code.Length > 40
+            || VehicleTariffClassText.HasControlCharacters(code)
+            || VehicleTariffClassText.ForbiddenTariffCodes.Contains(code))
+        {
             return (null, VehicleTariffErrors.CodigoInvalido);
-        if (name.Length > 80)
+        }
+
+        if (name.Length > 80 || VehicleTariffClassText.HasControlCharacters(name))
             return (null, VehicleTariffErrors.NombreObligatorio);
         if (await repository.ClassCodeExistsAsync(code, cancellationToken).ConfigureAwait(false))
             return (null, VehicleTariffErrors.CodigoDuplicado);
@@ -64,7 +69,7 @@ public sealed class UpdateVehicleTariffClassHandler(IVehicleTariffCatalogReposit
         if (request.Name is not null)
         {
             name = request.Name.Trim();
-            if (name.Length == 0 || name.Length > 80)
+            if (name.Length == 0 || name.Length > 80 || VehicleTariffClassText.HasControlCharacters(name))
                 return (null, VehicleTariffErrors.NombreObligatorio, false);
         }
 
@@ -79,15 +84,22 @@ public sealed class UpdateVehicleTariffClassHandler(IVehicleTariffCatalogReposit
 /// <summary>Reglas comunes de los mapeos RUNT y de organismo.</summary>
 internal static class VehicleTariffMapRules
 {
+    public const int MaxMapsPerRequest = 500;
+
+    /// <summary>El catálogo entero en una consulta: son pocas clases y la petición trae hasta 500 mapeos.</summary>
+    public static async Task<Dictionary<Guid, VehicleTariffClassItem>> LoadClassesAsync(
+        IVehicleTariffCatalogRepository repository,
+        CancellationToken cancellationToken) =>
+        (await repository.ListClassesAsync(cancellationToken).ConfigureAwait(false)).ToDictionary(c => c.Id);
+
     /// <summary>
     /// Un mapeo activo exige una clase activa: si la petición no trae clase, se mira la guardada.
     /// </summary>
-    public static async Task<(string? Error, bool NotFound)> ValidateAsync(
-        IVehicleTariffCatalogRepository repository,
+    public static (string? Error, bool NotFound) Validate(
+        Dictionary<Guid, VehicleTariffClassItem> classes,
         Guid? requestedClassId,
         bool? isActive,
-        Guid? storedClassId,
-        CancellationToken cancellationToken)
+        Guid? storedClassId)
     {
         if (requestedClassId == Guid.Empty)
             return (VehicleTariffErrors.ClaseTarifarioObligatoria, false);
@@ -96,8 +108,7 @@ internal static class VehicleTariffMapRules
         if ((requestedClassId ?? storedClassId) is not { } classId)
             return (VehicleTariffErrors.MapaNoEncontrado, true);
 
-        var vehicleClass = await repository.GetClassByIdAsync(classId, cancellationToken).ConfigureAwait(false);
-        if (vehicleClass is null)
+        if (!classes.TryGetValue(classId, out var vehicleClass))
             return (VehicleTariffErrors.ClaseNoEncontrada, true);
         return (isActive ?? true) && !vehicleClass.IsActive
             ? (VehicleTariffErrors.ClaseInactiva, false)
@@ -123,19 +134,21 @@ public sealed class UpsertRuntVehicleClassMapsHandler(IVehicleTariffCatalogRepos
     {
         if (request is null || request.Count == 0)
             return (null, VehicleTariffErrors.MapaVacio, false);
+        if (request.Count > VehicleTariffMapRules.MaxMapsPerRequest)
+            return (null, VehicleTariffErrors.LimiteMapeos, false);
 
+        var classes = await VehicleTariffMapRules.LoadClassesAsync(repository, cancellationToken).ConfigureAwait(false);
         var stored = (await repository.ListRuntMapsAsync(cancellationToken).ConfigureAwait(false))
             .ToDictionary(m => m.RuntClassNormalized, m => (Guid?)m.VehicleTariffClassId, StringComparer.Ordinal);
         var upserts = new List<RuntVehicleClassMapUpsert>(request.Count);
         foreach (var item in request)
         {
             var runtClass = VehicleTariffClassText.Normalize(item.RuntClass);
-            if (runtClass.Length == 0 || runtClass.Length > 80)
+            if (runtClass.Length is 0 or > 80 || VehicleTariffClassText.HasControlCharacters(runtClass))
                 return (null, VehicleTariffErrors.ClaseRuntObligatoria, false);
 
-            var (error, notFound) = await VehicleTariffMapRules
-                .ValidateAsync(repository, item.VehicleTariffClassId, item.IsActive, stored.GetValueOrDefault(runtClass), cancellationToken)
-                .ConfigureAwait(false);
+            var (error, notFound) = VehicleTariffMapRules.Validate(
+                classes, item.VehicleTariffClassId, item.IsActive, stored.GetValueOrDefault(runtClass));
             if (error is not null)
                 return (null, error, notFound);
 
@@ -188,19 +201,21 @@ public sealed class UpsertTransitOfficeVehicleClassMapsHandler(IVehicleTariffCat
             return (null, VehicleTariffErrors.OrganismoNoEncontrado, true);
         if (request is null || request.Count == 0)
             return (null, VehicleTariffErrors.MapaVacio, false);
+        if (request.Count > VehicleTariffMapRules.MaxMapsPerRequest)
+            return (null, VehicleTariffErrors.LimiteMapeos, false);
 
+        var classes = await VehicleTariffMapRules.LoadClassesAsync(repository, cancellationToken).ConfigureAwait(false);
         var stored = (await repository.ListOfficeMapsAsync(transitOfficeId, cancellationToken).ConfigureAwait(false))
             .ToDictionary(m => m.OtClassNormalized, m => (Guid?)m.VehicleTariffClassId, StringComparer.Ordinal);
         var upserts = new List<TransitOfficeVehicleClassMapUpsert>(request.Count);
         foreach (var item in request)
         {
             var otClass = VehicleTariffClassText.Normalize(item.OtClass);
-            if (otClass.Length == 0 || otClass.Length > 80)
+            if (otClass.Length is 0 or > 80 || VehicleTariffClassText.HasControlCharacters(otClass))
                 return (null, VehicleTariffErrors.ClaseOtObligatoria, false);
 
-            var (error, notFound) = await VehicleTariffMapRules
-                .ValidateAsync(repository, item.VehicleTariffClassId, item.IsActive, stored.GetValueOrDefault(otClass), cancellationToken)
-                .ConfigureAwait(false);
+            var (error, notFound) = VehicleTariffMapRules.Validate(
+                classes, item.VehicleTariffClassId, item.IsActive, stored.GetValueOrDefault(otClass));
             if (error is not null)
                 return (null, error, notFound);
 
