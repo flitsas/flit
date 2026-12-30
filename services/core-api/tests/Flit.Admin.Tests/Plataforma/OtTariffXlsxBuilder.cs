@@ -1,9 +1,11 @@
+using System.Buffers.Binary;
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
 using DocumentFormat.OpenXml.Spreadsheet;
+using FluentAssertions;
 
 namespace Flit.Admin.Tests.Plataforma;
 
@@ -199,6 +201,78 @@ internal static class OtTariffXlsxBuilder
         entry.Delete();
         using var writer = new StreamWriter(zip.CreateEntry(nombre).Open(), new UTF8Encoding(false));
         writer.Write(editar(xml));
+    }
+
+    public static void Renombrar(ZipArchive zip, string nombre, string nuevo)
+    {
+        var entry = zip.GetEntry(nombre)!;
+        using var contenido = new MemoryStream();
+        using (var origen = entry.Open())
+            origen.CopyTo(contenido);
+        entry.Delete();
+        using var destino = zip.CreateEntry(nuevo).Open();
+        destino.Write(contenido.ToArray());
+    }
+
+    /// <summary>Añade la parte de cadenas compartidas con el XML dado, escrita a mano.</summary>
+    public static void AgregarCadenasCompartidas(ZipArchive zip, string contenido)
+    {
+        EditarEntrada(zip, "[Content_Types].xml", xml => xml.Replace(
+            "</Types>",
+            "<Override PartName=\"/xl/sharedStrings.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml\"/></Types>",
+            StringComparison.Ordinal));
+        EditarEntrada(zip, "xl/_rels/workbook.xml.rels", xml => xml.Replace(
+            "</Relationships>",
+            "<Relationship Id=\"rCadenas\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings\" Target=\"/xl/sharedStrings.xml\"/></Relationships>",
+            StringComparison.Ordinal));
+        using var writer = new StreamWriter(zip.CreateEntry("xl/sharedStrings.xml").Open(), new UTF8Encoding(false));
+        writer.Write("<x:sst xmlns:x=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">" + contenido + "</x:sst>");
+    }
+
+    /// <summary>
+    /// Cambia en el directorio central el tamaño descomprimido declarado, con la extensión zip64, sin tocar
+    /// los datos: es lo que hace un archivo que miente sobre lo que ocupa.
+    /// </summary>
+    public static byte[] DeclararTamano(byte[] zip, string nombre, long tamano)
+    {
+        const int FinLargo = 22;
+        var fin = zip.Length - FinLargo;
+        BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(fin)).Should().Be(0x06054B50u);
+        var inicio = (int)BinaryPrimitives.ReadUInt32LittleEndian(zip.AsSpan(fin + 16));
+        using var salida = new MemoryStream();
+        salida.Write(zip, 0, inicio);
+
+        var encontrado = false;
+        for (var p = inicio; p < fin;)
+        {
+            var largoNombre = BinaryPrimitives.ReadUInt16LittleEndian(zip.AsSpan(p + 28));
+            var largoExtra = BinaryPrimitives.ReadUInt16LittleEndian(zip.AsSpan(p + 30));
+            var largoComentario = BinaryPrimitives.ReadUInt16LittleEndian(zip.AsSpan(p + 32));
+            var cabecera = zip.AsSpan(p, 46 + largoNombre + largoExtra + largoComentario).ToArray();
+            p += cabecera.Length;
+            if (Encoding.UTF8.GetString(cabecera, 46, largoNombre) != nombre)
+            {
+                salida.Write(cabecera);
+                continue;
+            }
+
+            encontrado = true;
+            var extra = new byte[12];
+            BinaryPrimitives.WriteUInt16LittleEndian(extra, 1);
+            BinaryPrimitives.WriteUInt16LittleEndian(extra.AsSpan(2), 8);
+            BinaryPrimitives.WriteInt64LittleEndian(extra.AsSpan(4), tamano);
+            BinaryPrimitives.WriteUInt32LittleEndian(cabecera.AsSpan(24), uint.MaxValue);
+            BinaryPrimitives.WriteUInt16LittleEndian(cabecera.AsSpan(30), (ushort)(largoExtra + extra.Length));
+            salida.Write(cabecera, 0, 46 + largoNombre);
+            salida.Write(extra);
+            salida.Write(cabecera, 46 + largoNombre, largoExtra + largoComentario);
+        }
+
+        encontrado.Should().BeTrue();
+        var cierre = zip.AsSpan(fin).ToArray();
+        BinaryPrimitives.WriteUInt32LittleEndian(cierre.AsSpan(12), (uint)(salida.Length - inicio));
+        salida.Write(cierre);
+        return salida.ToArray();
     }
 
     private static void AgregarHoja(WorkbookPart workbookPart, Sheets sheets, string name, SheetData data)

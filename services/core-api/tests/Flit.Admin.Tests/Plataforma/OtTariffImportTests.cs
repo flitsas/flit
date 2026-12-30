@@ -67,9 +67,10 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
     {
         var ct = TestContext.Current.CancellationToken;
         await using var db = await OpenDbAsync(ct);
-        using var client = SuperAdminClient();
+        var captura = new CapturaSql();
+        await using var factory = CotizacionTestSupport.ConInterceptores(_factory, captura);
+        using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
         var fixture = await ArrangeOfficeAsync(db, ct);
-        var pnBefore = await ScalarAsync<long>(db, "SELECT COUNT(*) FROM admin.persona_natural_tariffs", ct);
 
         try
         {
@@ -152,8 +153,8 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
                 .Should().Contain(e => e.GetProperty("id").GetGuid() == importId
                     && e.GetProperty("status").GetString() == "confirmed");
 
-            (await ScalarAsync<long>(db, "SELECT COUNT(*) FROM admin.persona_natural_tariffs", ct))
-                .Should().Be(pnBefore);
+            captura.Sql.Should().Contain(q => q.Contains("transit_office_tariff_rows", StringComparison.Ordinal));
+            captura.Sql.Should().NotContain(q => q.Contains("persona_natural_tariffs", StringComparison.Ordinal));
         }
         finally
         {
@@ -548,6 +549,55 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
                     importId))
                 .Should().Be(4);
             (await CountCurrentAsync(db, fixture.OfficeId, ct)).Should().Be(4, "lo anterior quedó retirado");
+        }
+        finally
+        {
+            await CleanupOfficeAsync(db, fixture, ct);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CR3_CorteEnElPropioCommit_NoRespondeConfirmadoSinEstarlo(bool despuesDeAplicado)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        using var client = SuperAdminClient();
+        var fixture = await ArrangeOfficeAsync(db, ct);
+
+        try
+        {
+            await ConfirmFileAsync(
+                client,
+                fixture.OfficeId,
+                OtTariffXlsxBuilder.Valid("Organismo sintetico", TariffYear, fixture.OfficeCode, [StandardRows()[0]]),
+                ct);
+            var preview = await PreviewAsync(client, fixture.OfficeId, BuildStandardFile(fixture), "nuevo.xlsx", ct);
+            using var doc = JsonDocument.Parse(await preview.Content.ReadAsStringAsync(ct));
+            var importId = doc.RootElement.GetProperty("importId").GetGuid();
+
+            var corte = new CorteEnElCommit(despuesDeAplicado);
+            await using var factory = CotizacionTestSupport.ConInterceptores(_factory, corte);
+            using var conCorte = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
+            var confirm = await conCorte.PostAsync(ConfirmPath(fixture.OfficeId, importId), null, ct);
+            var body = await confirm.Content.ReadAsStringAsync(ct);
+
+            confirm.StatusCode.Should().Be(HttpStatusCode.OK, body);
+            corte.Disparos.Should().Be(1, "el corte debe haber ocurrido");
+            using var confirmDoc = JsonDocument.Parse(body);
+            confirmDoc.RootElement.GetProperty("retiredCount").GetInt32().Should().Be(0);
+            confirmDoc.RootElement.GetProperty("updatedCount").GetInt32().Should().Be(1);
+            (await ScalarAsync<string>(
+                    db, "SELECT status FROM admin.transit_office_tariff_imports WHERE id = {0}", ct, importId))
+                .Should().Be("confirmed");
+            (await ScalarAsync<long>(
+                    db,
+                    "SELECT COUNT(*) FROM admin.transit_office_tariff_rows WHERE import_id = {0} AND is_current",
+                    ct,
+                    importId))
+                .Should().Be(4);
+            (await CountCurrentAsync(db, fixture.OfficeId, ct)).Should().Be(4, "publicado una sola vez");
         }
         finally
         {

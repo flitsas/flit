@@ -407,6 +407,82 @@ public sealed class VehicleTariffCatalogTests : IClassFixture<WebApplicationFact
     }
 
     [Theory]
+    [InlineData("\0")]
+    [InlineData("\u0007")]
+    [InlineData("\n")]
+    [InlineData("\u0085")]
+    public async Task SN4_CaracterDeControlEnNombreCodigoOEtiqueta_422DelCampo(string control)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        using var client = SuperAdminClient();
+        await using var runt = await ArrangeMapaAsync(db, organismo: false, ct);
+        await using var organismo = await ArrangeMapaAsync(db, organismo: true, ct);
+        var carroId = await CanonicalIdAsync(client, "CARRO", ct);
+        var code = "K15289" + UniqueSuffix();
+        var malo = code + control + "B";
+
+        try
+        {
+            await CotizacionTestSupport.EsperarErrorAsync(
+                await client.PostAsJsonAsync(ClassesPath, new { code, name = malo }, ct),
+                HttpStatusCode.UnprocessableEntity, "nombre_obligatorio", ct);
+            await CotizacionTestSupport.EsperarErrorAsync(
+                await client.PostAsJsonAsync(ClassesPath, new { code = code[..^2] + control + "XY", name = "Valido" }, ct),
+                HttpStatusCode.UnprocessableEntity, "codigo_invalido", ct);
+            await CotizacionTestSupport.EsperarErrorAsync(
+                await client.PatchAsJsonAsync($"{ClassesPath}/{Guid.NewGuid()}", new { name = malo }, ct),
+                HttpStatusCode.UnprocessableEntity, "nombre_obligatorio", ct);
+            await CotizacionTestSupport.EsperarErrorAsync(
+                await client.PutAsJsonAsync(
+                    runt.Path, new[] { new { runtClass = malo, vehicleTariffClassId = carroId, isActive = false } }, ct),
+                HttpStatusCode.UnprocessableEntity, "clase_runt_obligatoria", ct);
+            await CotizacionTestSupport.EsperarErrorAsync(
+                await client.PutAsJsonAsync(
+                    organismo.Path, new[] { new { otClass = malo, vehicleTariffClassId = carroId, isActive = false } }, ct),
+                HttpStatusCode.UnprocessableEntity, "clase_ot_obligatoria", ct);
+        }
+        finally
+        {
+            // Si la validación fallara, lo escrito no debe quedar en el catálogo compartido.
+            await ExecuteAsync(db, "DELETE FROM catalogs.vehicle_tariff_classes WHERE code LIKE {0}", ct, code[..^2] + "%");
+            await ExecuteAsync(db, "DELETE FROM catalogs.runt_vehicle_class_maps WHERE runt_class_normalized LIKE {0}", ct, code + "%");
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SN5_MasDe500Mapeos_422LimiteMapeos_Y500SeValidanConUnaConsultaDeClases(bool organismo)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        var captura = new CapturaSql();
+        await using var factory = CotizacionTestSupport.ConInterceptores(_factory, captura);
+        using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
+        await using var mapa = await ArrangeMapaAsync(db, organismo, ct);
+        var carroId = await CanonicalIdAsync(client, "CARRO", ct);
+
+        await CotizacionTestSupport.EsperarErrorAsync(
+            await client.PutAsJsonAsync(mapa.Path, Enumerable.Repeat(mapa.Item(carroId), 501), ct),
+            HttpStatusCode.UnprocessableEntity, "limite_mapeos", ct);
+        (await mapa.LeerAsync(ct)).Should().BeNull();
+
+        // 499 válidos y el último con una clase que no existe: valida los 500 y no escribe ninguno.
+        captura.Reiniciar();
+        await CotizacionTestSupport.EsperarErrorAsync(
+            await client.PutAsJsonAsync(
+                mapa.Path, Enumerable.Repeat(mapa.Item(carroId), 499).Append(mapa.Item(Guid.NewGuid())), ct),
+            HttpStatusCode.NotFound, "clase_no_encontrada", ct);
+        // El listado de mapeos guardados también une con las clases; no es una consulta por elemento.
+        captura.Sql.Count(q =>
+                q.Contains("FROM catalogs.vehicle_tariff_classes", StringComparison.Ordinal)
+                && !q.Contains("vehicle_class_maps", StringComparison.Ordinal))
+            .Should().Be(1, "S-N5: las clases se cargan de una vez");
+        (await mapa.LeerAsync(ct)).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task CR5_MapeoActivoConClaseInactiva_422_YDesactivadoSeAcepta(bool organismo)

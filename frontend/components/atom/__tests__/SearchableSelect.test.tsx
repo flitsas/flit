@@ -162,4 +162,25 @@ describe('SearchableSelect', () => {
     await user.click(screen.getByRole('combobox', { name: 'Compañía' }));
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
+
+  // HU #15291 · CR-11: props opcionales para formularios con validación.
+  it('expone aria-invalid y aria-describedby solo cuando se le pasan', () => {
+    const { rerender } = renderizar();
+    const input = screen.getByRole('combobox', { name: 'Compañía' });
+    expect(input).not.toHaveAttribute('aria-invalid');
+    expect(input).not.toHaveAttribute('aria-describedby');
+    const clasesBase = input.className;
+
+    rerender(
+      <>
+        <SearchableSelect label="Compañía" options={OPCIONES} value="" onChange={onChange} invalid describedBy="err" />
+        <p id="err">Elige una compañía.</p>
+      </>,
+    );
+    const conError = screen.getByRole('combobox', { name: 'Compañía' });
+    expect(conError).toHaveAttribute('aria-invalid', 'true');
+    expect(conError).toHaveAccessibleDescription('Elige una compañía.');
+    expect(clasesBase).toContain('border-input');
+    expect(conError.className).not.toContain('border-input');
+  });
 });

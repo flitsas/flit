@@ -104,6 +104,44 @@ internal sealed class CapturaSql : DbCommandInterceptor
 }
 
 /// <summary>
+/// Corta la conexión una sola vez en el commit: antes de que la base lo aplique, o después (se aplicó
+/// pero la respuesta se perdió).
+/// </summary>
+internal sealed class CorteEnElCommit(bool despuesDeAplicado) : DbTransactionInterceptor
+{
+    private int _disparos;
+
+    public int Disparos => _disparos;
+
+    public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+        DbTransaction transaction,
+        TransactionEventData eventData,
+        InterceptionResult result,
+        CancellationToken cancellationToken = default)
+    {
+        if (!despuesDeAplicado)
+            Cortar();
+        return ValueTask.FromResult(result);
+    }
+
+    public override Task TransactionCommittedAsync(
+        DbTransaction transaction,
+        TransactionEndEventData eventData,
+        CancellationToken cancellationToken = default)
+    {
+        if (despuesDeAplicado)
+            Cortar();
+        return Task.CompletedTask;
+    }
+
+    private void Cortar()
+    {
+        if (Interlocked.Exchange(ref _disparos, 1) == 0)
+            throw new NpgsqlException("corte simulado en el commit", new TimeoutException());
+    }
+}
+
+/// <summary>
 /// Ejecuta una acción una sola vez, justo antes del guardado que lleva una entidad de
 /// <paramref name="tabla"/> en estado <paramref name="estado"/>.
 /// </summary>
