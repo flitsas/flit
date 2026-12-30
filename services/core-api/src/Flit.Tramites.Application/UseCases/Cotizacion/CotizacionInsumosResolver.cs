@@ -37,6 +37,21 @@ public sealed class CotizacionInsumosResolver(
 
     private const string Plantilla = "cotizacion";
 
+    /// <summary>
+    /// Código de <see cref="CotizacionErrores"/> si la solicitud no se puede cotizar, sin consultar a nadie; null si se
+    /// puede. Permite rechazarla antes de tomar cupo.
+    /// </summary>
+    /// <exception cref="CotizacionFueraDeRangoException">La venta supera el máximo.</exception>
+    public static string? MotivoParaNoConsultar(CotizacionSolicitud solicitud)
+    {
+        ArgumentNullException.ThrowIfNull(solicitud);
+
+        if (solicitud.TenantId == EmpresaPersonaNatural)
+            return CotizacionErrores.CotizacionNoAplica;
+        CotizadorCompaniaCalculator.NormalizarVenta(solicitud.VentaCop);
+        return PedidoDeVehiculo(solicitud) is null ? CotizacionErrores.VehiculoNoConsultable : null;
+    }
+
     /// <param name="quotedAt">Instante único: fecha de la cotización y año de todas las tarifas.</param>
     /// <exception cref="CotizacionFueraDeRangoException">La venta supera el máximo; se lanza antes de consultar.</exception>
     /// <exception cref="OperationCanceledException">Quien llama canceló <paramref name="ct"/>; un tope propio no la lanza.</exception>
@@ -44,11 +59,10 @@ public sealed class CotizacionInsumosResolver(
     {
         ArgumentNullException.ThrowIfNull(solicitud);
 
-        if (solicitud.TenantId == EmpresaPersonaNatural)
-            return CotizacionInsumosResultado.Sin(CotizacionErrores.CotizacionNoAplica);
+        if (MotivoParaNoConsultar(solicitud) is { } motivo)
+            return CotizacionInsumosResultado.Sin(motivo);
         var venta = CotizadorCompaniaCalculator.NormalizarVenta(solicitud.VentaCop);
-        if (PedidoDeVehiculo(solicitud) is not { } pedido)
-            return CotizacionInsumosResultado.Sin(CotizacionErrores.VehiculoNoConsultable);
+        var pedido = PedidoDeVehiculo(solicitud)!.Value;
 
         using var total = CancellationTokenSource.CreateLinkedTokenSource(ct);
         total.CancelAfter(opciones.Tiempos.Total);

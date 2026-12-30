@@ -15,4 +15,12 @@ internal static partial class CotizacionLog
     [LoggerMessage(EventId = 15302, Level = LogLevel.Warning,
         Message = "Cotización {TramiteId} de {TenantId}: consulta {Consulta} falló con {TipoExcepcion} en {DuracionMs} ms")]
     public static partial void ConsultaFallida(ILogger logger, Guid? tramiteId, Guid tenantId, string consulta, string tipoExcepcion, long duracionMs);
+
+    [LoggerMessage(EventId = 15304, Level = LogLevel.Information,
+        Message = "Cotización {TramiteId} de {TenantId}: guardada en {DuracionMs} ms, {Rubros}")]
+    public static partial void Guardada(ILogger logger, Guid tramiteId, Guid tenantId, string rubros, long duracionMs);
+
+    [LoggerMessage(EventId = 15305, Level = LogLevel.Information,
+        Message = "Cotización {TramiteId} de {TenantId}: no se guardó, {Motivo}, en {DuracionMs} ms")]
+    public static partial void Rechazada(ILogger logger, Guid tramiteId, Guid tenantId, string motivo, long duracionMs);
 }
