@@ -18,6 +18,7 @@ import {
   decisionesDelTipoDePrenda,
   esPrendaDeAccionUnica,
   esTipoDePrenda,
+  familiaDelTipo,
   modalidadPorEntrada,
   modalidadPorPartes,
   permiteAccionComplementaria,
@@ -2352,6 +2353,7 @@ export function TramiteWizard(props: Props) {
               </h2>
               <StepBody
                 step={activeStep}
+                familia={familiaDelTipo(familia)}
                 caps={caps}
                 tipoNombre={displayTitle}
                 tipoCodigo={tipoCodigo}
@@ -5201,6 +5203,7 @@ function ConsultaStep({
  */
 function StepBody({
   step,
+  familia,
   caps,
   tipoNombre,
   tipoCodigo,
@@ -5246,6 +5249,8 @@ function StepBody({
   onMarkDirty,
 }: {
   step: WizardStep;
+  /** HU #15307 — familia del tipo, para el permiso de cotizar en el Resumen. */
+  familia: ProcedureFamily;
   /** ADR-0050 — capacidades del tipo; deciden lo que antes decidía la modalidad. */
   caps: CapacidadesEfectivas;
   /** Nombre del tipo en el catálogo. */
@@ -5887,6 +5892,7 @@ function StepBody({
             key={`${instanceId ?? 'new'}-${instanceStatus ?? 'borrador'}`}
             instanceId={instanceId}
             modalidad={modalidadPorEntrada(caps)}
+            familia={familia}
             // Mismo origen que el paso de Identidad: lo que el tipo declara en `biometricActors`. El
             // resumen y el paso no pueden discrepar sobre quién firma.
             partesBiometricas={caps.partesBiometricas}

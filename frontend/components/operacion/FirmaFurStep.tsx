@@ -7,6 +7,7 @@ import { improntaObligatoriaEnChecklist } from './DocumentChecklist';
 import MatriculaResumen, { ResumenCard, type ResolverEdicion } from './MatriculaResumen';
 import { ExpedienteCronologicoAccordion } from './ExpedienteTimeline';
 import ExpedienteVisor from './ExpedienteVisor';
+import { CotizacionTramitePanel } from './CotizacionTramitePanel';
 import { sourceLabel, checkRoleSuffix } from './PreflightPanel';
 import { useWizardReadOnly } from './WizardReadOnlyContext';
 import { PRENDA_DECISION_LABELS } from './PrendaForm';
@@ -36,6 +37,7 @@ import type {
   TransitOfficeOption,
   WizardModalidad,
 } from '@/lib/api/types/procedure-runtime';
+import type { ProcedureFamily } from '@/lib/api/types/procedure-parametrization';
 import { WIZARD_INPUT, WIZARD_CARD, WIZARD_CTA_GRADIENT } from './wizard-field-styles';
 import { actorsOrderedByOrdinal, identityStatusForActor } from '@/lib/tramites/ownership-share';
 import { esPlacaAsignadaPorOt, PLATE_SOURCE_ICT } from '@/lib/tramites/plate-digit-preference';
@@ -49,6 +51,8 @@ export type PaqueteDocsStatus = 'idle' | 'loading' | 'ready' | 'error';
 interface Props {
   instanceId: string | null;
   modalidad: WizardModalidad;
+  /** HU #15307 — familia del tipo: decide el permiso para cotizar. Sin ella no se ofrece cotizar. */
+  familia?: ProcedureFamily;
   /** Re-consulta el estado del wizard tras una acción (server-driven). */
   onRefresh?: () => void;
   /** FEATURE 05 — el RNMC aplica al trámite: se consulta por actor y se muestra en el resumen. */
@@ -288,6 +292,7 @@ export function CopyLink({
 export function FirmaFurStep({
   instanceId,
   modalidad,
+  familia,
   onRefresh,
   rnmcEnabled = false,
   onPaqueteStatusChange,
@@ -306,6 +311,7 @@ export function FirmaFurStep({
     fieldValues: FieldValue[];
     actors: Actor[];
     status: InstanceStatus;
+    procedureTypeId: string;
     /** ADR-0059 — origen del último rechazo para el chip del resumen. */
     rejectedFrom: string | null;
     statusHistory: StatusHistory[];
@@ -364,6 +370,7 @@ export function FirmaFurStep({
         fieldValues: d.fieldValues ?? [],
         actors: d.actors ?? [],
         status: d.status,
+        procedureTypeId: d.procedureTypeId,
         rejectedFrom: d.rejectedFrom ?? null,
         statusHistory: d.statusHistory ?? [],
         improntaGeneracionHabilitada: d.improntaGeneracionHabilitada !== false,
@@ -874,6 +881,15 @@ export function FirmaFurStep({
           onRefresh?.();
         }}
       />
+
+      {instanceId ? (
+        <CotizacionTramitePanel
+          instanceId={instanceId}
+          estado={detail?.status ?? null}
+          familia={familia ?? null}
+          procedureTypeId={detail?.procedureTypeId}
+        />
+      ) : null}
 
       {/* Borrador: la cronología vive en el resumen. Otros estados: modal de detalle / badge listado. */}
       {(detail?.status ?? 'borrador') === 'borrador' ? (

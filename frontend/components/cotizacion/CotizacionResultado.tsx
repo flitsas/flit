@@ -1,5 +1,6 @@
 "use client";
 
+import type { Ref } from "react";
 import { IconoAviso } from "@flit/ui/IconoAviso";
 import { InlineAlert } from "@flit/ui/InlineAlert";
 import { ListaDefinicion, type ItemDefinicion } from "@flit/ui/ListaDefinicion";
@@ -19,6 +20,8 @@ export interface CotizacionResultadoProps {
   nivelTitulo: NivelTitulo;
   /** Tipo del trámite, para señalar su fila en las tarifas cuando ninguna se usó. */
   procedureTypeId?: string;
+  /** Primer título, para llevarle el foco al terminar de cotizar. */
+  tituloRef?: Ref<HTMLHeadingElement>;
 }
 
 /** Un importe que falta nunca se da por calculado: se leería como cero. */
@@ -108,9 +111,11 @@ function Total({
   resultado,
   nivel,
   conciliacion,
+  tituloRef,
 }: {
   resultado: ResultadoCotizacion;
   nivel: NivelTitulo;
+  tituloRef: CotizacionResultadoProps["tituloRef"];
   /** `undefined` en la simulación: no se concilia. */
   conciliacion: ConciliacionVigente | null | undefined;
 }) {
@@ -118,7 +123,7 @@ function Total({
   const hayValor = lines.some(calculado);
   const faltantes = lines.filter(falta).map(nombreRubro);
   return (
-    <Bloque titulo="Total estimado" nivel={nivel}>
+    <Bloque titulo="Total estimado" nivel={nivel} tituloRef={tituloRef}>
       <p className="text-2xl font-bold tabular-nums">{hayValor ? formatCOP(totalCop) : <NoDisponible />}</p>
       {!hayValor && <p>No se pudo calcular ningún valor.</p>}
       {hayValor && faltantes.length > 0 && (
@@ -157,7 +162,13 @@ function datosVehiculo(r: ResultadoCotizacion, contexto: CotizacionResultadoProp
  * Resultado de cotizar o simular un trámite. Presentación pura: no llama a la API, no recalcula el total y no conoce
  * permisos (HU #15307, #15308 y #15311).
  */
-export function CotizacionResultado({ resultado, contexto, nivelTitulo, procedureTypeId }: CotizacionResultadoProps) {
+export function CotizacionResultado({
+  resultado,
+  contexto,
+  nivelTitulo,
+  procedureTypeId,
+  tituloRef,
+}: CotizacionResultadoProps) {
   // Distingue una cotización de la siguiente: lo que estaba desplegado vuelve a cerrarse.
   const clave = resultado.simulatedAt ?? resultado.quotedAt ?? "";
   const conciliacion = contexto === "tramite" ? (resultado.reconciliation ?? null) : undefined;
@@ -186,7 +197,7 @@ export function CotizacionResultado({ resultado, contexto, nivelTitulo, procedur
       {resultado.saleBelowAppraisal && (
         <InlineAlert vivo={false}>El valor de venta es menor al avalúo sugerido (Fasecolda).</InlineAlert>
       )}
-      <Total resultado={resultado} nivel={nivelTitulo} conciliacion={conciliacion} />
+      <Total resultado={resultado} nivel={nivelTitulo} conciliacion={conciliacion} tituloRef={tituloRef} />
       <div className="grid gap-4 @min-[900px]:grid-cols-2">
         {grupo("Costo del trámite", resultado.lines.filter((r) => !habilita(r)))}
         {grupo("Para poder hacer el trámite", resultado.lines.filter(habilita))}

@@ -115,6 +115,12 @@ export function esFamiliaTraspaso(familia: string | null | undefined): boolean {
   return v === 'TRASPASO';
 }
 
+/** Familia del catálogo, aunque llegue la modalidad heredada (`matricula_inicial` | `traspaso`). */
+export function familiaDelTipo(valor: ProcedureFamily | WizardModalidad): ProcedureFamily {
+  if (valor === 'matricula_inicial') return 'MATRICULAS';
+  return valor === 'traspaso' ? 'TRASPASO' : valor;
+}
+
 /** ¿La familia acumula trámites sobre el tipo base (art. 5.1.8)? OTROS no. */
 function familiaAcumula(familia: string | null | undefined): boolean {
   return (familia ?? '').trim().toUpperCase() !== 'OTROS';

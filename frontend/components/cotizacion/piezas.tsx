@@ -1,4 +1,4 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode, type Ref } from "react";
 import { Button } from "@flit/ui/Button";
 
 export type NivelTitulo = 3 | 4 | 5;
@@ -8,7 +8,18 @@ export const SECUNDARIO_CLS = "text-xs text-[color:var(--di-text-tertiary)]";
 export const TEXTO_LARGO_CLS = "max-lg:[overflow-wrap:anywhere] lg:[overflow-wrap:break-word]";
 
 /** Bloque con título, que le da nombre a la región. */
-export function Bloque({ titulo, nivel, children }: { titulo: string; nivel: NivelTitulo; children: ReactNode }) {
+export function Bloque({
+  titulo,
+  nivel,
+  tituloRef,
+  children,
+}: {
+  titulo: string;
+  nivel: NivelTitulo;
+  /** Con ella, el título puede recibir el foco. */
+  tituloRef?: Ref<HTMLHeadingElement>;
+  children: ReactNode;
+}) {
   const id = useId();
   const Titulo = `h${nivel}` as const;
   return (
@@ -16,7 +27,12 @@ export function Bloque({ titulo, nivel, children }: { titulo: string; nivel: Niv
       aria-labelledby={id}
       className="flex min-w-0 flex-col gap-2 rounded-[9px] border border-[color:var(--di-border)] bg-[var(--di-surface-elevated)] p-4 text-sm text-[color:var(--di-text-primary)]"
     >
-      <Titulo id={id} className={`text-base font-semibold text-[color:var(--di-heading)] ${TEXTO_LARGO_CLS}`}>
+      <Titulo
+        id={id}
+        ref={tituloRef}
+        tabIndex={tituloRef ? -1 : undefined}
+        className={`text-base font-semibold text-[color:var(--di-heading)] ${TEXTO_LARGO_CLS}`}
+      >
         {titulo}
       </Titulo>
       {children}
