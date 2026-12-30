@@ -108,6 +108,24 @@ public sealed class ListPersonBiometricValidationsHandlerTests
     }
 
     [Fact]
+    public async Task Detalle_ExponeElEstadoDelTramitePropio_YNullSinTramite()
+    {
+        // AB#15144 — sin este campo el trámite propio salía en la lista sin estado.
+        var tenantId = Guid.NewGuid();
+        var conTramite = Fila(tenantId, "kv-ver-0001", diasAtras: 0);
+        conTramite.ProcedureInstanceId = Guid.NewGuid();
+        conTramite.ProcedureInstance = new ProcedureInstance { ReferenceNumber = "FT2-0000001", Status = "borrador" };
+        var sinTramite = Fila(tenantId, null, diasAtras: 1);
+        Repo(tenantId, conTramite, sinTramite);
+
+        var (result, _) = await Handler().HandleAsync(
+            tenantId, "CC", "123", page: 1, pageSize: 20, ct: TestContext.Current.CancellationToken);
+
+        result!.Validations[0].ProcedureStatus.Should().Be("borrador");
+        result.Validations[1].ProcedureStatus.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Detalle_ExponeKyverumVerificationId_DeCadaValidacion_YNullSiNoHay()
     {
         var tenantId = Guid.NewGuid();
