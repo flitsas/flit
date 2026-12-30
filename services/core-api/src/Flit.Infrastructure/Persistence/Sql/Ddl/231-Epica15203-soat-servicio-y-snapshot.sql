@@ -106,6 +106,9 @@ ALTER TABLE tramites.procedure_instance_quote_fines
     ADD CONSTRAINT ck_procedure_instance_quote_fines_max CHECK (amount_cop <= 999999999999),
     ADD CONSTRAINT ck_procedure_instance_quote_fines_sin_documento
         CHECK (document_type IS NULL AND document_number IS NULL);
+-- Un comparendo sin valor se guarda sin valor, nunca en 0.
+ALTER TABLE tramites.procedure_instance_quote_fines
+    ALTER COLUMN amount_cop DROP NOT NULL;
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Congelado: por cualquier camino que cambie el estado del trámite (SF-22)
@@ -128,10 +131,21 @@ BEGIN
     RETURN NULL;
 END $$;
 
+-- El disparador bloquea la tabla de trámites y Flit.Api migra al arrancar: si no la obtiene en 5 s, la migración falla
+-- en vez de dejar en espera a los demás. Desplegar en horario de poco uso.
+SET LOCAL lock_timeout = '5s';
 DROP TRIGGER IF EXISTS tr_procedure_instances_freeze_quote ON tramites.procedure_instances;
 CREATE TRIGGER tr_procedure_instances_freeze_quote AFTER UPDATE OF status ON tramites.procedure_instances
     FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status)
     EXECUTE FUNCTION tramites.trg_freeze_procedure_instance_quote();
+
+-- Tras un Down y un Up: alcanza los cambios de estado que hubo sin el disparador.
+UPDATE tramites.procedure_instance_quotes q SET frozen_at = now(), updated_at = now()
+  FROM tramites.procedure_instances i
+ WHERE i.id = q.procedure_instance_id AND q.is_current AND q.frozen_at IS NULL AND i.status <> 'borrador';
+UPDATE tramites.procedure_instance_quotes q SET frozen_at = NULL, updated_at = now()
+  FROM tramites.procedure_instances i
+ WHERE i.id = q.procedure_instance_id AND q.is_current AND q.frozen_at IS NOT NULL AND i.status = 'borrador';
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Comentarios
@@ -142,11 +156,13 @@ COMMENT ON COLUMN admin.soat_renewal_tariffs.deleted_by IS
 COMMENT ON COLUMN tramites.procedure_instance_quotes.tariff_year IS
     'Año de America/Bogota al cotizar. Sin FK: el año puede no tener cabecera y los rubros quedan No disponible.';
 COMMENT ON COLUMN tramites.procedure_instance_quotes.frozen_at IS
-    'La pone y la quita tr_procedure_instances_freeze_quote cuando el trámite sale de borrador o vuelve a él.';
+    'La pone y la quita tr_procedure_instances_freeze_quote cuando el trámite sale de borrador o vuelve a él. No cambia updated_by: quién movió el trámite está en su historial de estados.';
 COMMENT ON COLUMN tramites.procedure_instance_quote_lines.reason_code IS
     'Código estable del motivo. Obligatorio si el rubro no está calculado; NULL si lo está.';
 COMMENT ON COLUMN tramites.procedure_instance_quote_lines.detail IS
     'Desglose sin datos personales, hasta 256 KiB. La tabla se audita completa en audit.audit_logs.';
+COMMENT ON COLUMN tramites.procedure_instance_quote_fines.amount_cop IS
+    'NULL = la fuente no dio un valor válido. No suma y deja el rubro No disponible.';
 COMMENT ON COLUMN tramites.procedure_instance_quote_fines.document_type IS
     'Siempre NULL: el snapshot no guarda documentos (CHECK).';
 COMMENT ON COLUMN tramites.procedure_instance_quote_fines.document_number IS
