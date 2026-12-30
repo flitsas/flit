@@ -153,6 +153,19 @@ public static class DependencyInjection
         services.AddScoped<PutCommercialHandler>();
         services.AddScoped<UseCases.Avaluos.GetSuggestedCommercialValueHandler>();
         services.AddScoped<RunPreflightHandler>();
+
+        // HU #15301 (Épica #15203) — insumos de la cotización de compañía.
+        services.AddScoped<UseCases.Cotizacion.CotizacionComparendos>();
+        services.AddScoped<UseCases.Cotizacion.CotizacionInsumosResolver>();
+        services.AddScoped<UseCases.Cotizacion.SimularCotizacionHandler>(); // HU #15310
+        // HU #15304 a #15306 — cotizar, recotizar y leer. El limitador cuenta en memoria: uno por proceso.
+        services.AddScoped<UseCases.Cotizacion.CotizarTramiteHandler>();
+        services.AddScoped<UseCases.Cotizacion.GetCotizacionTramiteHandler>();
+        services.AddSingleton<UseCases.Cotizacion.ICotizacionLimitador>(sp => new UseCases.Cotizacion.CotizacionLimitador(
+            sp.GetRequiredService<UseCases.Cotizacion.CotizacionOpciones>().Limites, sp.GetService<TimeProvider>() ?? TimeProvider.System));
+        // HU #15312 — conciliación con la factura del organismo (Super Admin).
+        services.AddScoped<UseCases.Cotizacion.ListarConciliacionesHandler>();
+        services.AddScoped<UseCases.Cotizacion.ConciliarCotizacionHandler>();
         services.AddScoped<ForzarMatriculaHandler>(); // Forzar matrícula (SuperAdmin)
         services.AddScoped<GetPreflightHandler>();
 

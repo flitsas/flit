@@ -164,6 +164,7 @@ describe("catálogo de Trámites", () => {
     const plataforma = admin.items.find((i) => i.key === "admin-plataforma");
     expect(plataforma?.children?.map((c) => c.label)).toEqual([
       "Tipos de trámites",
+      "Clases de tarifario",
       "Confirmación RUNT",
       "Contingencia RUNT",
       "Carga masiva (OCR)",

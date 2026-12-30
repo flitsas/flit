@@ -21,6 +21,8 @@ import { TramiteDetalleDocumentos } from './detalle/TramiteDetalleDocumentos';
 import { TramiteDetalleActores } from './detalle/TramiteDetalleActores';
 import { TramiteDetalleVehiculo } from './detalle/TramiteDetalleVehiculo';
 import { TramiteDetalleComercial } from './detalle/TramiteDetalleComercial';
+import { TramiteDetalleCotizacion } from './detalle/TramiteDetalleCotizacion';
+import { TramiteDetalleConciliacion } from './detalle/TramiteDetalleConciliacion';
 import { TramiteDetalleIdentidad } from './detalle/TramiteDetalleIdentidad';
 import { RevocationRequestButton } from './RevocationRequestButton';
 import { DetalleResumen } from './detalle/DetalleResumen';
@@ -85,7 +87,7 @@ const MODALIDAD_TITLE: Record<ProcedureFamily, string> = {
   TRASPASO: 'Detalle de traspaso',
 };
 
-type SeccionId = 'vehiculo' | 'actores' | 'documentos' | 'comercial' | 'expediente';
+type SeccionId = 'vehiculo' | 'actores' | 'documentos' | 'comercial' | 'cotizacion' | 'expediente';
 type PanelTracking = 'identidad' | 'timeline' | null;
 
 export type TramiteDetalleInitialPanel = Exclude<PanelTracking, null>;
@@ -99,18 +101,21 @@ const PASOS_POR_MODALIDAD: Record<
     { id: 'actores', label: 'Actores y validación', Icon: ICONO_USUARIOS },
     { id: 'documentos', label: 'Documentos', Icon: ICONO_DOCUMENTO },
     { id: 'comercial', label: 'Datos comerciales', Icon: ICONO_PAGO },
+    { id: 'cotizacion', label: 'Cotización', Icon: ICONO_PAGO },
     { id: 'expediente', label: 'FUR y expediente', Icon: ICONO_DOCUMENTO },
   ],
   MATRICULAS: [
     { id: 'vehiculo', label: 'Consulta VIN y placa', Icon: ICONO_DOCUMENTO },
     { id: 'actores', label: 'Comprador y rep. legal', Icon: ICONO_USUARIOS },
     { id: 'documentos', label: 'Documentos', Icon: ICONO_DOCUMENTO },
+    { id: 'cotizacion', label: 'Cotización', Icon: ICONO_PAGO },
     { id: 'expediente', label: 'FUR y expediente', Icon: ICONO_DOCUMENTO },
   ],
   OTROS: [
     { id: 'vehiculo', label: 'Consulta VIN y placa', Icon: ICONO_DOCUMENTO },
     { id: 'actores', label: 'Comprador y rep. legal', Icon: ICONO_USUARIOS },
     { id: 'documentos', label: 'Documentos', Icon: ICONO_DOCUMENTO },
+    { id: 'cotizacion', label: 'Cotización', Icon: ICONO_PAGO },
     { id: 'expediente', label: 'FUR y expediente', Icon: ICONO_DOCUMENTO },
   ],
 };
@@ -246,6 +251,10 @@ export function TramiteDetalleModal({
   const [lineaTotal, setLineaTotal] = useState(0);
   const [lineaPage, setLineaPage] = useState(1);
   const [lineaStatus, setLineaStatus] = useState<'idle' | 'loading' | 'ok' | 'error'>('idle');
+
+  /** HU #15313 — conciliar cambia lo que muestra la tarjeta de cotización: cada valor pide otra lectura. */
+  const [recargaCotizacion, setRecargaCotizacion] = useState(0);
+  const recargarCotizacion = useCallback(() => setRecargaCotizacion((n) => n + 1), []);
 
   const [seccion, setSeccion] = useState<SeccionId>('expediente');
   const [seccionDe, setSeccionDe] = useState<string | null>(instanceId);
@@ -512,7 +521,8 @@ export function TramiteDetalleModal({
       id: paso.id,
       label: paso.label,
       Icon: paso.Icon,
-      completo: esUltimo ? (item?.estado === 'aprobado') : true,
+      // El modal no sabe si hay cotización: un check verde diría que sí (HU #15308).
+      completo: paso.id === 'cotizacion' ? false : esUltimo ? item?.estado === 'aprobado' : true,
     };
   });
 
@@ -987,6 +997,28 @@ export function TramiteDetalleModal({
                               tenantId={tenantId}
                               item={item}
                             />
+                          ) : null}
+                          {seccion === 'cotizacion' ? (
+                            <div className="flex flex-col gap-4">
+                              <TramiteDetalleCotizacion
+                                instanceId={instanceId}
+                                tenantId={tenantId}
+                                item={item}
+                                estado={estadoVigente ?? null}
+                                procedureTypeId={detail?.procedureTypeId}
+                                readOnly={readOnly}
+                                recarga={recargaCotizacion}
+                              />
+                              {esSuperAdmin && !consultaMode ? (
+                                <TramiteDetalleConciliacion
+                                  instanceId={instanceId}
+                                  tenantId={tenantId}
+                                  estado={estadoVigente ?? null}
+                                  readOnly={readOnly}
+                                  onCambio={recargarCotizacion}
+                                />
+                              ) : null}
+                            </div>
                           ) : null}
                           {seccion === 'comercial' ? (
                             <TramiteDetalleComercial

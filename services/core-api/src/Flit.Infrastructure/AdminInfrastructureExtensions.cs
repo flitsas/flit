@@ -318,6 +318,38 @@ public static class AdminInfrastructureExtensions
         services.AddScoped<Flit.Admin.Application.Banners.Ports.IBannerImageStorage,
             Flit.Infrastructure.Storage.BannerImageStorage>();
 
+        // HU #15289 (Épica #15203) — catálogo canónico de clases de tarifario y mapas RUNT/OT.
+        services.AddScoped<Flit.Admin.Domain.Plataforma.VehicleTariff.IVehicleTariffCatalogRepository,
+            Flit.Infrastructure.Persistence.Repositories.VehicleTariffCatalogRepository>();
+
+        // HU #15292 (Épica #15203) — cabecera de año tarifario y flag impuesto/semaforización.
+        services.AddScoped<Flit.Admin.Domain.Plataforma.CompanyTariff.ICompanyTariffYearRepository,
+            Flit.Infrastructure.Persistence.Repositories.CompanyTariffYearRepository>();
+
+        // HU #15293 (Épica #15203) — importación de plantilla de 21 columnas del tarifario OT.
+        services.AddScoped<Flit.Admin.Domain.Plataforma.OtTariff.IOtTariffImportRepository,
+            Flit.Infrastructure.Persistence.Repositories.OtTariffImportRepository>();
+        services.AddSingleton<Flit.Admin.Application.Plataforma.OtTariff.IOtTariffXlsxParser,
+            Flit.Infrastructure.Documents.OtTariffs.OtTariffXlsxParser>();
+        services.AddSingleton<Flit.Admin.Application.Plataforma.OtTariff.IOtTariffXlsxTemplate,
+            Flit.Infrastructure.Documents.OtTariffs.OtTariffXlsxTemplate>();
+
+        // HU #15294 (Épica #15203) — filas vigentes, PATCH de TOTAL y lookup cotizable.
+        services.AddScoped<Flit.Admin.Domain.Plataforma.OtTariff.IOtTariffRowRepository,
+            Flit.Infrastructure.Persistence.Repositories.OtTariffRowRepository>();
+
+        // HU #15316 (Épica #15203) — cobros adicionales por organismo y año.
+        services.AddScoped<Flit.Admin.Domain.Plataforma.OtTariff.IOtAdditionalChargeRepository,
+            Flit.Infrastructure.Persistence.Repositories.OtAdditionalChargeRepository>();
+
+        // HU #15297 (Épica #15203) — servicio FLIT por compañía, tipo y año.
+        services.AddScoped<Flit.Admin.Domain.Plataforma.FlitService.ICompanyFlitServiceTariffRepository,
+            Flit.Infrastructure.Persistence.Repositories.CompanyFlitServiceTariffRepository>();
+
+        // HU #15298 (Épica #15203) — tramos de cilindraje y primas SOAT.
+        services.AddScoped<Flit.Admin.Domain.Plataforma.Soat.ISoatTariffRepository,
+            Flit.Infrastructure.Persistence.Repositories.SoatTariffRepository>();
+
         // HU #14071 (Feature J, Épica #14021) — tarifas del portal de Persona Natural (admin.persona_natural_tariffs).
         services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalTarifaRepository,
             Flit.Infrastructure.PersonaNatural.PersonaNaturalTarifaRepository>();
@@ -457,6 +489,21 @@ public static class AdminInfrastructureExtensions
         // B11 (HU #10659) — en traspaso el OT lo fija el RUNT: resuelve el OT habilitado de la
         // empresa por nombre (grants + catálogo) para poblar transit_office_id en el preflight.
         services.AddScoped<ITransitOfficeResolver, TransitOfficeResolver>();
+
+        // HU #15301 (Épica #15203) — tarifas y opciones del motor de cotización de compañía.
+        services.AddScoped<ICotizacionTarifas, Flit.Infrastructure.Cotizacion.CotizacionTarifas>();
+        services.AddScoped<ISimulacionCotizacionCatalogo, Flit.Infrastructure.Cotizacion.SimulacionCotizacionCatalogo>(); // HU #15310
+        services.AddScoped<ISimulacionCotizacionRastro, Flit.Infrastructure.Cotizacion.SimulacionCotizacionRastro>(); // HU #15310
+        services.AddScoped<Flit.Tramites.Domain.Repositories.IProcedureInstanceQuoteRepository, ProcedureInstanceQuoteRepository>(); // HU #15304
+        services.AddScoped<Flit.Tramites.Domain.Repositories.IProcedureInstanceQuoteReconciliationRepository, ProcedureInstanceQuoteReconciliationRepository>(); // HU #15312
+        var opcionesCotizacion = services.AddOptions<Flit.Tramites.Application.UseCases.Cotizacion.CotizacionOpciones>()
+            .Validate(o => o.Tiempos.Validos, "Cotizacion:Tiempos: cada tiempo debe ser mayor que 0 y menor que un minuto.")
+            .Validate(o => o.Limites.Validos, "Cotizacion:Limites: cada tope debe ser mayor que 0.")
+            .ValidateOnStart();
+        if (configuration is not null)
+            opcionesCotizacion.Bind(configuration.GetSection(Flit.Tramites.Application.UseCases.Cotizacion.CotizacionOpciones.SectionName));
+        services.AddSingleton(sp =>
+            sp.GetRequiredService<IOptions<Flit.Tramites.Application.UseCases.Cotizacion.CotizacionOpciones>>().Value);
 
         // Bug #13912 — DIVIPO + banderas Quipux de la secretaría destino (submit → preparado solo si integrado).
         services.AddScoped<ITransitOfficeQuipuxCanalReader, TransitOfficeQuipuxCanalReader>();

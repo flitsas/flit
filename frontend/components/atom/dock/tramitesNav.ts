@@ -134,6 +134,12 @@ export function tramitesNav(ctx: TramitesNavContext): NavCatalog {
       icon: iconoComo("ajustes"),
       children: [
         superAdmin("admin-tipos-tramite", "Tipos de trámites", "/admin/plataforma/tipos-tramite", iconoComo("tipos-tramite")),
+        // HU #15291 (Épica #15203) — catálogo canónico y mapeos del tarifario de compañía. Solo SuperAdmin; sin permiso nuevo.
+        superAdmin("admin-clases-tarifario", "Clases de tarifario", "/admin/plataforma/clases-tarifario", iconoComo("tipos-tramite")),
+        // HU #15300 (Épica #15203) — prima de renovación del SOAT y sus tramos. Solo SuperAdmin; sin permiso nuevo.
+        superAdmin("admin-tarifas-soat", "Tarifas SOAT", "/admin/plataforma/tarifas-soat", iconoComo("pesos")),
+        // HU #15311 (Épica #15203) — costo de un trámite sin crearlo. Solo SuperAdmin; sin permiso nuevo.
+        superAdmin("admin-simulador-cotizacion", "Simulador de cotización", "/admin/plataforma/simulador-cotizacion", iconoComo("pesos")),
         {
           key: "admin-confirmacion-runt",
           label: "Confirmación RUNT",

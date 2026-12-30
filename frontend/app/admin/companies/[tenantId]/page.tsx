@@ -21,6 +21,8 @@ import { CompanyMandatariosPanel } from "@/components/admin/companies/mandate-si
 import { CompanyUsersPanel } from "@/components/admin/companies/panels/CompanyUsersPanel";
 import { ComparendosTab } from "@/components/admin/companies/comparendos/ComparendosTab";
 import { ExternalIntegrationsPanel } from "@/components/admin/companies/external-integrations/ExternalIntegrationsPanel";
+import { FlitServiceTariffsPanel } from "@/components/admin/companies/flit-service/FlitServiceTariffsPanel";
+import { useAvisoSalida } from "@/components/admin/montos-anuales/useAvisoSalida";
 import { fetchCompany, fetchCompanyChildren, fetchTenantSettings, updateTenantSettings } from "@/lib/api/admin-companies";
 import type { TenantProduct } from "@/lib/api/platform";
 import { isHeadTenantType } from "@/lib/api/types";
@@ -60,6 +62,14 @@ function CompanyDetail() {
   const [pestana, setPestana] = useState("");
   const handleProductsChange = useCallback(
     (products: TenantProduct[]) => setTieneComparendos(products.some((p) => p.productCode === "comparendos" && p.enabled)),
+    [],
+  );
+
+  // HU #15299 — cambios sin guardar de la pestaña Servicio FLIT: salir de la ficha pregunta antes de perderlos.
+  const [servicioFlit, setServicioFlit] = useState({ pendientes: 0, guardando: false });
+  const { pedirSalida, modal: avisoSalida } = useAvisoSalida(servicioFlit);
+  const handleServicioFlit = useCallback(
+    (pendientes: number, guardando: boolean) => setServicioFlit({ pendientes, guardando }),
     [],
   );
 
@@ -227,7 +237,7 @@ function CompanyDetail() {
 
   return (
     <main className="app-bg flex min-h-screen flex-col gap-4 px-4 py-6 lg:px-6">
-      <button type="button" onClick={() => router.push(backHref)} className={ADMIN_BACK_LINK_CLS}>
+      <button type="button" onClick={() => pedirSalida(() => router.push(backHref))} className={ADMIN_BACK_LINK_CLS}>
         <Icono nombre="izquierda" className="h-3.5 w-3.5" /> {backLabel}
       </button>
 
@@ -260,7 +270,7 @@ function CompanyDetail() {
         >
           {settings && (
             <>
-              {isNew && pestana !== "comparendos" && (
+              {isNew && pestana !== "comparendos" && pestana !== "servicio-flit" && (
                 <div
                   className="mb-3 rounded-xl border px-3 py-2 text-xs"
                   style={{ borderColor: "var(--badge-warning-border)", background: "var(--badge-warning-bg)", color: "var(--badge-warning-fg)" }}
@@ -310,6 +320,17 @@ function CompanyDetail() {
                 }
                 // HU #14068 — integraciones externas de la compañía: solo SuperAdmin (la API también lo exige).
                 integracionesSlot={isSuperAdmin ? <ExternalIntegrationsPanel companyId={tenantId} /> : undefined}
+                // HU #15299 — servicio FLIT: solo SuperAdmin. La clave evita mostrar valores de otra compañía.
+                servicioFlitSlot={
+                  isSuperAdmin ? (
+                    <FlitServiceTariffsPanel
+                      key={tenantId}
+                      tenantId={tenantId}
+                      visible={pestana === "servicio-flit"}
+                      onEstado={handleServicioFlit}
+                    />
+                  ) : undefined
+                }
                 // HU #14768 — NITs y frecuencia de Comparendos: solo SuperAdmin y con el producto encendido.
                 comparendosSlot={isSuperAdmin && tieneComparendos ? <ComparendosTab tenantId={tenantId} /> : undefined}
                 onProductsChange={handleProductsChange}
@@ -339,7 +360,7 @@ function CompanyDetail() {
       </div>
 
       {showChildrenSection && company && !marcaBlancaHeadTabs && <CompanyChildrenSection company={company} />}
-
+      {avisoSalida}
     </main>
   );
 }

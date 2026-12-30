@@ -46,6 +46,265 @@ namespace Flit.Infrastructure.Migrations
                     b.ToView("v_active_network_domains", "admin");
                 });
 
+            modelBuilder.Entity("Flit.Admin.Domain.Plataforma.FlitService.CompanyFlitServiceTariff", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<long>("AmountCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("amount_cop");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<Guid>("ProcedureTypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("procedure_type_id");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<short>("TariffYear")
+                        .HasColumnType("smallint")
+                        .HasColumnName("tariff_year");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_company_flit_service_tariffs");
+
+                    b.HasIndex("ProcedureTypeId")
+                        .HasDatabaseName("ix_company_flit_service_tariffs_procedure_type");
+
+                    b.HasIndex("TariffYear")
+                        .HasDatabaseName("ix_company_flit_service_tariffs_year");
+
+                    b.HasIndex("TenantId", "TariffYear")
+                        .HasDatabaseName("ix_company_flit_service_tariffs_tenant_year");
+
+                    b.HasIndex("TenantId", "TariffYear", "ProcedureTypeId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_company_flit_service_tariffs_current")
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.ToTable("company_flit_service_tariffs", "admin", t =>
+                        {
+                            t.ExcludeFromMigrations();
+
+                            t.HasTrigger("tr_company_flit_service_tariffs_audit");
+
+                            t.HasTrigger("tr_company_flit_service_tariffs_row_version");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Admin.Domain.Plataforma.Soat.SoatDisplacementBand", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("ExternalRefs")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("external_refs")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<int?>("MaxCc")
+                        .HasColumnType("integer")
+                        .HasColumnName("max_cc");
+
+                    b.Property<int>("MinCc")
+                        .HasColumnType("integer")
+                        .HasColumnName("min_cc");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_soat_displacement_bands");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("uq_soat_displacement_bands_code");
+
+                    b.ToTable("soat_displacement_bands", "catalogs", t =>
+                        {
+                            t.ExcludeFromMigrations();
+
+                            t.HasTrigger("tr_soat_displacement_bands_audit");
+
+                            t.HasTrigger("tr_soat_displacement_bands_row_version");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Admin.Domain.Plataforma.Soat.SoatRenewalTariff", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<long>("AmountCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("amount_cop");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<Guid>("SoatDisplacementBandId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("soat_displacement_band_id");
+
+                    b.Property<short>("TariffYear")
+                        .HasColumnType("smallint")
+                        .HasColumnName("tariff_year");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<Guid>("VehicleTariffClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("vehicle_tariff_class_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_soat_renewal_tariffs");
+
+                    b.HasIndex("SoatDisplacementBandId")
+                        .HasDatabaseName("ix_soat_renewal_tariffs_band");
+
+                    b.HasIndex("TariffYear")
+                        .HasDatabaseName("ix_soat_renewal_tariffs_year");
+
+                    b.HasIndex("VehicleTariffClassId")
+                        .HasDatabaseName("ix_soat_renewal_tariffs_class");
+
+                    b.HasIndex("TariffYear", "VehicleTariffClassId", "SoatDisplacementBandId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_soat_renewal_tariffs_current")
+                        .HasFilter("deleted_at IS NULL");
+
+                    b.ToTable("soat_renewal_tariffs", "admin", t =>
+                        {
+                            t.ExcludeFromMigrations();
+
+                            t.HasTrigger("tr_soat_renewal_tariffs_audit");
+
+                            t.HasTrigger("tr_soat_renewal_tariffs_row_version");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.AiFailoverAlertRow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -828,6 +1087,59 @@ namespace Flit.Infrastructure.Migrations
                             t.HasTrigger("tr_company_personalized_documents_audit");
 
                             t.HasTrigger("tr_company_personalized_documents_row_version");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.CompanyTariffYear", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<short>("Year")
+                        .HasColumnType("smallint")
+                        .HasColumnName("year");
+
+                    b.HasKey("Id")
+                        .HasName("pk_company_tariff_years");
+
+                    b.HasAlternateKey("Year")
+                        .HasName("uq_company_tariff_years_year");
+
+                    b.ToTable("company_tariff_years", "admin", t =>
+                        {
+                            t.ExcludeFromMigrations();
+
+                            t.HasTrigger("tr_company_tariff_years_audit");
+
+                            t.HasTrigger("tr_company_tariff_years_row_version");
                         });
                 });
 
@@ -4160,6 +4472,154 @@ namespace Flit.Infrastructure.Migrations
                     b.ToTable("tenant_whitelist_users", "admin");
                 });
 
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.TransitOfficeAdditionalCharge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<long?>("AmountCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("amount_cop");
+
+                    b.Property<string>("Applies")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("applies");
+
+                    b.Property<string>("Concept")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("concept");
+
+                    b.Property<string>("ConceptNormalized")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("concept_normalized");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<Guid?>("ImportId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_id");
+
+                    b.Property<bool>("IsCurrent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_current");
+
+                    b.Property<string>("Observation")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("observation");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("import")
+                        .HasColumnName("origin");
+
+                    b.Property<string>("ProceduresText")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasDefaultValue("")
+                        .HasColumnName("procedures_text");
+
+                    b.Property<decimal?>("Rate")
+                        .HasColumnType("numeric(9,6)")
+                        .HasColumnName("rate");
+
+                    b.Property<DateTimeOffset?>("RetiredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retired_at");
+
+                    b.Property<Guid?>("RetiredBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("retired_by");
+
+                    b.Property<Guid?>("RetiredByImportId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("retired_by_import_id");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<short>("TariffYear")
+                        .HasColumnType("smallint")
+                        .HasColumnName("tariff_year");
+
+                    b.Property<Guid>("TransitOfficeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transit_office_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<string>("ValueType")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("value_type");
+
+                    b.Property<Guid?>("VehicleTariffClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("vehicle_tariff_class_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_transit_office_additional_charges");
+
+                    b.HasIndex("ImportId")
+                        .HasDatabaseName("ix_transit_office_additional_charges_import");
+
+                    b.HasIndex("RetiredByImportId")
+                        .HasDatabaseName("ix_transit_office_additional_charges_retired_by_import");
+
+                    b.HasIndex("TariffYear")
+                        .HasDatabaseName("ix_transit_office_additional_charges_year");
+
+                    b.HasIndex("VehicleTariffClassId")
+                        .HasDatabaseName("ix_transit_office_additional_charges_class");
+
+                    b.HasIndex("TransitOfficeId", "TariffYear")
+                        .HasDatabaseName("ix_transit_office_additional_charges_office_year");
+
+                    b.ToTable("transit_office_additional_charges", "admin", t =>
+                        {
+                            t.ExcludeFromMigrations();
+
+                            t.HasTrigger("tr_transit_office_additional_charges_audit");
+
+                            t.HasTrigger("tr_transit_office_additional_charges_row_version");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.TransitOfficeMandateConfigEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -4421,6 +4881,474 @@ namespace Flit.Infrastructure.Migrations
                         .HasDatabaseName("uq_transit_office_profiles_transit_office_id");
 
                     b.ToTable("transit_office_profiles", "admin");
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.TransitOfficeTariffImport", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<int?>("AdditionalChargeCount")
+                        .HasColumnType("integer")
+                        .HasColumnName("additional_charge_count");
+
+                    b.Property<string>("BaseFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("base_fingerprint");
+
+                    b.Property<DateTimeOffset?>("ConfirmedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("confirmed_at");
+
+                    b.Property<Guid?>("ConfirmedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("confirmed_by");
+
+                    b.Property<int>("ControlNoOkCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("control_no_ok_count");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("FileTaxFlag")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("file_tax_flag");
+
+                    b.Property<int>("InsertedCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("inserted_count");
+
+                    b.Property<int>("ManualRetiredCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("manual_retired_count");
+
+                    b.Property<int>("ManualUpdatedCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("manual_updated_count");
+
+                    b.Property<string>("PreviewNotices")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("preview_notices")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<int>("RetiredCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("retired_count");
+
+                    b.Property<int>("RowCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("row_count");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<int>("SinTipoActivoCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("sin_tipo_activo_count");
+
+                    b.Property<string>("SourceFilename")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source_filename");
+
+                    b.Property<string>("SourceFormat")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("single_sheet")
+                        .HasColumnName("source_format");
+
+                    b.Property<string>("SourceOfficeCode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("source_office_code");
+
+                    b.Property<string>("SourceTitle")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("source_title");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<short>("TariffYear")
+                        .HasColumnType("smallint")
+                        .HasColumnName("tariff_year");
+
+                    b.Property<int>("TipoNoReconocidoCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("tipo_no_reconocido_count");
+
+                    b.Property<Guid>("TransitOfficeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transit_office_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<int>("UpdatedCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("updated_count");
+
+                    b.Property<int>("VarianteCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("variante_count");
+
+                    b.HasKey("Id")
+                        .HasName("pk_transit_office_tariff_imports");
+
+                    b.HasIndex("TariffYear")
+                        .HasDatabaseName("ix_transit_office_tariff_imports_year");
+
+                    b.HasIndex("TransitOfficeId", "TariffYear", "CreatedAt")
+                        .HasDatabaseName("ix_transit_office_tariff_imports_office_year");
+
+                    b.ToTable("transit_office_tariff_imports", "admin", t =>
+                        {
+                            t.ExcludeFromMigrations();
+
+                            t.HasTrigger("tr_transit_office_tariff_imports_audit");
+
+                            t.HasTrigger("tr_transit_office_tariff_imports_row_version");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.TransitOfficeTariffRow", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<long?>("ConceptsSumCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("concepts_sum_cop");
+
+                    b.Property<string>("ControlStatus")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("character varying(30)")
+                        .HasColumnName("control_status");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<long?>("CuplCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cupl_cop");
+
+                    b.Property<string>("DocumentName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("document_name");
+
+                    b.Property<string>("FlitTypeRaw")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("flit_type_raw");
+
+                    b.Property<Guid?>("ImportId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("import_id");
+
+                    b.Property<bool>("IsCurrent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_current");
+
+                    b.Property<long?>("LicenseOrPlateCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("license_or_plate_cop");
+
+                    b.Property<long?>("MinistryRightsCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("ministry_rights_cop");
+
+                    b.Property<string>("Observation")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("observation");
+
+                    b.Property<long?>("OperationCardCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("operation_card_cop");
+
+                    b.Property<long?>("OrganismRightsCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("organism_rights_cop");
+
+                    b.Property<string>("Origin")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("import")
+                        .HasColumnName("origin");
+
+                    b.Property<long?>("PlateIssueCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("plate_issue_cop");
+
+                    b.Property<long?>("PlateSpeciesCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("plate_species_cop");
+
+                    b.Property<string>("ProcedureName")
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("procedure_name");
+
+                    b.Property<Guid?>("ProcedureTypeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("procedure_type_id");
+
+                    b.Property<long?>("ProvisionalPermitCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("provisional_permit_cop");
+
+                    b.Property<DateTimeOffset?>("RetiredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("retired_at");
+
+                    b.Property<Guid?>("RetiredBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("retired_by");
+
+                    b.Property<Guid?>("RetiredByImportId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("retired_by_import_id");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<long?>("RuntRightsCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("runt_rights_cop");
+
+                    b.Property<string>("SourcePage")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("source_page");
+
+                    b.Property<short>("TariffYear")
+                        .HasColumnType("smallint")
+                        .HasColumnName("tariff_year");
+
+                    b.Property<long?>("TaxiStickersCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("taxi_stickers_cop");
+
+                    b.Property<string>("TemplateProcedureCode")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("template_procedure_code");
+
+                    b.Property<long?>("TotalCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("total_cop");
+
+                    b.Property<Guid>("TransitOfficeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transit_office_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<string>("Variant")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasDefaultValue("")
+                        .HasColumnName("variant");
+
+                    b.Property<Guid>("VehicleTariffClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("vehicle_tariff_class_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_transit_office_tariff_rows");
+
+                    b.HasIndex("ImportId")
+                        .HasDatabaseName("ix_transit_office_tariff_rows_import");
+
+                    b.HasIndex("ProcedureTypeId")
+                        .HasDatabaseName("ix_transit_office_tariff_rows_procedure_type");
+
+                    b.HasIndex("RetiredByImportId")
+                        .HasDatabaseName("ix_transit_office_tariff_rows_retired_by_import");
+
+                    b.HasIndex("TariffYear")
+                        .HasDatabaseName("ix_transit_office_tariff_rows_year");
+
+                    b.HasIndex("TemplateProcedureCode")
+                        .HasDatabaseName("ix_transit_office_tariff_rows_template_code");
+
+                    b.HasIndex("VehicleTariffClassId")
+                        .HasDatabaseName("ix_transit_office_tariff_rows_class");
+
+                    b.HasIndex("TransitOfficeId", "TariffYear")
+                        .HasDatabaseName("ix_transit_office_tariff_rows_office_year");
+
+                    b.HasIndex("TariffYear", "TransitOfficeId", "ProcedureTypeId", "VehicleTariffClassId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_transit_office_tariff_rows_type_class_current")
+                        .HasFilter("is_current AND variant = '' AND procedure_type_id IS NOT NULL");
+
+                    b.HasIndex("TariffYear", "TransitOfficeId", "TemplateProcedureCode", "Variant", "VehicleTariffClassId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_transit_office_tariff_rows_grain_current")
+                        .HasFilter("is_current");
+
+                    b.ToTable("transit_office_tariff_rows", "admin", t =>
+                        {
+                            t.ExcludeFromMigrations();
+
+                            t.HasTrigger("tr_transit_office_tariff_rows_audit");
+
+                            t.HasTrigger("tr_transit_office_tariff_rows_row_version");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.TransitOfficeYearSettings", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<bool>("ChargesTaxOrSemaforizacion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("charges_tax_or_semaforizacion");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<short>("TariffYear")
+                        .HasColumnType("smallint")
+                        .HasColumnName("tariff_year");
+
+                    b.Property<Guid>("TransitOfficeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transit_office_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_transit_office_year_settings");
+
+                    b.HasIndex("TariffYear")
+                        .HasDatabaseName("ix_transit_office_year_settings_year");
+
+                    b.HasIndex("TransitOfficeId")
+                        .HasDatabaseName("ix_transit_office_year_settings_office");
+
+                    b.HasIndex("TariffYear", "TransitOfficeId")
+                        .IsUnique()
+                        .HasDatabaseName("uq_transit_office_year_settings");
+
+                    b.ToTable("transit_office_year_settings", "admin", t =>
+                        {
+                            t.ExcludeFromMigrations();
+
+                            t.HasTrigger("tr_transit_office_year_settings_audit");
+
+                            t.HasTrigger("tr_transit_office_year_settings_row_version");
+                        });
                 });
 
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.UserUiPreferenceEntity", b =>
@@ -4964,6 +5892,77 @@ namespace Flit.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Catalogs.OtTariffProcedureCode", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("ExternalRefs")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("external_refs")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_ot_tariff_procedure_codes");
+
+                    b.HasAlternateKey("Code")
+                        .HasName("uq_ot_tariff_procedure_codes_code");
+
+                    b.ToTable("ot_tariff_procedure_codes", "catalogs", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Catalogs.RejectionReason", b =>
                 {
                     b.Property<Guid>("Id")
@@ -5024,6 +6023,79 @@ namespace Flit.Infrastructure.Migrations
                         .HasDatabaseName("uq_rejection_reasons_code");
 
                     b.ToTable("rejection_reasons", "catalogs", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Catalogs.RuntVehicleClassMap", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("ExternalRefs")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("external_refs")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("RuntClassNormalized")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("runt_class_normalized");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<Guid>("VehicleTariffClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("vehicle_tariff_class_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_runt_vehicle_class_maps");
+
+                    b.HasIndex("RuntClassNormalized")
+                        .IsUnique()
+                        .HasDatabaseName("uq_runt_vehicle_class_maps_runt");
+
+                    b.HasIndex("VehicleTariffClassId")
+                        .HasDatabaseName("ix_runt_vehicle_class_maps_class");
+
+                    b.ToTable("runt_vehicle_class_maps", "catalogs", t =>
                         {
                             t.ExcludeFromMigrations();
                         });
@@ -5105,6 +6177,86 @@ namespace Flit.Infrastructure.Migrations
                         .HasFilter("divipo_code IS NOT NULL");
 
                     b.ToTable("transit_offices", "catalogs");
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Catalogs.TransitOfficeVehicleClassMap", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("ExternalRefs")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("external_refs")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("OtClassNormalized")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("ot_class_normalized");
+
+                    b.Property<Guid>("TransitOfficeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transit_office_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<Guid>("VehicleTariffClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("vehicle_tariff_class_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_transit_office_vehicle_class_maps");
+
+                    b.HasIndex("TransitOfficeId")
+                        .HasDatabaseName("ix_transit_office_vehicle_class_maps_office");
+
+                    b.HasIndex("VehicleTariffClassId")
+                        .HasDatabaseName("ix_transit_office_vehicle_class_maps_class");
+
+                    b.HasIndex("TransitOfficeId", "OtClassNormalized")
+                        .IsUnique()
+                        .HasDatabaseName("uq_transit_office_vehicle_class_maps");
+
+                    b.ToTable("transit_office_vehicle_class_maps", "catalogs", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
                 });
 
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Catalogs.VehicleBodywork", b =>
@@ -5337,6 +6489,78 @@ namespace Flit.Infrastructure.Migrations
                         .HasFilter("deleted_at IS NULL AND is_active = true");
 
                     b.ToTable("vehicle_service_types", "catalogs");
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Catalogs.VehicleTariffClass", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("code");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<Guid?>("DeletedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("deleted_by");
+
+                    b.Property<string>("ExternalRefs")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("external_refs")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_vehicle_tariff_classes");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("uq_vehicle_tariff_classes_code");
+
+                    b.ToTable("vehicle_tariff_classes", "catalogs", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
                 });
 
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Identity.HierarchySwitch", b =>
@@ -12665,6 +13889,447 @@ namespace Flit.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceQuote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<long?>("AppraisalCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("appraisal_cop");
+
+                    b.Property<bool>("ChargesTaxOrSemaforizacion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("charges_tax_or_semaforizacion");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<DateTimeOffset?>("FrozenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("frozen_at");
+
+                    b.Property<string>("InputsFingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("inputs_fingerprint");
+
+                    b.Property<bool>("IsCurrent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_current");
+
+                    b.Property<long?>("OrganismAmountCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("organism_amount_cop");
+
+                    b.Property<Guid>("ProcedureInstanceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("procedure_instance_id");
+
+                    b.Property<DateTimeOffset>("QuotedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("quoted_at");
+
+                    b.Property<Guid?>("QuotedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quoted_by");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("RuntClass")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("runt_class");
+
+                    b.Property<bool>("SaleBelowAppraisal")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("sale_below_appraisal");
+
+                    b.Property<long?>("SaleCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sale_cop");
+
+                    b.Property<short>("TariffYear")
+                        .HasColumnType("smallint")
+                        .HasColumnName("tariff_year");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<long>("TotalCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("total_cop");
+
+                    b.Property<Guid?>("TransitOfficeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("transit_office_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<Guid?>("VehicleTariffClassId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("vehicle_tariff_class_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_procedure_instance_quotes");
+
+                    b.HasIndex("TariffYear")
+                        .HasDatabaseName("ix_procedure_instance_quotes_year");
+
+                    b.HasIndex("TransitOfficeId")
+                        .HasDatabaseName("ix_procedure_instance_quotes_office");
+
+                    b.HasIndex("VehicleTariffClassId")
+                        .HasDatabaseName("ix_procedure_instance_quotes_class");
+
+                    b.HasIndex("TenantId", "ProcedureInstanceId", "QuotedAt")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_procedure_instance_quotes_tenant_instance");
+
+                    b.HasIndex(new[] { "ProcedureInstanceId" }, "ix_procedure_instance_quotes_instance")
+                        .HasDatabaseName("ix_procedure_instance_quotes_instance");
+
+                    b.HasIndex(new[] { "ProcedureInstanceId" }, "uq_procedure_instance_quotes_current")
+                        .IsUnique()
+                        .HasDatabaseName("uq_procedure_instance_quotes_current")
+                        .HasFilter("is_current");
+
+                    b.ToTable("procedure_instance_quotes", "tramites", t =>
+                        {
+                            t.ExcludeFromMigrations();
+
+                            t.HasTrigger("tr_procedure_instance_quotes_audit");
+
+                            t.HasTrigger("tr_procedure_instance_quotes_row_version");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceQuoteFine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<long?>("AmountCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("amount_cop");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("DocumentNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("document_number");
+
+                    b.Property<string>("DocumentType")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("document_type");
+
+                    b.Property<string>("FineNumber")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("fine_number");
+
+                    b.Property<Guid>("QuoteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quote_id");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<string>("SourceKind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("source_kind");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_procedure_instance_quote_fines");
+
+                    b.HasIndex("QuoteId")
+                        .HasDatabaseName("ix_procedure_instance_quote_fines_quote");
+
+                    b.HasIndex("TenantId", "QuoteId")
+                        .HasDatabaseName("ix_procedure_instance_quote_fines_tenant_quote");
+
+                    b.ToTable("procedure_instance_quote_fines", "tramites", t =>
+                        {
+                            t.ExcludeFromMigrations();
+
+                            t.HasTrigger("tr_procedure_instance_quote_fines_row_version");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceQuoteLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<long?>("AmountCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("amount_cop");
+
+                    b.Property<string>("Concept")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("concept");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<string>("Detail")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("detail")
+                        .HasDefaultValueSql("'{}'::jsonb");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("label");
+
+                    b.Property<Guid>("QuoteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quote_id");
+
+                    b.Property<string>("ReasonCode")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("reason_code");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<short>("SortOrder")
+                        .HasColumnType("smallint")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("SourceRef")
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("source_ref");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.Property<string>("Warning")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("warning");
+
+                    b.HasKey("Id")
+                        .HasName("pk_procedure_instance_quote_lines");
+
+                    b.HasIndex("QuoteId")
+                        .HasDatabaseName("ix_procedure_instance_quote_lines_quote");
+
+                    b.HasIndex("QuoteId", "Concept")
+                        .IsUnique()
+                        .HasDatabaseName("uq_procedure_instance_quote_lines_concept");
+
+                    b.HasIndex("TenantId", "QuoteId")
+                        .HasDatabaseName("ix_procedure_instance_quote_lines_tenant_quote");
+
+                    b.ToTable("procedure_instance_quote_lines", "tramites", t =>
+                        {
+                            t.ExcludeFromMigrations();
+
+                            t.HasTrigger("tr_procedure_instance_quote_lines_audit");
+
+                            t.HasTrigger("tr_procedure_instance_quote_lines_row_version");
+                        });
+                });
+
+            modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceQuoteReconciliation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid?>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<long>("DifferenceCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("difference_cop");
+
+                    b.Property<long>("InvoiceAmountCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("invoice_amount_cop");
+
+                    b.Property<bool>("IsCurrent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_current");
+
+                    b.Property<Guid>("ProcedureInstanceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("procedure_instance_id");
+
+                    b.Property<Guid>("QuoteId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quote_id");
+
+                    b.Property<long>("QuotedOrganismAmountCop")
+                        .HasColumnType("bigint")
+                        .HasColumnName("quoted_organism_amount_cop");
+
+                    b.Property<DateTimeOffset>("ReconciledAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reconciled_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("ReconciledBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reconciled_by");
+
+                    b.Property<long>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("row_version");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("UpdatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_procedure_instance_quote_reconciliations");
+
+                    b.HasIndex("QuoteId")
+                        .HasDatabaseName("ix_procedure_instance_quote_reconciliations_quote");
+
+                    b.HasIndex("TenantId", "ProcedureInstanceId", "ReconciledAt")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_procedure_instance_quote_reconciliations_tenant_instance");
+
+                    b.HasIndex(new[] { "ProcedureInstanceId" }, "ix_procedure_instance_quote_reconciliations_instance")
+                        .HasDatabaseName("ix_procedure_instance_quote_reconciliations_instance");
+
+                    b.HasIndex(new[] { "ProcedureInstanceId" }, "uq_procedure_instance_quote_reconciliations_current")
+                        .IsUnique()
+                        .HasDatabaseName("uq_procedure_instance_quote_reconciliations_current")
+                        .HasFilter("is_current");
+
+                    b.ToTable("procedure_instance_quote_reconciliations", "tramites", t =>
+                        {
+                            t.ExcludeFromMigrations();
+
+                            t.HasTrigger("tr_procedure_instance_quote_reconciliations_audit");
+
+                            t.HasTrigger("tr_procedure_instance_quote_reconciliations_immutable");
+
+                            t.HasTrigger("tr_procedure_instance_quote_reconciliations_row_version");
+                        });
+                });
+
             modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceRejectionReason", b =>
                 {
                     b.Property<Guid>("Id")
@@ -14555,6 +16220,49 @@ namespace Flit.Infrastructure.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Flit.Admin.Domain.Plataforma.FlitService.CompanyFlitServiceTariff", b =>
+                {
+                    b.HasOne("Flit.Tramites.Domain.Entities.ProcedureType", null)
+                        .WithMany()
+                        .HasForeignKey("ProcedureTypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_company_flit_service_tariffs_procedure_types");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Admin.CompanyTariffYear", null)
+                        .WithMany()
+                        .HasForeignKey("TariffYear")
+                        .HasPrincipalKey("Year")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_company_flit_service_tariffs_years");
+                });
+
+            modelBuilder.Entity("Flit.Admin.Domain.Plataforma.Soat.SoatRenewalTariff", b =>
+                {
+                    b.HasOne("Flit.Admin.Domain.Plataforma.Soat.SoatDisplacementBand", null)
+                        .WithMany()
+                        .HasForeignKey("SoatDisplacementBandId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_soat_renewal_tariffs_bands");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Admin.CompanyTariffYear", null)
+                        .WithMany()
+                        .HasForeignKey("TariffYear")
+                        .HasPrincipalKey("Year")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_soat_renewal_tariffs_years");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Catalogs.VehicleTariffClass", null)
+                        .WithMany()
+                        .HasForeignKey("VehicleTariffClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_soat_renewal_tariffs_classes");
+                });
+
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.CompanyDeedCompanyEntity", b =>
                 {
                     b.HasOne("Flit.Infrastructure.Persistence.Entities.Admin.CompanyDeedEntity", null)
@@ -14702,6 +16410,129 @@ namespace Flit.Infrastructure.Migrations
                         .HasConstraintName("fk_signature_vault_mandate_signers");
                 });
 
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.TransitOfficeAdditionalCharge", b =>
+                {
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Admin.TransitOfficeTariffImport", null)
+                        .WithMany()
+                        .HasForeignKey("ImportId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_transit_office_additional_charges_imports");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Admin.TransitOfficeTariffImport", null)
+                        .WithMany()
+                        .HasForeignKey("RetiredByImportId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_transit_office_additional_charges_retired_by_import");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Admin.CompanyTariffYear", null)
+                        .WithMany()
+                        .HasForeignKey("TariffYear")
+                        .HasPrincipalKey("Year")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transit_office_additional_charges_years");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Catalogs.TransitOffice", null)
+                        .WithMany()
+                        .HasForeignKey("TransitOfficeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transit_office_additional_charges_transit_offices");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Catalogs.VehicleTariffClass", null)
+                        .WithMany()
+                        .HasForeignKey("VehicleTariffClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_transit_office_additional_charges_classes");
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.TransitOfficeTariffImport", b =>
+                {
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Admin.CompanyTariffYear", null)
+                        .WithMany()
+                        .HasForeignKey("TariffYear")
+                        .HasPrincipalKey("Year")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transit_office_tariff_imports_years");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Catalogs.TransitOffice", null)
+                        .WithMany()
+                        .HasForeignKey("TransitOfficeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transit_office_tariff_imports_transit_offices");
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.TransitOfficeTariffRow", b =>
+                {
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Admin.TransitOfficeTariffImport", null)
+                        .WithMany()
+                        .HasForeignKey("ImportId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_transit_office_tariff_rows_imports");
+
+                    b.HasOne("Flit.Tramites.Domain.Entities.ProcedureType", null)
+                        .WithMany()
+                        .HasForeignKey("ProcedureTypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_transit_office_tariff_rows_procedure_types");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Admin.TransitOfficeTariffImport", null)
+                        .WithMany()
+                        .HasForeignKey("RetiredByImportId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_transit_office_tariff_rows_retired_by_import");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Admin.CompanyTariffYear", null)
+                        .WithMany()
+                        .HasForeignKey("TariffYear")
+                        .HasPrincipalKey("Year")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transit_office_tariff_rows_years");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Catalogs.OtTariffProcedureCode", null)
+                        .WithMany()
+                        .HasForeignKey("TemplateProcedureCode")
+                        .HasPrincipalKey("Code")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transit_office_tariff_rows_template_codes");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Catalogs.TransitOffice", null)
+                        .WithMany()
+                        .HasForeignKey("TransitOfficeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transit_office_tariff_rows_transit_offices");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Catalogs.VehicleTariffClass", null)
+                        .WithMany()
+                        .HasForeignKey("VehicleTariffClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transit_office_tariff_rows_classes");
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Admin.TransitOfficeYearSettings", b =>
+                {
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Admin.CompanyTariffYear", null)
+                        .WithMany()
+                        .HasForeignKey("TariffYear")
+                        .HasPrincipalKey("Year")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transit_office_year_settings_years");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Catalogs.TransitOffice", null)
+                        .WithMany()
+                        .HasForeignKey("TransitOfficeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transit_office_year_settings_transit_offices");
+                });
+
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Analytics.AlertEvent", b =>
                 {
                     b.HasOne("Flit.Infrastructure.Persistence.Entities.Analytics.AlertRule", null)
@@ -14710,6 +16541,39 @@ namespace Flit.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_alert_events_alert_rules");
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Catalogs.RuntVehicleClassMap", b =>
+                {
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Catalogs.VehicleTariffClass", "VehicleTariffClass")
+                        .WithMany()
+                        .HasForeignKey("VehicleTariffClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_runt_vehicle_class_maps_vehicle_tariff_classes");
+
+                    b.Navigation("VehicleTariffClass");
+                });
+
+            modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Catalogs.TransitOfficeVehicleClassMap", b =>
+                {
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Catalogs.TransitOffice", "TransitOffice")
+                        .WithMany()
+                        .HasForeignKey("TransitOfficeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transit_office_vehicle_class_maps_transit_offices");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Catalogs.VehicleTariffClass", "VehicleTariffClass")
+                        .WithMany()
+                        .HasForeignKey("VehicleTariffClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_transit_office_vehicle_class_maps_vehicle_tariff_classes");
+
+                    b.Navigation("TransitOffice");
+
+                    b.Navigation("VehicleTariffClass");
                 });
 
             modelBuilder.Entity("Flit.Infrastructure.Persistence.Entities.Identity.Tenant", b =>
@@ -15157,6 +17021,65 @@ namespace Flit.Infrastructure.Migrations
                     b.Navigation("ProcedureInstance");
                 });
 
+            modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceQuote", b =>
+                {
+                    b.HasOne("Flit.Tramites.Domain.Entities.ProcedureInstance", null)
+                        .WithMany()
+                        .HasForeignKey("ProcedureInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_procedure_instance_quotes_instances");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Catalogs.TransitOffice", null)
+                        .WithMany()
+                        .HasForeignKey("TransitOfficeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_procedure_instance_quotes_transit_offices");
+
+                    b.HasOne("Flit.Infrastructure.Persistence.Entities.Catalogs.VehicleTariffClass", null)
+                        .WithMany()
+                        .HasForeignKey("VehicleTariffClassId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_procedure_instance_quotes_classes");
+                });
+
+            modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceQuoteFine", b =>
+                {
+                    b.HasOne("Flit.Tramites.Domain.Entities.ProcedureInstanceQuote", null)
+                        .WithMany("Fines")
+                        .HasForeignKey("QuoteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_procedure_instance_quote_fines_quotes");
+                });
+
+            modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceQuoteLine", b =>
+                {
+                    b.HasOne("Flit.Tramites.Domain.Entities.ProcedureInstanceQuote", null)
+                        .WithMany("Lines")
+                        .HasForeignKey("QuoteId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_procedure_instance_quote_lines_quotes");
+                });
+
+            modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceQuoteReconciliation", b =>
+                {
+                    b.HasOne("Flit.Tramites.Domain.Entities.ProcedureInstance", null)
+                        .WithMany()
+                        .HasForeignKey("ProcedureInstanceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_procedure_instance_quote_reconciliations_instances");
+
+                    b.HasOne("Flit.Tramites.Domain.Entities.ProcedureInstanceQuote", null)
+                        .WithMany()
+                        .HasForeignKey("QuoteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_procedure_instance_quote_reconciliations_quotes");
+                });
+
             modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceRejectionReason", b =>
                 {
                     b.HasOne("Flit.Tramites.Domain.Entities.ProcedureInstance", null)
@@ -15289,6 +17212,13 @@ namespace Flit.Infrastructure.Migrations
                     b.Navigation("Signatures");
 
                     b.Navigation("StatusHistory");
+                });
+
+            modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureInstanceQuote", b =>
+                {
+                    b.Navigation("Fines");
+
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("Flit.Tramites.Domain.Entities.ProcedureSection", b =>
