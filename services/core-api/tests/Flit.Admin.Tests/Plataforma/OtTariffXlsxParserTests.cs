@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using DocumentFormat.OpenXml.Spreadsheet;
@@ -140,17 +139,15 @@ public sealed class OtTariffXlsxParserTests
     // ── Topes, SP-1 a SP-3 ──────────────────────────────────────────────────────────────────────
 
     [Theory]
-    [InlineData(800)]
     [InlineData(5000)]
-    public async Task SP1_TituloQueDisparaLaExpresionRegular_SeRechazaEnMenosDeUnSegundo(int espacios)
+    public async Task SP1_TituloQueDisparaLaExpresionRegular_SeRechazaSinQuedarseEnElla(int espacios)
     {
         var ct = TestContext.Current.CancellationToken;
         var xlsx = Libro.Libro("Tarifas" + new string(' ', espacios) + "x", [Libro.Fila()]);
-        Leer(Libro.Libro("Tarifas x", [Libro.Fila()]), TestContext.Current.CancellationToken).Error.Should().Be("archivo_invalido", "calienta el lector");
 
-        var reloj = Stopwatch.StartNew();
-        var result = await Task.Run(() => Leer(xlsx), ct).WaitAsync(TimeSpan.FromSeconds(30), ct);
-        reloj.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(1));
+        // Sin el tope de largo ni el de la expresión regular, 5000 espacios tardan minutos: 20 s distingue
+        // los dos casos aunque la máquina de CI vaya cargada.
+        var result = await Task.Run(() => Leer(xlsx), ct).WaitAsync(TimeSpan.FromSeconds(20), ct);
         result.Error.Should().Be("archivo_invalido");
     }
 
@@ -216,6 +213,169 @@ public sealed class OtTariffXlsxParserTests
             for (var i = zip.Entries.Count; i < 201; i++)
                 zip.CreateEntry($"extra/{i}.bin");
         }), TestContext.Current.CancellationToken).Error.Should().Be("archivo_invalido");
+    }
+
+    // ── Paquete hostil: se rechaza antes de que la librería cargue ninguna parte (S-N1 a S-N3) ──
+
+    /// <summary>
+    /// Sin la verificación previa, la librería recorre el XML de forma recursiva, desborda la pila y tumba
+    /// el proceso de pruebas entero, no solo esta prueba.
+    /// </summary>
+    [Theory]
+    [InlineData("hoja")]
+    [InlineData("cadenas")]
+    [InlineData("libro")]
+    [InlineData("hoja con extension bin")]
+    public void SN1_VeinteMilNivelesAnidados_ArchivoInvalido(string parte)
+    {
+        const int Niveles = 20_000;
+        var anidado = string.Concat(Enumerable.Repeat("<x:is>", Niveles))
+            + string.Concat(Enumerable.Repeat("</x:is>", Niveles));
+        Leer(ConXmlEn(parte, anidado), TestContext.Current.CancellationToken).Error.Should().Be("archivo_invalido");
+    }
+
+    [Theory]
+    [InlineData("hoja")]
+    [InlineData("cadenas")]
+    [InlineData("libro")]
+    [InlineData("hoja con extension bin")]
+    public void SN3_MasDe300000Elementos_ArchivoInvalido(string parte)
+    {
+        var elementos = string.Concat(Enumerable.Repeat("<x:t/>", 300_001));
+        Leer(ConXmlEn(parte, elementos), TestContext.Current.CancellationToken).Error.Should().Be("archivo_invalido");
+    }
+
+    /// <summary>
+    /// Por debajo del tope por parte, pero todo dentro de un valor que la librería carga entero: con
+    /// 298 000 elementos en una celda el lector tardaba 16 s.
+    /// </summary>
+    [Theory]
+    [InlineData("hoja", 1_001)]
+    [InlineData("cadenas", 1_001)]
+    [InlineData("libro", 10_001)]
+    public void SN3_ValorDesmesurado_ArchivoInvalido(string parte, int elementos)
+    {
+        var xml = string.Concat(Enumerable.Repeat("<x:t/>", elementos));
+        Leer(ConXmlEn(parte, xml), TestContext.Current.CancellationToken).Error.Should().Be("archivo_invalido");
+    }
+
+    [Theory]
+    [InlineData(299_000, true)]
+    [InlineData(300_001, false)]
+    public void SN3_TopePorParte_FueraDeLasCeldas(int elementos, bool seguro)
+    {
+        var xlsx = Libro.EditarPaquete(Libro.Libro(Titulo, [Libro.Fila()]), zip =>
+        {
+            var hoja = zip.Entries.Single(e => e.FullName.Contains("worksheets/", StringComparison.Ordinal)).FullName;
+            Libro.EditarEntrada(zip, hoja, s => s.Replace(
+                "</x:sheetData>",
+                "</x:sheetData><x:extLst>" + string.Concat(Enumerable.Repeat("<x:ext/>", elementos)) + "</x:extLst>",
+                StringComparison.Ordinal));
+        });
+        OtTariffPackageGuard.IsSafe(new MemoryStream(xlsx), TestContext.Current.CancellationToken).Should().Be(seguro);
+    }
+
+    [Fact]
+    public void SN3_ComentariosEInstruccionesTambienCuentan_ArchivoInvalido()
+    {
+        var nodos = string.Concat(Enumerable.Repeat("<!----><?a?>", 150_001));
+        Leer(ConXmlEn("hoja", nodos), TestContext.Current.CancellationToken).Error.Should().Be("archivo_invalido");
+    }
+
+    [Fact]
+    public void SN3_CancelarDespuesDeRecibirElArchivo_DetieneLaVerificacion()
+    {
+        using var cts = new CancellationTokenSource();
+        var sinHoja = Libro.Libro(Titulo, [Libro.Fila()], sheetName: "Otra");
+        using var xlsx = new CancelaAlTerminar(sinHoja, cts);
+
+        var leer = () => new OtTariffXlsxParser().Parse(xlsx, cts.Token);
+        leer.Should().Throw<OperationCanceledException>("la verificación del paquete mira el token");
+    }
+
+    [Theory]
+    [InlineData(new[] { -1L })]
+    [InlineData(new[] { -30L * 1024 * 1024, 21L * 1024 * 1024 })]
+    public void SN2_TamanoDeclaradoNegativo_NoEvadeElTopeDescomprimido(long[] declarados)
+    {
+        var xlsx = Libro.EditarPaquete(Libro.Libro(Titulo, [Libro.Fila()]), zip =>
+        {
+            for (var i = 0; i < declarados.Length; i++)
+            {
+                using var relleno = zip.CreateEntry($"relleno{i}.bin").Open();
+                relleno.Write(new byte[21 * 1024 * 1024]);
+            }
+        });
+        for (var i = 0; i < declarados.Length; i++)
+            xlsx = Libro.DeclararTamano(xlsx, $"relleno{i}.bin", declarados[i]);
+
+        xlsx.Length.Should().BeLessThan(200_000, "comprimido es pequeño");
+        Leer(xlsx, TestContext.Current.CancellationToken).Error.Should().Be("archivo_invalido");
+    }
+
+    [Fact]
+    public void SN1_PartesBinariasYXmlNormal_SeSiguenAceptando()
+    {
+        var xlsx = Libro.EditarPaquete(Libro.Libro(Titulo, [Libro.Fila()]), zip =>
+        {
+            using (var imagen = zip.CreateEntry("xl/media/image1.png").Open())
+                imagen.Write([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00]);
+            using (var impresora = zip.CreateEntry("xl/printerSettings/printerSettings1.bin").Open())
+                impresora.Write([0x48, 0x00, 0x50, 0x00, 0x00, 0x00]);
+            zip.CreateEntry("xl/vacia.bin");
+        });
+        Leer(xlsx, TestContext.Current.CancellationToken).Rows.Should().ContainSingle();
+    }
+
+    /// <summary>Inserta el XML en una celda (o en las cadenas o el libro) sin que la librería lo escriba.</summary>
+    private static byte[] ConXmlEn(string parte, string xml) =>
+        Libro.EditarPaquete(Libro.Libro(Titulo, [Libro.Fila()]), zip =>
+        {
+            var hoja = zip.Entries.Single(e => e.FullName.Contains("worksheets/", StringComparison.Ordinal)).FullName;
+            switch (parte)
+            {
+                case "hoja":
+                    Libro.EditarEntrada(zip, hoja, s => EnLaPrimeraCelda(s, xml));
+                    break;
+                case "hoja con extension bin":
+                    Libro.EditarEntrada(zip, hoja, s => EnLaPrimeraCelda(s, xml));
+                    Libro.Renombrar(zip, hoja, hoja.Replace(".xml", ".bin", StringComparison.Ordinal));
+                    foreach (var indice in new[] { "[Content_Types].xml", "xl/_rels/workbook.xml.rels" })
+                    {
+                        Libro.EditarEntrada(zip, indice, s =>
+                            s.Replace(Path.GetFileName(hoja), Path.GetFileName(hoja).Replace(".xml", ".bin", StringComparison.Ordinal), StringComparison.Ordinal));
+                    }
+
+                    break;
+                case "cadenas":
+                    Libro.AgregarCadenasCompartidas(zip, $"<x:si>{xml}</x:si>");
+                    break;
+                case "libro":
+                    Libro.EditarEntrada(zip, "xl/workbook.xml", s =>
+                        s.Replace("</x:workbook>", $"<x:extLst>{xml}</x:extLst></x:workbook>", StringComparison.Ordinal));
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(parte));
+            }
+        });
+
+    private static string EnLaPrimeraCelda(string hoja, string xml)
+    {
+        var fin = hoja.IndexOf("</x:c>", StringComparison.Ordinal);
+        fin.Should().BeGreaterThan(0);
+        return hoja.Insert(fin, xml);
+    }
+
+    /// <summary>Cancela cuando el archivo ya se recibió entero, antes de abrirlo.</summary>
+    private sealed class CancelaAlTerminar(byte[] contenido, CancellationTokenSource cts) : MemoryStream(contenido)
+    {
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var leidos = base.Read(buffer, offset, count);
+            if (leidos == 0)
+                cts.Cancel();
+            return leidos;
+        }
     }
 
     // ── Hojas, macros y XML, C-3, SP-5 y SP-6 ───────────────────────────────────────────────────

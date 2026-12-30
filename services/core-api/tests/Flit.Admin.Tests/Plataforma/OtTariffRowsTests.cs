@@ -41,9 +41,10 @@ public sealed class OtTariffRowsTests : IClassFixture<WebApplicationFactory<Prog
     {
         var ct = TestContext.Current.CancellationToken;
         await using var db = await OpenDbAsync(ct);
-        using var client = SuperAdminClient();
+        var captura = new CapturaSql();
+        await using var factory = CotizacionTestSupport.ConInterceptores(_factory, captura);
+        using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
         var fixture = await ArrangeOfficeAsync(db, ct);
-        var pnBefore = await ScalarAsync<long>(db, "SELECT COUNT(*) FROM admin.persona_natural_tariffs", ct);
 
         try
         {
@@ -93,8 +94,8 @@ public sealed class OtTariffRowsTests : IClassFixture<WebApplicationFactory<Prog
             items.Should().Contain(e =>
                 e.GetProperty("variant").GetString() == "Bloque 1 del PDF");
 
-            (await ScalarAsync<long>(db, "SELECT COUNT(*) FROM admin.persona_natural_tariffs", ct))
-                .Should().Be(pnBefore);
+            captura.Sql.Should().Contain(q => q.Contains("transit_office_tariff_rows", StringComparison.Ordinal));
+            captura.Sql.Should().NotContain(q => q.Contains("persona_natural_tariffs", StringComparison.Ordinal));
         }
         finally
         {
