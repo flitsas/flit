@@ -79,3 +79,28 @@ test("HU15318 cobro repetido, conflicto entre dos sesiones y aviso antes de que 
   expect((await confirmar(p)).status).toBe(200);
   await expect(p.getByRole("table", { name: /Cobros adicionales/ })).toContainText("20.000");
 });
+
+test("HU15318 entrar con Tab al valor de un cobro y escribir lo reemplaza, en pesos y en porcentaje", async ({ paginaComo }) => {
+  const base = `${rutaTarifario(OT.id, ANIO)}/additional-charges`;
+  const datos = { applies: "SI", proceduresText: "Todos", vehicleTariffClassId: null, observation: null };
+  for (const cobro of [{ concept: "Con Tab fijo", valueType: "FIJO", amountCop: 10_000, rate: null }, { concept: "Con Tab porcentaje", valueType: "PORCENTAJE_AVALUO", amountCop: null, rate: 0.015 }])
+    expect((await llamar("superA", "POST", base, { ...datos, ...cobro })).status).toBe(201);
+  const p = await paginaComo("superA");
+  await abrirTarifario(p, OT.id, ANIO);
+  const d = p.getByRole("dialog");
+  for (const [concepto, etiqueta, antes, escrito, espera] of [
+    ["Con Tab fijo", "Valor (pesos)", /10\.000/, "25000", { amountCop: 25_000, rate: null }],
+    ["Con Tab porcentaje", "Porcentaje del avalúo (%)", /1,5/, "2,5", { amountCop: null, rate: 0.025 }],
+  ] as const) {
+    await p.getByRole("table", { name: /Cobros adicionales/ }).getByRole("button", { name: new RegExp(`^Editar cobro.*${concepto}`) }).click();
+    await d.getByLabel("Tipo de valor").focus();
+    await expect(d.getByLabel(etiqueta)).toHaveValue(antes);
+    await p.keyboard.press("Tab");
+    await expect(d.getByLabel(etiqueta)).toBeFocused();
+    await p.keyboard.type(escrito);
+    const r = await conPeticion(p, "PUT", /additional-charges\//, () => p.keyboard.press("Enter"));
+    expect(r.status, JSON.stringify(r)).toBe(200);
+    expect(r.enviado).toMatchObject(espera);
+    await expect(d).toHaveCount(0);
+  }
+});
