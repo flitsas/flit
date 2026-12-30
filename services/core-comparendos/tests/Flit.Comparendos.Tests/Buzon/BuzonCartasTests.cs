@@ -151,6 +151,44 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         (correo.CartaId, correo.MetodoAsociacion).Should().Be((e.Id, MetodoAsociacionCorreo.NumeroComparendo), correo.DatosExtraidos);
     }
 
+    /// <summary>
+    /// Un solo PDF contesta la carta entera y cita todos sus comparendos. Con el radicado en el asunto, o sin él: muchos oficios solo traen el
+    /// número que les puso el organismo.
+    /// </summary>
+    [Theory]
+    [InlineData(true, MetodoAsociacionCorreo.RadicadoDp)]
+    [InlineData(false, MetodoAsociacionCorreo.NumeroComparendo)]
+    public async Task ElPdfQueCitaVariosComparendos_SeAsociaALaCarta_ConSuSentido(bool conRadicado, MetodoAsociacionCorreo metodo)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync($"1100100000{RandomNumberGenerator.GetInt32(100000, 999999)}", 3);
+        var numeros = (await LeerAsync(e.Id)).Comparendos.Select(c => c.NumeroNormalizado);
+        var (id, _) = await CorreoAsync(conRadicado ? $"RE: Petición {e.Radicado}" : "Documento 2026-1", "Adjuntamos la respuesta.");
+        Api.Lectura.PorMarcador[id.ToString()] = LecturaRespuestaTests.Lectura(numero: string.Join(", ", numeros), sentido: "favorable");
+
+        var correo = await AsociarAsync(id);
+
+        (correo.Estado, correo.CartaId, correo.MetodoAsociacion).Should().Be((EstadoCorreoEntrante.Asociado, e.Id, metodo), correo.DatosExtraidos);
+        (correo.Clasificacion, correo.SentidoSugerido).Should().Be((ClasificacionCorreo.RespuestaFondo, SentidoRespuestaOt.Favorable));
+    }
+
+    [Fact]
+    public async Task ElPdfQueCitaComparendosDeDosCartas_LoRevisaUnaPersona()
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var una = await EnviadaAsync($"1100100000{RandomNumberGenerator.GetInt32(100000, 499999)}", 2);
+        Api.Reloj.Hoy(Hoy);
+        var otra = await EnviadaAsync($"1100100000{RandomNumberGenerator.GetInt32(500000, 999999)}", 2);
+        var numeros = (await LeerAsync(una.Id)).Comparendos.Concat((await LeerAsync(otra.Id)).Comparendos).Select(c => c.NumeroNormalizado);
+        var (id, _) = await CorreoAsync("Documento 2026-1", "Adjuntamos la respuesta.");
+        Api.Lectura.PorMarcador[id.ToString()] = LecturaRespuestaTests.Lectura(numero: string.Join(", ", numeros), sentido: "favorable");
+
+        var correo = await AsociarAsync(id);
+
+        (correo.Estado, correo.CartaId).Should().Be((EstadoCorreoEntrante.SinAsociar, null), correo.DatosExtraidos);
+        AsociadorRespuesta.Candidatos(correo.DatosExtraidos).Should().HaveCount(2);
+    }
+
     [Fact]
     public async Task LosCorreosEnCopia_TambienSonDelOrganismo_PeroSuReboteNoTumbaLaCarta()
     {

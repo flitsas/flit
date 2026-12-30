@@ -129,7 +129,7 @@ public sealed class InsistenciaAutomaticaDpTests(ApiConCartas api) : PruebasDeCa
         return await db.SaveChangesAsync(Ct);
     });
 
-    private static string Leido(TipoRespuestaLeida tipo) => AsociadorRespuesta.Datos([], new(null, null, null, null, null, tipo, null, null), null, null, []);
+    private static string Leido(TipoRespuestaLeida tipo) => AsociadorRespuesta.Datos([], new(null, null, [], [], null, tipo, null, null), null, null, []);
 
     // ── Cuándo sale ──
 
