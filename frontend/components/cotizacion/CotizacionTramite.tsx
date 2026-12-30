@@ -6,6 +6,7 @@ import { InlineAlert } from "@flit/ui/InlineAlert";
 import { useConsultaMode } from "@/components/operacion/ConsultaModeContext";
 import { SeccionCargando } from "@/components/operacion/detalle/primitivos";
 import { useFamilyAccess } from "@/hooks/useFamilyAccess";
+import { empresaDeLaPeticion } from "@/lib/api/empresa-activa";
 import type { ProcedureFamily } from "@/lib/api/types/procedure-parametrization";
 import { COPY_SECCION_FUERA_DE_ALCANCE } from "@/lib/tramites/network-scope";
 import { CotizacionResultado } from "./CotizacionResultado";
@@ -163,5 +164,7 @@ export function CotizacionTramite(props: CotizacionTramiteProps) {
       </p>
     );
   }
-  return <Cotizacion key={claveCotizacion(props.instanceId, props.tenantId)} {...props} />;
+  // La empresa que viaja, no la recibida: el Resumen la toma de la activa y el detalle la pasa explícita.
+  const tenantId = empresaDeLaPeticion(props.tenantId);
+  return <Cotizacion {...props} tenantId={tenantId} key={claveCotizacion(props.instanceId, tenantId)} />;
 }

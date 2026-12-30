@@ -1,12 +1,14 @@
 // HU #15307 y #15308 — lectura, cotización y espera (spec-ui-f5-cotizacion §4 a §6), común al Resumen y al detalle.
 // Uso de ejemplo: montar({ readOnly: true }); await screen.findByText("Este trámite no tiene cotización.");
 import { StrictMode } from "react";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConsultaModeProvider } from "@/components/operacion/ConsultaModeContext";
 import { COPY_SECCION_FUERA_DE_ALCANCE } from "@/lib/tramites/network-scope";
+import { setActiveTramitesTenant } from "@/lib/api/tramites-client";
 import { CotizacionTramite, type CotizacionTramiteProps } from "../CotizacionTramite";
+import { useCotizacionTramite } from "../useCotizacionTramite";
 import { cotizacion, crearServidorCotizacion, entrarCon, json, pendiente, rutaCotizacion } from "./servidor-cotizacion";
 
 vi.setConfig({ testTimeout: 15_000 });
@@ -35,6 +37,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => abiertas.forEach((cerrar) => cerrar()));
   entrarCon();
+  setActiveTramitesTenant(undefined);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -312,6 +315,74 @@ describe("Salir y volver", () => {
     expect(texto()).toContain("$ 222.222");
     expect(await boton("Recotizar")).toBeEnabled();
     expect(posts()).toBe(1);
+  });
+
+  it("con la empresa activa o con la misma empresa explícita es la misma petición (A-18, A-26)", async () => {
+    setActiveTramitesTenant("ten-1");
+    const { responder } = enEspera(POST);
+    const { unmount } = montar();
+    await userEvent.click(await boton("Cotizar"));
+    unmount();
+    setActiveTramitesTenant(undefined);
+    montar({ tenantId: "ten-1" });
+    expect(await boton("Cotizando…")).toBeInTheDocument();
+    await responder(json(200, cotizacion()));
+    await total();
+    expect(posts()).toBe(1);
+    expect(servidor.llamadas.map((l) => l.tenant)).toEqual(["ten-1", "ten-1"]);
+  });
+
+  it("con el trámite abierto dos veces, cotizar en la segunda se une a la petición de la primera", async () => {
+    const { responder } = enEspera(POST);
+    render(
+      <>
+        {elemento()}
+        {elemento()}
+      </>,
+    );
+    const botones = await vi.waitFor(() => {
+      const encontrados = screen.getAllByRole("button", { name: "Cotizar" });
+      expect(encontrados).toHaveLength(2);
+      return encontrados;
+    });
+    await userEvent.click(botones[0]);
+    await userEvent.click(botones[1]);
+    expect(screen.getAllByRole("button", { name: "Cotizando…" })).toHaveLength(2);
+    await responder(json(200, cotizacion()));
+    expect(screen.getAllByText("Total estimado")).toHaveLength(2);
+    expect(posts()).toBe(1);
+  });
+
+  it("dos clics seguidos muestran el resultado una sola vez (A-17)", async () => {
+    conVigente();
+    const antesDeCambiar = vi.fn();
+    const { result } = renderHook(() =>
+      useCotizacionTramite({ instanceId: "inst-1", estado: "borrador", antesDeCambiar }),
+    );
+    await vi.waitFor(() => expect(result.current.vista.cotizacion).toBeTruthy());
+    antesDeCambiar.mockClear();
+    act(() => {
+      result.current.cotizar();
+      result.current.cotizar();
+    });
+    await vi.waitFor(() => expect(result.current.vista.exito).toBe(true));
+    expect(antesDeCambiar).toHaveBeenCalledTimes(1);
+    expect(posts()).toBe(1);
+  });
+
+  it("una lectura vieja del mismo trámite no tapa lo que se acaba de cotizar", async () => {
+    conVigente();
+    const { rerender } = montar();
+    await boton("Recotizar");
+    const lectura = enEspera(GET);
+    const envio = enEspera(POST);
+    await userEvent.click(await boton("Recotizar"));
+    rerender(elemento({ estado: "preparado" }));
+    await vi.waitFor(() => expect(gets()).toBe(2));
+    await envio.responder(json(200, cotizacion({ id: "q2", totalCop: 222_222 })));
+    await lectura.responder(json(200, cotizacion()));
+    expect(texto()).toContain("$ 222.222");
+    expect(texto()).not.toContain("$ 777.777");
   });
 
   it("al volver, los 25 s cuentan desde que se cotizó", async () => {

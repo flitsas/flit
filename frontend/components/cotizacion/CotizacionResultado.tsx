@@ -30,8 +30,8 @@ const falta = (r: RubroCotizacion): boolean => !calculado(r) && r.status !== "no
 
 function NoDisponible() {
   return (
-    <span className="inline-flex items-center gap-1.5 text-[color:var(--badge-warning-fg)]">
-      <IconoAviso tipo="alerta" className="h-4 w-4 shrink-0" />
+    <span className="inline-flex items-baseline gap-1.5 text-[color:var(--badge-warning-fg)]">
+      <IconoAviso tipo="alerta" className="h-4 w-4 shrink-0 self-center" />
       No disponible
     </span>
   );
@@ -84,17 +84,20 @@ function Rubro({
       <div className={`flex flex-col gap-1 ${SECUNDARIO_CLS} ${TEXTO_LARGO_CLS}`}>
         {motivo && <p>{motivo}</p>}
         <p>{`Fuente: ${rubro.source}`}</p>
-        {rubro.warning && <p>{rubro.warning}</p>}
+        {rubro.warning && <p className="text-[color:var(--badge-warning-fg)]">{rubro.warning}</p>}
         {rubro.concept === "organism" && (
           <>
             {conciliacion?.isComparable && (
-              <p>{`Factura ${formatCOP(conciliacion.invoiceAmountCop)}. Diferencia ${conSigno(conciliacion.differenceCop)}.`}</p>
+              <p>
+                Factura {formatCOP(conciliacion.invoiceAmountCop)}. Diferencia{" "}
+                <span className="whitespace-nowrap">{conSigno(conciliacion.differenceCop)}</span>.
+              </p>
             )}
             <DesgloseOrganismo desglose={resultado.organismBreakdown} clave={clave} />
           </>
         )}
         {rubro.concept === "fines" && (
-          <DetalleComparendos resultado={resultado} sumados={calculado(rubro)} clave={clave} />
+          <DetalleComparendos resultado={resultado} sumadoCop={calculado(rubro) ? rubro.amountCop : null} clave={clave} />
         )}
       </div>
     </li>

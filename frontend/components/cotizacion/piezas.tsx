@@ -31,7 +31,7 @@ export function Bloque({
         id={id}
         ref={tituloRef}
         tabIndex={tituloRef ? -1 : undefined}
-        className={`text-base font-semibold text-[color:var(--di-heading)] ${TEXTO_LARGO_CLS}`}
+        className={`${nivel === 5 ? "text-sm" : "text-base"} font-semibold text-[color:var(--di-heading)] rounded-[4px] focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--di-action)] ${TEXTO_LARGO_CLS}`}
       >
         {titulo}
       </Titulo>

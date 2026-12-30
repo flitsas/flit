@@ -32,7 +32,7 @@ describe("Motivos de los rubros (A-2)", () => {
     ["sin_placa", "El vehículo no tiene placa para consultar comparendos."],
     ["comparendos_consulta_fallida", "No se pudo completar la consulta de comparendos."],
     ["comparendo_sin_valor", "Hay comparendos sin valor informado."],
-    ["consulta_simulada", "La consulta de comparendos es de prueba y no se usa para cotizar."],
+    ["consulta_simulada", "La consulta es de prueba y no se usa para cotizar."],
     ["documento_no_informado", "Falta un documento para completar la consulta de comparendos."],
   ])("%s", (motivo, texto) => expect(textoMotivo(motivo)).toBe(texto));
 

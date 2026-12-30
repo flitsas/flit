@@ -167,6 +167,7 @@ import type {
 } from './types/revocation-requests';
 import { DEV_TENANT_ID, DEV_USER_ID } from './dev-constants';
 import { getToken } from './client';
+import { empresaDeLaPeticion, jwtTenantId, setActiveTramitesTenant } from './empresa-activa';
 import { esFirmaPendiente, mensajeFirmaPendiente } from '@/lib/tramites/firma-pendiente';
 import { resolveApiBase } from './base-url';
 import { decodeJwtPayload, isSuperAdmin } from '@/lib/auth/jwt';
@@ -651,23 +652,8 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return ocultarManualAlCliente(JSON.parse(text) as T, isSuperAdmin(decodeJwtPayload(token)));
 }
 
-/**
- * Tenant "activo" para llamadas per-instance (#1). El backend deriva el tenant del JWT para
- * usuarios de compañía; un SuperAdmin que abre el trámite de OTRA compañía fija aquí el tenant de
- * esa fila para que las llamadas per-instance lo lleven en X-Tenant-Id. Lo setea la página del
- * wizard desde el query param `?t=` (ver app/tramites/[instanceId]).
- */
-let activeTramitesTenant: string | undefined;
-
-/** Fija (o limpia) el tenant activo para las llamadas per-instance de trámites. */
-export function setActiveTramitesTenant(tenantId: string | undefined): void {
-  activeTramitesTenant = tenantId;
-}
-
-/** tenant_id del JWT en cookie (company-user). `undefined` si no hay token o claim. */
-function jwtTenantId(): string | undefined {
-  return decodeJwtPayload(getToken())?.tenant_id ?? undefined;
-}
+// Vive en su propio módulo para que la cotización conozca la empresa sin depender de este cliente.
+export { setActiveTramitesTenant };
 
 /** Epic #12543 — documento de T&C vigente (GET /terms-acceptances/current). */
 export interface ProcedureTermsInfo {
@@ -769,7 +755,7 @@ export function tenantHeader(tenantId?: string): HeadersInit {
   const token = getToken();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (tenantId === ALL_TENANTS) return headers;
-  const resolved = tenantId ?? activeTramitesTenant ?? jwtTenantId();
+  const resolved = empresaDeLaPeticion(tenantId);
   if (resolved) headers['X-Tenant-Id'] = resolved;
   return headers;
 }

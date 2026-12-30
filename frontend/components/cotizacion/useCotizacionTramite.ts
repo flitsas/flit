@@ -183,8 +183,11 @@ export function useCotizacionTramite({
   );
 
   const montaje = useRef(0);
+  /** Petición que ya sigue esta vista: un doble clic no la sigue dos veces. */
+  const seguida = useRef<Peticion | null>(null);
   const seguir = useCallback(
     async (peticion: Peticion) => {
+      seguida.current = peticion;
       const mio = montaje.current;
       const desenlace = await peticion.promesa;
       if (mio === montaje.current) mostrar(desenlace, true);
@@ -233,9 +236,12 @@ export function useCotizacionTramite({
     vista,
     cotizar: () => {
       // El registro se consulta y se llena en el mismo clic: el segundo no alcanza a enviar otro POST.
-      if (enCurso.has(clave) || vista.cotizacion === undefined || aviso?.esperaSegundos) return;
+      // Si la petición es de otra pantalla del mismo trámite, esta se une a ella.
+      const yaEnCurso = enCurso.get(clave);
+      if (yaEnCurso && yaEnCurso === seguida.current) return;
+      if (vista.cotizacion === undefined || aviso?.esperaSegundos) return;
       const anterior = vista.cotizacion;
-      const peticion: Peticion = {
+      const peticion: Peticion = yaEnCurso ?? {
         inicio: Date.now(),
         anterior,
         promesa: cotizar(instanceId, tenantId, anterior).finally(() => enCurso.delete(clave)),

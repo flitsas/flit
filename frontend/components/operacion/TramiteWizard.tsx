@@ -5886,6 +5886,7 @@ function StepBody({
             instanceId={instanceId}
             modalidad={modalidadPorEntrada(caps)}
             familia={familia}
+            estadoInicial={instanceStatus}
             // Mismo origen que el paso de Identidad: lo que el tipo declara en `biometricActors`. El
             // resumen y el paso no pueden discrepar sobre quién firma.
             partesBiometricas={caps.partesBiometricas}
