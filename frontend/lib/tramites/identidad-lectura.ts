@@ -115,6 +115,9 @@ const ETAPAS_VISIBLES = new Set([
   'manual_rechazado',
   // Bug #15224 — acciones que cambian qué sirve y qué no: sin ellas el historial quedaba cortado.
   'vencida_admin',
+  // Bug #15279 — vencimiento por tiempo (hitos derivados por el backend); la aprobación se conserva.
+  'identidad_aprobada',
+  'identidad_vencida',
   'kyverum_cancelado_por_manual',
   'kyverum_recuperado',
 ]);
@@ -154,6 +157,19 @@ export function estadoDeIdentidad(
   ahora: Date = new Date(),
   eventos: readonly IdentityAuditEvent[] = [],
 ): EstadoIdentidad {
+  // Bug #15279 — aprobada que ya venció: la cabecera no puede seguir diciendo «aprobada».
+  const vencidaEnBitacora = eventos.some(
+    (e) => e.stage === 'identidad_vencida' && !e.validacionAnteriorId && e.conservaFirma !== true,
+  );
+  if (v.status === 'aprobado' && (v.identidadVencida === true || vencidaEnBitacora)) {
+    return {
+      label: 'Identidad vencida',
+      tono: 'alerta',
+      explicacion: 'La aprobación anterior venció.',
+      accion: 'Se puede enviar una validación nueva.',
+    };
+  }
+
   if (v.status === 'aprobado') {
     return {
       label: 'Identidad aprobada',
@@ -170,6 +186,25 @@ export function estadoDeIdentidad(
       tono: 'alerta',
       explicacion: motivo || 'La validación no se pudo completar.',
       accion: accionDeRechazo(eventos) ?? 'Se puede enviar un enlace nuevo para que lo intente otra vez.',
+    };
+  }
+
+  // Bug #15279 — el estado de la fila manda sobre la bitácora: aquí el enlace NO salió.
+  if (v.status === 'error_envio') {
+    return {
+      label: 'No se pudo enviar el enlace',
+      tono: 'alerta',
+      explicacion: 'El enlace no le llegó a la persona.',
+      accion: 'Revisa su correo y vuelve a enviarlo.',
+    };
+  }
+
+  if (v.status === 'pendiente_envio') {
+    return {
+      label: 'Envío pendiente',
+      tono: 'pendiente',
+      explicacion: 'El enlace todavía no ha salido. El sistema lo está reintentando.',
+      accion: null,
     };
   }
 
@@ -285,6 +320,12 @@ export function hitosDeIdentidad(
 
   const nombre = primerNombre(v.name);
 
+  // Bug #15279 — con la fila en cola o en error, la última solicitud de envío NO salió: no se afirma que sí.
+  const sinSalir =
+    v.status === 'error_envio' || v.status === 'pendiente_envio'
+      ? [...visibles].reverse().find((e) => e.stage === 'send' || e.stage === 'resend')
+      : undefined;
+
   // Recorrido cronológico: cada respuesta se mide contra el envío INMEDIATAMENTE anterior a ella.
   let ultimoEnvio: string | null = null;
   const hitos = visibles.map((e, i): HitoIdentidad => {
@@ -304,7 +345,14 @@ export function hitosDeIdentidad(
         const autor = reenvio ? e.autor?.trim() : null;
         return {
           ...base,
-          titulo: e.stage === 'resend' || e.stage === 'manual_enlace_regenerado' ? 'Se reenvió el enlace' : 'Se envió el enlace',
+          titulo:
+            e === sinSalir
+              ? reenvio
+                ? 'Se pidió reenviar el enlace'
+                : 'Se pidió enviar el enlace'
+              : reenvio
+                ? 'Se reenvió el enlace'
+                : 'Se envió el enlace',
           // El correo es de la persona, no del sistema: decirlo permite detectar el típico
           // «no le llega» que en realidad es una dirección mal escrita.
           detalle: v.email?.trim() ? `A ${v.email.trim()}` : null,
@@ -325,6 +373,14 @@ export function hitosDeIdentidad(
           ...(autor ? { revisadoPor: `Vencida por ${autor}` } : {}),
         };
       }
+
+      case 'identidad_vencida':
+        return {
+          ...base,
+          titulo: 'Identidad vencida',
+          detalle: e.conservaFirma === true ? 'El trámite conserva la firma.' : null,
+          tono: 'alerta',
+        };
 
       case 'kyverum_cancelado_por_manual':
         return e.outcome === 'error'

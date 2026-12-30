@@ -3,7 +3,8 @@ import { formatFechaHora } from '@/lib/format/date';
 import { COPY } from '@/lib/copy/copy-catalog';
 import { estadoLabelConOrigen } from '@/lib/tramites/estados';
 import {
-  FIRMA_TEXTO,
+  firmaTexto,
+  parteConIdentidadVencida,
   FUENTE_LABEL,
   marcasLabel,
   digitoPlacaLabelDeFila,
@@ -478,11 +479,12 @@ function campoFirma(
   label: string,
   nombreDe: (row: InstanceSummary) => string | null | undefined,
   estadoDe: (row: InstanceSummary) => FirmaParteEstado | null | undefined,
+  parte: 'comprador' | 'vendedor',
 ): TramitesExportField {
   const lee = (row: InstanceSummary): string | null => {
     if (!nombreDe(row)?.trim()) return null;
     const estado = estadoDe(row);
-    return estado ? FIRMA_TEXTO[estado].label : 'Sin registrar';
+    return estado ? firmaTexto(estado, parteConIdentidadVencida(row, parte)).label : 'Sin registrar';
   };
   return { id, label, value: (row) => lee(row) ?? '—', raw: (row) => texto(lee(row)), width: 16 };
 }
@@ -563,14 +565,14 @@ const EXPORT_FIELDS: Record<string, TramitesExportField[]> = {
       ...campoTexto('vendedor', COPY.A01, (row) => nombresDelLado(row.vendedoresActores, row.vendedorNombre), 28),
       sort: 'vendedor',
     },
-    campoFirma('vendedorFirma', 'Firma del vendedor', (r) => r.vendedorNombre, (r) => r.firmaVendedorEstado),
+    campoFirma('vendedorFirma', 'Firma del vendedor', (r) => r.vendedorNombre, (r) => r.firmaVendedorEstado, 'vendedor'),
   ],
   comprador: [
     {
       ...campoTexto('comprador', 'Comprador', (row) => nombresDelLado(row.compradoresActores, row.compradorNombre), 28),
       sort: 'comprador',
     },
-    campoFirma('compradorFirma', 'Firma del comprador', (r) => r.compradorNombre, (r) => r.firmaCompradorEstado),
+    campoFirma('compradorFirma', 'Firma del comprador', (r) => r.compradorNombre, (r) => r.firmaCompradorEstado, 'comprador'),
   ],
   marcas: [
     // El .xlsx no puede llevar el ícono: va el texto. Sin esta columna el dato desaparecería justo

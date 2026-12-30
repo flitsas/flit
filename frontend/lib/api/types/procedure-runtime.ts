@@ -384,6 +384,13 @@ export interface InstanceSummary {
   firmaVendedorEstado?: FirmaParteEstado | null;
   firmaCompradorEstado?: FirmaParteEstado | null;
   /**
+   * Bug #15279 — una parte está pendiente porque su identidad aprobada venció y el trámite no conserva la
+   * firma. Ausente en backends anteriores.
+   */
+  identidadVencida?: boolean;
+  /** Bug #15279 — partes (`comprador`, `vendedor`) cuya identidad venció; solo esas se marcan. */
+  partesIdentidadVencida?: string[];
+  /**
    * HU #11055 — adjunto del expediente consolidado del gestor, si ya está generado. `null` = no
    * generado ⇒ la fila NO ofrece la acción (el botón no dispara generación).
    */
@@ -1804,6 +1811,8 @@ export type BiometricTipoDoc = 'CC' | 'CE' | 'TI' | 'PPT' | 'PAS';
 
 /** Espejo de BiometricValidationDto (vista del gestor autenticado). */
 export interface BiometricValidation {
+  /** Bug #15279 — la identidad de esta persona venció en este trámite (estado biométrico del asistente). */
+  identidadVencida?: boolean;
   id: string;
   partyRole: BiometricParte | null;
   name: string;
@@ -1875,6 +1884,8 @@ export interface BiometricValidation {
   kyverumRecuperable?: boolean;
   /** Bug #15224 — un administrador venció a mano esta aprobación. */
   vencidaPorAdminAt?: string | null;
+  /** Bug #15279 — identidad vencida en un trámite sin firma: se ofrece «Reenviar validación». */
+  puedeRevalidar?: boolean;
   /** Bug #15224 — fin de la vigencia de una aprobación (medianoche de Colombia). */
   vigenciaHasta?: string | null;
   /**
@@ -1956,6 +1967,10 @@ export interface IdentityAuditEvent {
   occurredAt: string;
   stage: string;
   outcome: string;
+  /** Bug #15279 — solo en `identidad_vencida`: el trámite conserva la firma; `null` sin trámite. */
+  conservaFirma?: boolean | null;
+  /** Bug #15279 — el hito es de una aprobación ANTERIOR de la persona (repetido en la bitácora de la nueva). */
+  validacionAnteriorId?: string | null;
   httpStatus: number | null;
   signaturePresent: boolean | null;
   secretPresent: boolean | null;
@@ -2055,6 +2070,8 @@ export interface BiometricValidationsResponse {
    * HU #11014 (ADR-0025 §4) — partes cuya identidad queda cubierta por la FIRMA DEL BAÚL en vez de por
    * una validación biométrica. Se rotulan como «firmado desde el baúl»: no hay certificado que mostrar.
    */
+  /** Bug #15279 — actores con la identidad vencida (incluye copropietarios); `null` si no hay. */
+  identidadVencidaActores?: { parte: string; documento: string; ordinal: number }[] | null;
   firmaBaulPartes?: string[] | null;
   /**
    * HU #11665 — por qué NO se envió la validación de identidad a una parte jurídica. Derivado al
@@ -2118,6 +2135,8 @@ export interface LinkedProcedureRef {
  * tabla y la navegación al trámite se condiciona a instanceId != null.
  */
 export interface TenantBiometricValidation {
+  /** Bug #15279 — identidad vencida en un trámite sin firma: se ofrece «Reenviar validación». */
+  puedeRevalidar?: boolean;
   /**
    * Validación PROPIA de un mandatario: se lista aparte y solo se consulta (no se apalanca con el trámite ni
    * la prevalidación del mismo documento; se gestiona desde la ficha del mandatario).
@@ -2272,6 +2291,8 @@ export interface TenantBiometricPerson {
   validationCount: number;
   worstAlertKind: IdentityValidationAlertKind | null;
   latestValidationId: string;
+  /** Bug #15279 — identidad vencida en un trámite sin firma: se ofrece «Reenviar validación». */
+  puedeRevalidar?: boolean;
   instanceId: string | null;
   referenceNumber: string | null;
   modalidad: string | null;
@@ -2450,6 +2471,7 @@ export type EnsureIdentityOutcome =
   | 'reusada'              // se clonó una validación vigente de la persona (identidad aprobada)
   | 'firma_baul'           // HU #10646 — actor jurídico (NIT) con firma electrónica vigente en el baúl:
                            // la identidad queda satisfecha server-side, sin biométrica (validationId null)
+  | 'identidad_vencida'    // Bug #15279 — venció: no se envía nada solo; lo decide el gestor
   | 'requiere_validacion'  // no hay vigente → el front dispara la validación automáticamente
   | 'sin_actor';           // la parte aún no tiene actor con documento
 

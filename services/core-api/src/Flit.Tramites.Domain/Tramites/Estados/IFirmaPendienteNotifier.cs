@@ -28,6 +28,9 @@ public static class FirmaNotificacionEstados
     /// <summary>Ya había una validación en curso: no se duplicó la sesión.</summary>
     public const string YaEnCurso = "ya_en_curso";
 
+    /// <summary>Bug #15279 — identidad vencida: no se envió nada, el gestor decide reenviar.</summary>
+    public const string IdentidadVencida = "identidad_vencida";
+
     /// <summary>Hacía falta y no se pudo iniciar (proveedor, datos, excepción).</summary>
     public const string Fallida = "fallida";
 

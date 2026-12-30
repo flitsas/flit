@@ -25,7 +25,9 @@ public sealed record ValidacionReenviableDto(
     string Status,
     string? CaptureUrl,
     DateTimeOffset? CaptureExpiresAt,
-    bool EsFlujoManual);
+    bool EsFlujoManual,
+    // Bug #15279 — la identidad de la persona venció y se puede enviar una validación nueva.
+    bool IdentidadVencida = false);
 
 /// <summary>
 /// Etiquetas de <see cref="ValidacionReenviableDto.Status"/> que NO existen en
@@ -36,6 +38,9 @@ public static class ValidacionReenviableEstados
 {
     /// <summary>HU #14627 — el actor nunca tuvo una fila de validación de identidad propia en este trámite.</summary>
     public const string SinIniciar = "no_iniciada";
+
+    /// <summary>Bug #15279 — aprobada vencida sin intento posterior: se envía una validación nueva (sin id).</summary>
+    public const string Vencida = "vencida";
 }
 
 public sealed record ValidacionesReenviablesResult(IReadOnlyList<ValidacionReenviableDto> Personas);
@@ -121,15 +126,27 @@ public sealed class ListValidacionesReenviablesHandler(
                         .ConfigureAwait(false) is not null)
                     continue;
 
-                // Una aprobada que ya venció no es reenviable (el reenvío no pisa aprobaciones): se necesita
-                // una validación nueva, que no es el alcance de esta acción (eso sigue excluyendo al actor,
-                // sin cambios — HU #14627 no toca este caso: SÍ hubo una validación, solo que ya venció).
+                // Bug #15279 — vencida y sin firma conservada (estados previos a la entrega): se lista para enviar una
+                // validación nueva. Fuera de esos estados, una aprobada vencida sigue sin ser reenviable.
+                var vencida = await IdentidadVencidaRevalidacion
+                    .EsRevalidableAsync(repo, _vaultPolicy, instance, actor, now, ct).ConfigureAwait(false);
+                var ultimaAprobada = IdentidadVencidaRevalidacion.UltimaAprobadaPropia(instance, parte, tipo, documento);
+
                 var pendiente = propias
-                    .Where(v => v.Status != BiometricEstados.Aprobado)
+                    .Where(v => v.Status != BiometricEstados.Aprobado
+                        && (!vencida || ultimaAprobada is null || v.CreatedAt > ultimaAprobada.CreatedAt))
                     .OrderByDescending(v => v.CreatedAt)
                     .FirstOrDefault();
                 if (pendiente is null)
                 {
+                    if (vencida)
+                    {
+                        personas.Add(new ValidacionReenviableDto(
+                            null, parte, actor.Ordinal, subject.Nombre, subject.Email,
+                            ValidacionReenviableEstados.Vencida, null, null, false, IdentidadVencida: true));
+                        continue;
+                    }
+
                     if (propias.Count > 0)
                         continue;
 
@@ -158,7 +175,8 @@ public sealed class ListValidacionesReenviablesHandler(
                     pendiente.Status,
                     pendiente.CaptureUrl,
                     pendiente.ExpiresAt,
-                    string.Equals(pendiente.Provider, BiometricProviders.Manual, StringComparison.OrdinalIgnoreCase)));
+                    string.Equals(pendiente.Provider, BiometricProviders.Manual, StringComparison.OrdinalIgnoreCase),
+                    IdentidadVencida: vencida));
             }
         }
 

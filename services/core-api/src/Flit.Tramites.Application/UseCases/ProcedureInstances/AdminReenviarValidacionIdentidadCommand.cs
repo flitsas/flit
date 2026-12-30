@@ -4,6 +4,7 @@ using Flit.Tramites.Application.Identity.Events;
 using Flit.Tramites.Application.Identity.Rounds;
 using Flit.Tramites.Application.UseCases.Persons;
 using Flit.Tramites.Domain.Entities;
+using Flit.Tramites.Domain.Integration;
 using Flit.Tramites.Domain.Repositories;
 using Flit.Tramites.Domain.Tramites.Estados;
 using Flit.Tramites.Domain.Tramites.ValueObjects;
@@ -34,7 +35,11 @@ public sealed record AdminReenviarValidacionIdentidadCommand(
     int? Ordinal,
     Guid TenantId,
     string? Email,
-    Guid? ChangedByUserId);
+    Guid? ChangedByUserId)
+{
+    /// <summary>Bug #15279 — aprobada vencida que se está revalidando (la fija el handler, para el historial).</summary>
+    internal Guid? RevalidaValidationId { get; init; }
+}
 
 /// <summary>Resultado del reenvío administrativo (AC1/AC2/AC4): la validación actualizada + si se encoló.</summary>
 public sealed record AdminReenviarValidacionIdentidadResult(
@@ -106,8 +111,10 @@ public sealed class AdminReenviarValidacionIdentidadHandler(
     IIdentityValidationEventPublisher events,
     IIdentityValidationAuditLog audit,
     IniciarKyverumVerifyHandler kyverumVerify,
-    IIdentityRoundsPolicy? rounds = null)
+    IIdentityRoundsPolicy? rounds = null,
+    ISignatureVaultPolicy? vaultPolicy = null)
 {
+    private readonly ISignatureVaultPolicy _vaultPolicy = vaultPolicy ?? NullSignatureVaultPolicy.Instance;
     /// <summary>Tipo del evento PROPIO de bitácora del trámite (historial visible en el dashboard admin).</summary>
     public const string EventoTipo = "reenvio_validacion_admin";
 
@@ -165,7 +172,11 @@ public sealed class AdminReenviarValidacionIdentidadHandler(
             return (null, TramiteEstadoErrores.NoEncontrado, null, null);
 
         if (validation.Status == BiometricEstados.Aprobado)
-            return (null, IdentidadAprobada, null, null);
+        {
+            // Bug #15279 — vencida y sin firma conservada: «reenviar» crea una validación NUEVA; la aprobada no se toca.
+            return await RevalidarVencidaAsync(command, validation, ct).ConfigureAwait(false)
+                ?? (null, IdentidadAprobada, null, null);
+        }
 
         var now = DateTimeOffset.UtcNow;
 
@@ -231,6 +242,8 @@ public sealed class AdminReenviarValidacionIdentidadHandler(
                 correo_destino = emailDestino,
                 actor_actualizado = actorActualizado,
                 encolado = queued,
+                revalidacion = command.RevalidaValidationId is not null,
+                validation_id_anterior = command.RevalidaValidationId,
             }),
             CreatedAt = now,
             CreatedBy = command.ChangedByUserId,
@@ -250,6 +263,35 @@ public sealed class AdminReenviarValidacionIdentidadHandler(
 
         var dto = IniciarBiometriaHandler.ToDto(validation, now);
         return (new AdminReenviarValidacionIdentidadResult(dto, captureUrl, emailActualizado, queued), null, null, null);
+    }
+
+    /// <summary><c>null</c> cuando la aprobada no es revalidable en este trámite.</summary>
+    private async Task<(AdminReenviarValidacionIdentidadResult? Result, string? Error, string? ErrorDetail, int? CooldownMinutos)?> RevalidarVencidaAsync(
+        AdminReenviarValidacionIdentidadCommand command,
+        ProcedureInstanceBiometricValidation aprobada,
+        CancellationToken ct)
+    {
+        var instance = await repo.GetByIdWithBiometricsAndActorsAsync(command.InstanceId, command.TenantId, ct)
+            .ConfigureAwait(false);
+        if (instance is null || !IdentidadVencidaRevalidacion.EstadoPermite(instance))
+            return null;
+
+        var parte = aprobada.PartyRole ?? BiometricRules.ParteComprador;
+        var actor = instance.Actors.FirstOrDefault(a =>
+        {
+            if (!string.Equals(a.ActorType, parte, StringComparison.OrdinalIgnoreCase))
+                return false;
+            var s = IdentitySubjectResolver.For(a);
+            return BiometricRules.DocumentoCoincide(aprobada, s.TipoDocumento, s.NumeroDocumento);
+        });
+        if (actor is null
+            || !await IdentidadVencidaRevalidacion
+                .EsRevalidableAsync(repo, _vaultPolicy, instance, actor, DateTimeOffset.UtcNow, ct).ConfigureAwait(false))
+            return null;
+
+        return await HandleEnviarPrimeraVezAsync(
+            command with { ValidationId = null, PartyRole = actor.ActorType, Ordinal = actor.Ordinal }, ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -329,20 +371,60 @@ public sealed class AdminReenviarValidacionIdentidadHandler(
         var now = DateTimeOffset.UtcNow;
         var subject = IdentitySubjectResolver.For(actor);
 
+        // Bug #15279 — el envío por persona no sale a quien no firma ni a quien ya cubre la firma del baúl.
+        if (!PartesDeclaradas.Incluye(Estados.FirmaGate.PartesQueFirman(instance), actor.ActorType))
+            return (null, "parte_no_valida_identidad", "Esta parte no firma en el trámite: no se envía validación.", null);
+        if (FirmaBaulCobertura.Aplica(actor)
+            && !string.IsNullOrWhiteSpace(subject.TipoDocumento) && !string.IsNullOrWhiteSpace(subject.NumeroDocumento)
+            && await _vaultPolicy.ResolveAsync(
+                    command.TenantId, subject.TipoDocumento.Trim(), subject.NumeroDocumento.Trim(), ct)
+                .ConfigureAwait(false) is not null)
+            return (null, IdentidadAprobada, null, null);
+
         // Mismo criterio que el guard "ya existe una activa" de IniciarKyverumVerifyHandler (ADR-0053: con
         // 2+ actores del mismo rol, además del rol se exige que el documento del sujeto coincida; sin la
         // parte de "vencida reinicia" — aquí no hay enlace previo que reutilizar/expirar, solo se decide si
         // bloquea). Devuelve el mismo código que usa el reenvío cuando colisiona con otra fila en vuelo.
         var actoresDelRol = instance.Actors.Count(a => string.Equals(a.ActorType, parte, StringComparison.OrdinalIgnoreCase));
+        var salida = IdentityApprovalResolver.TieneVencidaLocal(instance, now)
+            ? await IdentityApprovalResolver.SalidaDeBorradorAsync(repo, instance, ct).ConfigureAwait(false)
+            : null;
         var activa = instance.BiometricValidations.FirstOrDefault(v =>
             string.Equals(v.PartyRole, parte, StringComparison.OrdinalIgnoreCase)
             && (actoresDelRol <= 1 || BiometricRules.DocumentoCoincide(v, subject.TipoDocumento, subject.NumeroDocumento))
             && !BiometricRules.EsAprobadaDeOtraPersona(v, subject.TipoDocumento, subject.NumeroDocumento)
             && v.Status is BiometricEstados.Enviado or BiometricEstados.EnProceso
                 or BiometricEstados.Aprobado or BiometricEstados.PendienteEnvio
-            && !(v.ExpiredManuallyAt != null && !BiometricRules.EsAprobadaVigente(v, now)));
+            && !(v.ExpiredManuallyAt != null && !BiometricRules.EsAprobadaVigente(v, now))
+            && !IdentidadVencidaRevalidacion.YaNoBloquea(v, instance, now, salida));
         if (activa is not null)
             return (null, "validacion_en_curso", null, null);
+
+        // Bug #15279 — la fila propia vencida no basta: si el trámite la sigue acreditando por otra vía, no se duplica.
+        if (!string.IsNullOrWhiteSpace(subject.TipoDocumento) && !string.IsNullOrWhiteSpace(subject.NumeroDocumento)
+            && instance.BiometricValidations.Any(v => IdentidadVencidaRevalidacion.YaNoBloquea(v, instance, now, salida))
+            && await IdentidadVencidaRevalidacion.ConservaOTieneOtraAsync(
+                repo, instance, parte.ToLowerInvariant(), subject.TipoDocumento.Trim(), subject.NumeroDocumento.Trim(), now, ct)
+                .ConfigureAwait(false))
+            return (null, IdentidadAprobada, null, null);
+
+        ProcedureInstanceBiometricValidation? vencidaAnterior = null;
+        if (!string.IsNullOrWhiteSpace(subject.TipoDocumento) && !string.IsNullOrWhiteSpace(subject.NumeroDocumento))
+        {
+            var rol = parte.ToLowerInvariant();
+            var tipo = subject.TipoDocumento.Trim();
+            var documento = subject.NumeroDocumento.Trim();
+            var ultima = IdentidadVencidaRevalidacion.UltimaAprobadaPropia(instance, rol, tipo, documento);
+            if (ultima is not null && IdentidadVencidaRevalidacion.YaNoBloquea(ultima, instance, now, salida))
+            {
+                vencidaAnterior = ultima;
+                // Con un intento posterior (rechazado/expirado) se reenvía ESA fila, con su tope de rondas.
+                if (IdentidadVencidaRevalidacion.IntentoPosterior(instance, rol, tipo, documento, ultima) is { } intento)
+                    return await HandleAsync(
+                        command with { ValidationId = intento.Id, RevalidaValidationId = ultima.Id }, ct)
+                        .ConfigureAwait(false);
+            }
+        }
 
         var emailSolicitado = string.IsNullOrWhiteSpace(command.Email) ? null : command.Email.Trim();
         var emailActual = (subject.Email ?? string.Empty).Trim();
@@ -358,6 +440,12 @@ public sealed class AdminReenviarValidacionIdentidadHandler(
         if (await repo.FindFlujoManualAbiertoAsync(command.TenantId, subject.TipoDocumento!, subject.NumeroDocumento!,
                 mandateSignerId: null, exceptoValidationId: null, ct).ConfigureAwait(false) is not null)
             return (null, "identidad_manual", null, null);
+
+        // Bug #13885 — una validación en vuelo del mismo documento en otro trámite impediría guardar la nueva.
+        if (await IdentityInFlightRelease.LiberarAsync(
+                repo, audit, command.TenantId, subject.TipoDocumento!, subject.NumeroDocumento!, now, ct)
+                .ConfigureAwait(false) is not null)
+            return (null, "validacion_en_curso", null, null);
 
         // Núcleo COMPARTIDO con el wizard (llamada a Kyverum + creación/encolado de la fila): HU #14627 no
         // duplica esa integración, solo decide a quién y cuándo se le dispara.
@@ -378,7 +466,9 @@ public sealed class AdminReenviarValidacionIdentidadHandler(
             ProcedureInstanceId: instance.Id,
             ValidationId: coreResult!.Validation.Id,
             PartyRole: parte,
-            Message: "Envío administrativo por primera vez (sin fila previa).",
+            Message: vencidaAnterior is null
+                ? "Envío administrativo por primera vez (sin fila previa)."
+                : $"Revalidación administrativa por identidad vencida (anterior {vencidaAnterior.Id}).",
             Detail: $"correo_destino={EditarPrevalidacionHandler.MaskEmail(emailDestino)}; encolado={coreResult.Queued}"
                 + UsuarioDetail(command.ChangedByUserId)),
             ct).ConfigureAwait(false);
@@ -394,7 +484,9 @@ public sealed class AdminReenviarValidacionIdentidadHandler(
                 validation_id = coreResult.Validation.Id,
                 party_role = parte,
                 ordinal = command.Ordinal,
-                primera_vez = true,
+                primera_vez = vencidaAnterior is null,
+                revalidacion = vencidaAnterior is not null,
+                validation_id_anterior = vencidaAnterior?.Id,
                 email_actualizado = emailActualizado,
                 correo_anterior = emailActualizado ? emailActual : null,
                 correo_destino = emailDestino,

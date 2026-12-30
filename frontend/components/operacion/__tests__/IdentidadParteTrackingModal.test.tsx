@@ -329,3 +329,92 @@ describe('IdentidadParteTrackingModal', () => {
     expect(await screen.findByRole('list', { name: 'Historial de la validación' })).toBeInTheDocument();
   });
 });
+
+describe('Bug #15279 — ventana con varias validaciones', () => {
+  const fila = (id: string, createdAt: string, extra: Record<string, unknown> = {}) => ({
+    ...VALIDACION_APROBADA,
+    id,
+    createdAt,
+    validatedAt: createdAt,
+    ...extra,
+  });
+  const evento = (stage: string, occurredAt: string, extra: Record<string, unknown> = {}) => ({
+    stage,
+    occurredAt,
+    outcome: 'ok',
+    ...extra,
+  });
+  const cargar = (validations: unknown[]) =>
+    listBiometricExpediente.mockResolvedValue({ validations, firmaBaulPartes: [], provider: 'kyverum' });
+
+  beforeEach(() => {
+    listBiometricExpediente.mockReset();
+    getBiometricAuditByValidation.mockReset();
+    getBiometricAuditByValidation.mockResolvedValue({ events: [] });
+  });
+
+  it('una sola cabecera, la actual desplegada y las anteriores plegadas de la más reciente a la más antigua', async () => {
+    cargar([
+      fila('v-ene', '2026-09-18T12:00:00Z'),
+      fila('v-actual', '2026-12-20T12:00:00Z', { status: 'enviado', validatedAt: null }),
+      fila('v-nov', '2026-11-18T12:00:00Z'),
+      fila('v-oct', '2026-10-18T12:00:00Z', { status: 'rechazado', validatedAt: null }),
+    ]);
+    abrir();
+
+    expect(await screen.findAllByRole('region')).toHaveLength(1);
+    expect(screen.getAllByText('Laura Restrepo Ossa')).toHaveLength(1);
+    expect(screen.getByRole('heading', { name: /Validación actual · enviada 20\/12\/2026/ })).toBeInTheDocument();
+    const plegadas = () => screen.getAllByRole('button', { name: /^Anterior/ });
+    expect(plegadas().map((b) => b.textContent?.replace(/[▸▾]/, ''))).toEqual([
+      'Anterior · aprobada 18/11/2026 · venció 18/12/2026',
+      'Anterior · rechazada · enviada 18/10/2026',
+    ]);
+    expect(plegadas()[0]).toHaveAttribute('aria-expanded', 'false');
+    expect(getBiometricAuditByValidation).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(plegadas()[0]!);
+    expect(plegadas()[0]).toHaveAttribute('aria-expanded', 'true');
+    expect(getBiometricAuditByValidation).toHaveBeenLastCalledWith('v-nov', undefined);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ver anteriores (1)' }));
+    expect(plegadas()).toHaveLength(3);
+    expect(screen.queryByRole('button', { name: /^Ver anteriores/ })).toBeNull();
+  });
+
+  it.each([
+    ['error_envio', 'No se pudo enviar el enlace', 'El enlace no le llegó a la persona.'],
+    ['pendiente_envio', 'Envío pendiente', 'El enlace todavía no ha salido. El sistema lo está reintentando.'],
+  ])('con la actual en %s la cabecera no dice que se esté esperando a la persona', async (status, titulo, texto) => {
+    cargar([fila('v-actual', '2026-12-20T12:00:00Z', { status, validatedAt: null })]);
+    getBiometricAuditByValidation.mockResolvedValue({ events: [evento('resend', '2026-12-20T12:00:00Z')] });
+    abrir();
+
+    expect((await screen.findAllByText(titulo)).length).toBeGreaterThan(0);
+    expect(screen.getByText(texto)).toBeInTheDocument();
+    expect(screen.queryByText('A la espera de la persona')).toBeNull();
+    expect(screen.getByRole('heading', { name: /Validación actual · registrada/ })).toBeInTheDocument();
+  });
+
+  it('no repite en la sesión nueva la aprobación y el vencimiento de una anterior que ya está en la ventana', async () => {
+    cargar([
+      fila('v-actual', '2026-12-20T12:00:00Z', { status: 'enviado', validatedAt: null }),
+      fila('v-nov', '2026-11-18T12:00:00Z'),
+    ]);
+    getBiometricAuditByValidation.mockResolvedValue({
+      events: [
+        evento('identidad_aprobada', '2026-11-18T12:00:00Z', { resultado: 'aprobado', validacionAnteriorId: 'v-nov' }),
+        evento('identidad_vencida', '2026-12-18T05:00:00Z', { validacionAnteriorId: 'v-nov' }),
+        evento('send', '2026-12-20T12:00:00Z'),
+      ],
+    });
+    abrir();
+
+    const historial = await screen.findByRole('list', { name: 'Historial de la validación' });
+    expect(within(historial).getByText('Se envió el enlace')).toBeInTheDocument();
+    expect(within(historial).queryByText('Identidad vencida')).toBeNull();
+    expect(within(historial).queryByText('Identidad aprobada')).toBeNull();
+    // El vencimiento de la anterior no convierte en vencida la cabecera de la actual.
+    expect(screen.getByText('A la espera de la persona')).toBeInTheDocument();
+  });
+});

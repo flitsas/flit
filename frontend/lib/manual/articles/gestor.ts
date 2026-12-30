@@ -326,7 +326,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         bullets: [
           "Desde el wizard, en el paso de identidad, se invita a cada parte: el enlace de validación le llega por correo.",
           "El enlace de captura le llega a la persona por correo; la pantalla no lo muestra ni se puede copiar. Si no le llegó, usa «Reenviar validación».",
-          "«Reenviar» también sirve con la validación «En proceso» (por ejemplo, si el correo estaba mal): el enlace anterior deja de funcionar y se envía uno nuevo. Lo encuentras en «Acciones» de la fila y, como botón «Enviar enlace nuevo», en la pestaña «Resumen» del detalle de la persona, en la sesión más reciente. No aparece si la validación ya está aprobada.",
+          "«Reenviar» también sirve con la validación «En proceso» (por ejemplo, si el correo estaba mal): el enlace anterior deja de funcionar y se envía uno nuevo. Lo encuentras en «Acciones» de la fila y, como botón «Enviar enlace nuevo», en la pestaña «Resumen» del detalle de la persona, en la sesión más reciente. No aparece si la validación ya está aprobada, salvo que haya vencido y el trámite no conserve la firma: en ese caso se ofrece «Reenviar validación» a quien tiene el permiso.",
           "En el detalle de cada sesión ves el «ID de Verify» y la «Referencia en Verify» (el número del trámite que se le envía al proveedor), cada uno con su botón de copiar y una línea que explica qué es: el ID de Verify identifica la validación en el proveedor y sirve para buscarla allá; la referencia es el ID del trámite que FLIT le envía al crearla (sin trámite no hay). Sirven para dar soporte con el proveedor.",
           "La persona completa el flujo biométrico en el dispositivo indicado. Si el proveedor no está disponible para esa persona, completa una captura manual de cinco pasos (Datos, Rostro, Frente, Atrás y Firma) desde su celular o computador. En el paso Rostro, después de la foto, hace una prueba de vida: gira la cabeza despacio hacia su derecha y luego hacia su izquierda cuando se le indica, y la página toma una foto en cada giro sin que tenga que pulsar nada. Si el celular no puede detectar el giro o no lo logra tras tres intentos, puede continuar y la prueba queda marcada para revisión.",
           "En cualquier momento de esa página (también si la cámara falla o se niega el permiso, o si el enlace venció) la persona puede pulsar el enlace «¿Problemas? Solicita ayuda» que está al final de la tarjeta, escribir qué problema tiene y enviarlo. Se le recuerda no escribir su número de documento ni datos bancarios: no hace falta dar datos personales y soporte recibe su mensaje junto con el paso en el que estaba y la contacta. Al enviar ve «Recibimos tu solicitud. Soporte te contactará.» y, si ya hay número, «Caso #…»; si ya había pedido ayuda antes, su mensaje se suma a esa solicitud. Si pide ayuda muchas veces seguidas, se le pide esperar un momento. Si el enlace no existe, la página muestra el correo de soporte en lugar del enlace.",
@@ -351,7 +351,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "Pendiente: reenvía el enlace o espera a que la persona complete el proceso.",
           "Aprobado: continúa con el wizard normalmente.",
           "Rechazado: revisa el motivo; puede requerir nuevo intento o documentación soporte.",
-          "Vencido: genera una nueva invitación si el sistema lo permite.",
+          "Vencido: genera una nueva invitación si el sistema lo permite. Si lo que venció es una identidad ya aprobada («Identidad vencida»), consulta «Cuando la identidad vence» en el artículo de seguimiento: el enlace nuevo no se envía solo.",
         ],
         callouts: [
           {
@@ -394,6 +394,9 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
       "trazabilidad",
       "reenviar validacion",
       "reenviar validacion de identidad",
+      "identidad vencida",
+      "vencio la identidad",
+      "enviar validacion nueva",
       "copiar enlace",
       "corregir correo",
       "no le llego el correo",
@@ -473,7 +476,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         title: "5. Reenviar la validación de identidad",
         paragraphs: [
           "Si una persona del trámite no recibió el correo de validación de identidad, o el correo estaba mal escrito, puedes reenviárselo desde el menú de la fila (tres rayas) → «Reenviar validación». La opción aparece si tu rol tiene el permiso «Reenviar validación de identidad»; el administrador de tu compañía puede asignarlo.",
-          "Validar la identidad es firmar el trámite. Por eso el cuadro solo muestra a las personas que todavía no han firmado: si el comprador ya validó y el vendedor no, solo verás al vendedor.",
+          "Validar la identidad es firmar el trámite. Por eso el cuadro solo muestra a las personas que todavía no tienen firma en el trámite: si el comprador ya validó y el vendedor no, solo verás al vendedor. Quien validó pero tiene la identidad vencida, y el trámite no conserva su firma, también aparece, marcado con «Identidad vencida».",
         ],
         bullets: [
           "Paso 1: abre las tres rayas del trámite y elige «Reenviar validación».",
@@ -498,6 +501,55 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           {
             variant: "warning",
             text: "Un trámite aprobado, anulado o revocado no admite reenviar la validación.",
+          },
+        ],
+      },
+      {
+        id: "identidad-vencida",
+        title: "6. Cuando la identidad vence",
+        paragraphs: [
+          "La identidad aprobada vence a los 30 días. Si el trámite conserva la firma, nada cambia. Si no la conserva, la persona deja de contar como firmada y verás «Identidad vencida» donde antes aparecía su firma.",
+          "El enlace nuevo no se envía solo al vencer: lo envía alguien de tu compañía. En un trámite nuevo, el enlace se envía como siempre.",
+        ],
+        bullets: [
+          "Aplica a trámites en borrador, en subsanación, preparados, en preasignación y asignados.",
+          "Desde el listado: abre las tres rayas del trámite y elige «Reenviar validación». Necesitas el permiso «Reenviar validación de identidad».",
+          "Desde el módulo Identidad (Validaciones de Identidad): usa «Reenviar validación» en la validación vencida, con el mismo permiso.",
+          "En borrador o en subsanación, el gestor también puede hacerlo desde el paso de identidad del asistente: verá «La identidad venció y el trámite quedó sin firma.» y el botón «Enviar validación nueva».",
+          "Cuando la persona apruebe la validación nueva, el trámite vuelve a quedar firmado por ella.",
+          "El historial guarda «Identidad aprobada» e «Identidad vencida» con fecha y hora, incluso después de reenviar. En el trámite, haz clic en el estado de la persona: la validación actual aparece abierta y las anteriores en una línea cada una. En Validaciones, usa «Ver proceso».",
+        ],
+        media: [
+          {
+            kind: "image",
+            src: "/manual/screenshots/identidad-vencida-listado.png",
+            alt: "Listado de trámites con el comprador marcado como Identidad vencida y el menú de acciones abierto",
+            caption: "En el listado verás «Identidad vencida» bajo la persona.",
+          },
+          {
+            kind: "image",
+            src: "/manual/screenshots/identidad-vencida-reenviar.png",
+            alt: "Ventana Reenviar validación de identidad con las partes que tienen la identidad vencida y su correo registrado",
+            caption: "Reenviar la validación desde el trámite.",
+          },
+          {
+            kind: "image",
+            src: "/manual/screenshots/identidad-vencida-asistente.png",
+            alt: "Paso de identidad del asistente con el aviso Identidad vencida y el botón Enviar validación nueva",
+            caption: "En borrador o subsanación también puedes enviarla desde el paso de identidad.",
+          },
+          {
+            kind: "image",
+            src: "/manual/screenshots/identidad-vencida-historial.png",
+            alt: "Ventana de validación de identidad con la validación actual abierta y la anterior en una línea con sus fechas de aprobación y vencimiento",
+            caption: "El historial conserva la aprobación anterior y la fecha en que venció.",
+          },
+        ],
+        callouts: [
+          {
+            variant: "warning",
+            title: "«Enviar al OT» con la identidad vencida",
+            text: "No te deja continuar y te avisa que la identidad venció. No se envía ningún enlace a esa persona: usa «Reenviar validación» y, cuando firme, podrás enviar el trámite.",
           },
         ],
       },
@@ -642,7 +694,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         paragraphs: [],
         bullets: [
           "Preasignación: radicaste sin placa. Puedes enviar el trámite aunque el actor aún no haya firmado; el correo de validación de identidad le llega igual. El organismo tiene el trámite en su cola de «asignar placa». Tú esperas.",
-          "Asignado: el organismo asignó la placa (recibes correo). Desde aquí la firma es obligatoria: si falta, «Enviar al OT» no deja continuar y se le notifica a la persona. Gestiona SOAT e impuestos y, desde la fila del listado o el detalle, pulsa «Enviar al OT» confirmando los checks. En ese mismo modal puedes cargar el PDF del SOAT («Cargar PDF del SOAT») y el del impuesto departamental («Cargar PDF del impuesto departamental»); al cargar el del impuesto, el check «Impuesto departamental pagado» queda marcado. Si la compañía permite continuar sin SOAT vigente, verás una advertencia pero el envío procede.",
+          "Asignado: el organismo asignó la placa (recibes correo). Desde aquí la firma es obligatoria: si falta, «Enviar al OT» no deja continuar y se le notifica a la persona (salvo que falte porque su identidad venció: entonces no se envía nada solo y debes usar «Reenviar validación»). Gestiona SOAT e impuestos y, desde la fila del listado o el detalle, pulsa «Enviar al OT» confirmando los checks. En ese mismo modal puedes cargar el PDF del SOAT («Cargar PDF del SOAT») y el del impuesto departamental («Cargar PDF del impuesto departamental»); al cargar el del impuesto, el check «Impuesto departamental pagado» queda marcado. Si la compañía permite continuar sin SOAT vigente, verás una advertencia pero el envío procede.",
           "Entregado: ya está en la cola de decisión del organismo, como cualquier otro trámite.",
           "Rechazado con distintivo «Rechazado preasignación»: el organismo rechazó antes de asignar placa; el motivo está en el detalle. Puedes filtrar estos casos con el atajo «Rechazado desde preasignación» de la búsqueda rápida.",
         ],
@@ -725,7 +777,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         callouts: [
           {
             variant: "info",
-            text: "Una validación aprobada tiene vigencia. Al acercarse la fecha, el sistema la marca; una validación vencida no sirve para firmar y hay que repetirla.",
+            text: "Una validación aprobada tiene vigencia. Al acercarse la fecha, el sistema la marca; una validación vencida no sirve para firmar de nuevo y hay que repetirla. Los trámites que conservan la firma no cambian. Si un trámite no la conserva verás «Identidad vencida»; el enlace nuevo no se envía solo: quien tiene el permiso «Reenviar validación de identidad» usa «Reenviar validación».",
           },
           {
             variant: "warning",
