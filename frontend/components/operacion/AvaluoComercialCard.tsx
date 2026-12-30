@@ -38,6 +38,8 @@ interface Props {
   accepted?: boolean;
   /** Aplica el valor elegido al campo "Valor de venta". */
   onAccept: (value: number, source: string, sugerido: number | null) => void;
+  /** HU #15309 — entrega el avalúo ya consultado, sin otra petición; `null` mientras no hay uno de este trámite. */
+  onLoaded?: (data: SuggestedCommercialValue | null) => void;
   /** Clases de la rejilla del formulario (el card ocupa dos de sus tres columnas). */
   className?: string;
 }
@@ -51,6 +53,7 @@ export function AvaluoComercialCard({
   disabled = false,
   accepted = false,
   onAccept,
+  onLoaded,
   className,
 }: Props) {
   const [data, setData] = useState<SuggestedCommercialValue | null>(null);
@@ -63,6 +66,7 @@ export function AvaluoComercialCard({
     const load = async () => {
       setLoading(true);
       setError(null);
+      setData(null);
       try {
         const d = await tramitesClient.getSuggestedCommercialValue(instanceId);
         if (active) setData(d);
@@ -78,6 +82,11 @@ export function AvaluoComercialCard({
       active = false;
     };
   }, [instanceId]);
+
+  // Efecto aparte: que cambie `onLoaded` no puede repetir la consulta del avalúo.
+  useEffect(() => {
+    onLoaded?.(data);
+  }, [data, onLoaded]);
 
   const sugerido = data?.sugerido ?? null;
   const fuente = data?.fuentePrincipal ?? null;
