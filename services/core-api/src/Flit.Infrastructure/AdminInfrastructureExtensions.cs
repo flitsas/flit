@@ -341,20 +341,20 @@ public static class AdminInfrastructureExtensions
         // HU #14071 (Feature J, Épica #14021) — tarifas del portal de Persona Natural (admin.persona_natural_tariffs).
         services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalTarifaRepository,
             Flit.Infrastructure.PersonaNatural.PersonaNaturalTarifaRepository>();
-        // HU #14393 (Feature #14392) — banderas de medios y switches de cobro del portal (DDL 182).
-        services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalCobroRepository,
-            Flit.Infrastructure.PersonaNatural.PersonaNaturalCobroRepository>();
-        // Ventana de anulación de la caja por organismo y su historial (DDL 200).
-        services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalCajaAnulacionRepository,
-            Flit.Infrastructure.PersonaNatural.PersonaNaturalCajaAnulacionRepository>();
+            // HU #14393 (Feature #14392) — banderas de medios y switches de cobro del portal (DDL 182).
+            services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalCobroRepository,
+                Flit.Infrastructure.PersonaNatural.PersonaNaturalCobroRepository>();
+            // Ventana de anulación de la caja por organismo y su historial (DDL 200).
+            services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalCajaAnulacionRepository,
+                Flit.Infrastructure.PersonaNatural.PersonaNaturalCajaAnulacionRepository>();
         // HU #14072 — configuración del portal (lista blanca de tipos, parámetros y organismos).
         services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IPersonaNaturalConfigRepository,
             Flit.Infrastructure.PersonaNatural.PersonaNaturalConfigRepository>();
-        // HU #14397 / #14398 (Feature #14396, Épica #14297) — reporte de los trámites del portal por alcance y su Excel.
-        services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IReportePortalReadRepository,
-            Flit.Infrastructure.PersonaNatural.ReportePortalReadRepository>();
-        services.AddScoped<Flit.Admin.Application.Plataforma.PersonaNatural.IReportePortalExcelExporter,
-            Flit.Infrastructure.Documents.ReportePortalExcelExporter>();
+            // HU #14397 / #14398 (Feature #14396, Épica #14297) — reporte de los trámites del portal por alcance y su Excel.
+            services.AddScoped<Flit.Admin.Domain.Plataforma.PersonaNatural.IReportePortalReadRepository,
+                Flit.Infrastructure.PersonaNatural.ReportePortalReadRepository>();
+            services.AddScoped<Flit.Admin.Application.Plataforma.PersonaNatural.IReportePortalExcelExporter,
+                Flit.Infrastructure.Documents.ReportePortalExcelExporter>();
         // Feature #14374 (Épica #14297) — marca del portal por organismo (DDL 180), sin tablas de marca blanca.
         services.AddScoped<Flit.Admin.Domain.Companies.TransitOffices.PortalMarca.IPortalMarcaRepository,
             Flit.Infrastructure.PortalMarca.PortalMarcaRepository>();

@@ -266,6 +266,7 @@ public sealed class CompanyTariffYearTests : IClassFixture<WebApplicationFactory
         var captura = new CapturaSql();
         await using var factory = CotizacionTestSupport.ConInterceptores(_factory, captura);
         using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("Gerente"));
+        await CleanupYearAsync(db, TariffYear, ct);
 
         (await client.PostAsJsonAsync(YearsPath, new { year = TariffYear }, ct))
             .StatusCode.Should().Be(HttpStatusCode.Forbidden);
@@ -312,6 +313,50 @@ public sealed class CompanyTariffYearTests : IClassFixture<WebApplicationFactory
             await CotizacionTestSupport.EsperarErrorAsync(
                 response, HttpStatusCode.Conflict, "conflicto_concurrencia", ct);
             carrera.Disparos.Should().Be(1);
+        }
+        finally
+        {
+            await CleanupOfficeAsync(db, officeId, ct);
+            await CleanupYearAsync(db, TariffYear, ct);
+        }
+    }
+
+    [Fact]
+    public async Task CR7_DosPersonasCreanLaMismaMarcaALaVez_QuedaUnaSolaFilaConLoUltimo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var db = await OpenDbAsync(ct);
+        var officeId = await ArrangeOfficeAndYearAsync(db, ct);
+
+        try
+        {
+            var carrera = new AccionAntesDeGuardar(
+                "transit_office_year_settings",
+                EntityState.Added,
+                AccionAntesDeGuardar.CambioAjeno(
+                    $"""
+                    INSERT INTO admin.transit_office_year_settings (tariff_year, transit_office_id, charges_tax_or_semaforizacion)
+                    VALUES ({TariffYear}, '{officeId}', false)
+                    """));
+            await using var factory = CotizacionTestSupport.ConInterceptores(_factory, carrera);
+            using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
+
+            var response = await client.PutAsJsonAsync(
+                $"/api/v1/admin/transit-offices/{officeId}/tariffs/{TariffYear}/settings",
+                new { chargesTaxOrSemaforizacion = true },
+                ct);
+
+            response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync(ct));
+            carrera.Disparos.Should().Be(1);
+            (await ScalarAsync<string>(
+                    db,
+                    """
+                    SELECT string_agg(charges_tax_or_semaforizacion::text, ',')
+                    FROM admin.transit_office_year_settings WHERE transit_office_id = {0}
+                    """,
+                    ct,
+                    officeId))
+                .Should().Be("true");
         }
         finally
         {
