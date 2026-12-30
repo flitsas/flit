@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json.Nodes;
+using Flit.Integration.Tests.MarcaBlanca;
 using Flit.Integration.Tests.Postgres;
 using Flit.Integration.Tests.Tenancy;
 using Flit.Tramites.Application.UseCases.Avaluos;
@@ -11,10 +12,8 @@ using Flit.Tramites.Application.UseCases.Consultations;
 using Flit.Tramites.Domain.Integration;
 using Flit.Tramites.Domain.Tramites.Cotizacion;
 using FluentAssertions;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
-using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -30,7 +29,8 @@ namespace Flit.Integration.Tests.Tramites;
 /// ejemplo: <c>{ "plate": "ABC123", "procedureTypeId": "…", "companyTenantId": "…" }</c>.
 /// </summary>
 [Trait("Feature", "15286")]
-public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixture) : PostgresTestBase(fixture), ILoggerProvider, ILogger
+public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixture, HostsPorClase hosts, SimulacionCotizacionHttpTests.Dobles dobles)
+    : PostgresTestBase(fixture), IClassFixture<HostsPorClase>, IClassFixture<SimulacionCotizacionHttpTests.Dobles>
 {
     private const string Ruta = "/api/v1/admin/plataforma/quote-simulations";
     private const string Placa = "ZZC987";
@@ -39,9 +39,7 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
     private static readonly Guid Gestora = HierarchyScenario.X;
     private static readonly string[] Centinelas = [Placa, DocComprador, DocVendedor, "CENTINELAVIN", "CENTINELAMULTA", "CENTINELAERROR"];
 
-    private readonly IConsultationProviderChainResolver _vehiculos = Substitute.For<IConsultationProviderChainResolver>();
-    private readonly ConcurrentQueue<string> _log = new();
-    private Func<CancellationToken, Task<ConsultationResult>> _runt = _ => Task.FromResult(Vehiculo());
+    private readonly Dobles _dobles = dobles.Reiniciar();
     private Guid _tipo;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -53,27 +51,73 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
             new HydratedField("vin", "CENTINELAVIN", null), new HydratedField("transit_office_name", "SECRETARIA DE MOVILIDAD DE MEDELLIN", null),
         ]);
 
-    private WebApplicationFactory<Program> Host(WebApplicationFactory<Program> original, bool encendido = true)
+    /// <summary>Uno por configuración para toda la clase. Se pide después de <see cref="PrepararAsync"/>, que fija la conexión.</summary>
+    private WebApplicationFactory<Program> Host(bool encendido = true) => hosts.Obtener(
+        Fixture,
+        new Dictionary<string, string?> { ["Cotizacion:SimuladorHabilitado"] = encendido ? "true" : "false" },
+        _dobles.Registrar,
+        "simulador");
+
+    /// <summary>
+    /// Proveedores de prueba y registro del host compartido. Cada prueba empieza con las respuestas, las llamadas, el registro
+    /// y los cupos en cero.
+    /// </summary>
+    public sealed class Dobles : ILoggerProvider, ILogger
     {
-        _vehiculos.ConsultAsync(default, null!, null, default).ReturnsForAnyArgs(c => _runt(c.ArgAt<CancellationToken>(3)));
-        var multas = Substitute.For<IConsultationProvider>();
-        multas.ConsultAsync(null!, default).ReturnsForAnyArgs(_ => new ConsultationResult(
-            "verifik_simit", "yellow",
-            [new ConsultationCheck("multas", "Multas", "warn", "prueba", null, [new FineDetail("CENTINELAMULTA", null, 10_000m, null, null, null)])], []));
-        var proveedores = Substitute.For<IConsultationProviderRegistry>();
-        proveedores.Resolve(null!).ReturnsForAnyArgs(multas);
-        var avaluos = Substitute.For<IAvaluoSugeridor>();
-        avaluos.SugerirAsync(default, default, null!, default).ReturnsForAnyArgs(
-            new SuggestedCommercialValue(null, null, [AvaluoResult.Ok("fasecolda", 50_000_000)]));
-        return original.WithWebHostBuilder(b => b
-            .UseSetting("Cotizacion:SimuladorHabilitado", encendido ? "true" : "false")
-            .ConfigureTestServices(s =>
-            {
-                s.AddScoped(_ => _vehiculos);
-                s.AddScoped(_ => proveedores);
-                s.AddScoped(_ => avaluos);
-                s.AddSingleton<ILoggerProvider>(this);
-            }));
+        private readonly LimitadoresPorPrueba _limitadores = new();
+        private readonly IConsultationProviderRegistry _proveedores = Substitute.For<IConsultationProviderRegistry>();
+        private readonly IAvaluoSugeridor _avaluos = Substitute.For<IAvaluoSugeridor>();
+        private readonly ConcurrentQueue<string> _log = new();
+
+        public Dobles()
+        {
+            Vehiculos.ConsultAsync(default, null!, null, default).ReturnsForAnyArgs(c => Runt(c.ArgAt<CancellationToken>(3)));
+            var multas = Substitute.For<IConsultationProvider>();
+            multas.ConsultAsync(null!, default).ReturnsForAnyArgs(_ => new ConsultationResult(
+                "verifik_simit", "yellow",
+                [new ConsultationCheck("multas", "Multas", "warn", "prueba", null, [new FineDetail("CENTINELAMULTA", null, 10_000m, null, null, null)])], []));
+            _proveedores.Resolve(null!).ReturnsForAnyArgs(multas);
+            _avaluos.SugerirAsync(default, default, null!, default).ReturnsForAnyArgs(
+                new SuggestedCommercialValue(null, null, [AvaluoResult.Ok("fasecolda", 50_000_000)]));
+            Reiniciar();
+        }
+
+        public IConsultationProviderChainResolver Vehiculos { get; } = Substitute.For<IConsultationProviderChainResolver>();
+
+        public Func<CancellationToken, Task<ConsultationResult>> Runt { get; set; } = null!;
+
+        public IReadOnlyCollection<string> Log => _log;
+
+        public Dobles Reiniciar()
+        {
+            Runt = _ => Task.FromResult(Vehiculo());
+            Vehiculos.ClearReceivedCalls();
+            _log.Clear();
+            _limitadores.Reiniciar();
+            return this;
+        }
+
+        public void Registrar(IServiceCollection servicios)
+        {
+            servicios.AddScoped(_ => Vehiculos);
+            servicios.AddScoped(_ => _proveedores);
+            servicios.AddScoped(_ => _avaluos);
+            servicios.AddSingleton<ILoggerProvider>(this);
+            _limitadores.Registrar(servicios);
+        }
+
+        ILogger ILoggerProvider.CreateLogger(string categoryName) => this;
+
+        void IDisposable.Dispose()
+        {
+        }
+
+        IDisposable? ILogger.BeginScope<TState>(TState state) => null;
+
+        bool ILogger.IsEnabled(LogLevel logLevel) => true;
+
+        void ILogger.Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            _log.Enqueue($"[{eventId.Id}] {formatter(state, exception)} {exception}");
     }
 
     private async Task PrepararAsync()
@@ -178,8 +222,7 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
             """);
         try
         {
-            await using var original = new WebApplicationFactory<Program>();
-            await using var host = Host(original);
+            var host = Host();
             using var cliente = SuperAdmin(host);
             var habilitado = await EstaHabilitadoAsync(host);
             var tramite = await SembrarTramiteCotizadoAsync();
@@ -257,8 +300,7 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
     public async Task CG2_SG3_SG4_ElRastroDiceQuienYCuando_SinPlacaNiDocumentos_AunqueFalleOSeCorte()
     {
         await PrepararAsync();
-        await using var original = new WebApplicationFactory<Program>();
-        await using var host = Host(original);
+        var host = Host();
         using var cliente = SuperAdmin(host);
         cliente.DefaultRequestHeaders.Add("X-Correlation-Id", "correlacion-15310");
         cliente.DefaultRequestHeaders.Add("User-Agent", "navegador-15310");
@@ -274,7 +316,7 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
             """)).Should().Be(
             $"{Gestora}|tramites|quote_simulation|simulate|success|{HierarchyScenario.UserOf(HierarchyScenario.S)}|COMPANY|{Gestora}|navegador-15310|{_tipo}|true|true|correlacion-15310|4");
 
-        _runt = _ => throw new InvalidOperationException($"CENTINELAERROR {Placa}");
+        _dobles.Runt = _ => throw new InvalidOperationException($"CENTINELAERROR {Placa}");
         var caida = await SimularAsync(cliente, Cuerpo());
         caida.Estado.Should().Be(503);
         caida.Cuerpo!["error"]!.GetValue<string>().Should().Be("runt_no_disponible");
@@ -282,7 +324,7 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
 
         using var corte = new CancellationTokenSource();
         var termino = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _runt = async ct =>
+        _dobles.Runt = async ct =>
         {
             await corte.CancelAsync();
             try
@@ -306,10 +348,10 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
         {
             (exito.Texto + caida.Texto).Should().NotContain(centinela);
             auditado.Should().NotContain(centinela);
-            _log.Where(l => l.Contains(centinela, StringComparison.Ordinal)).Should().BeEmpty();
+            _dobles.Log.Where(l => l.Contains(centinela, StringComparison.Ordinal)).Should().BeEmpty();
         }
 
-        _log.Should().Contain(l => l.Contains(HierarchyScenario.UserOf(HierarchyScenario.S).ToString(), StringComparison.Ordinal)
+        _dobles.Log.Should().Contain(l => l.Contains(HierarchyScenario.UserOf(HierarchyScenario.S).ToString(), StringComparison.Ordinal)
             && l.Contains(_tipo.ToString(), StringComparison.Ordinal));
     }
 
@@ -317,8 +359,7 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
     public async Task SG4_SiElRastroNoSePuedeGuardar_LaSimulacionSigue_YQuedaElError()
     {
         await PrepararAsync();
-        await using var original = new WebApplicationFactory<Program>();
-        await using var host = Host(original);
+        var host = Host();
         using var cliente = SuperAdmin(host);
         const string restriccion = "ck_falla_15310";
         await EjecutarAsync($"ALTER TABLE admin.tenant_config_audit_logs ADD CONSTRAINT {restriccion} CHECK (entity_name <> 'quote_simulation')");
@@ -328,9 +369,9 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
 
             respuesta.Estado.Should().Be(200, "respuesta: {0}", respuesta.Texto);
             (await RastrosAsync()).Should().Be(0);
-            _log.Where(l => l.StartsWith("[10678]", StringComparison.Ordinal)).Should().ContainSingle()
+            _dobles.Log.Where(l => l.StartsWith("[10678]", StringComparison.Ordinal)).Should().ContainSingle()
                 .Which.Should().Contain("quote_simulation").And.Contain(HierarchyScenario.UserOf(HierarchyScenario.S).ToString());
-            _log.Where(l => Centinelas.Any(c => l.Contains(c, StringComparison.Ordinal))).Should().BeEmpty();
+            _dobles.Log.Where(l => Centinelas.Any(c => l.Contains(c, StringComparison.Ordinal))).Should().BeEmpty();
         }
         finally
         {
@@ -342,8 +383,7 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
     public async Task Enmienda3_RastroBloqueado_SigueALosCincoSegundos_YQuedaElErrorConLaGestora()
     {
         await PrepararAsync();
-        await using var original = new WebApplicationFactory<Program>();
-        await using var host = Host(original);
+        var host = Host();
         using var cliente = SuperAdmin(host);
         (await SimularAsync(cliente, Cuerpo())).Estado.Should().Be(200, "deja el servidor caliente antes de medir");
         await using var otra = await Fixture.OpenConnectionAsync();
@@ -358,17 +398,16 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
         }
 
         (await RastrosAsync()).Should().Be(1, "el de la primera simulación");
-        _log.Where(l => l.StartsWith("[15312]", StringComparison.Ordinal)).Should().ContainSingle()
+        _dobles.Log.Where(l => l.StartsWith("[15312]", StringComparison.Ordinal)).Should().ContainSingle()
             .Which.Should().Contain(Gestora.ToString()).And.Contain(HierarchyScenario.UserOf(HierarchyScenario.S).ToString());
-        _log.Where(l => Centinelas.Any(c => l.Contains(c, StringComparison.Ordinal))).Should().BeEmpty();
+        _dobles.Log.Where(l => Centinelas.Any(c => l.Contains(c, StringComparison.Ordinal))).Should().BeEmpty();
     }
 
     [PostgresFact]
     public async Task SG4_CortarMientrasSeGuardaElRastro_NoLoEvita()
     {
         await PrepararAsync();
-        await using var original = new WebApplicationFactory<Program>();
-        await using var host = Host(original);
+        var host = Host();
         using var cliente = SuperAdmin(host);
         (await SimularAsync(cliente, Cuerpo())).Estado.Should().Be(200, "deja el servidor caliente antes de medir");
         await using var otra = await Fixture.OpenConnectionAsync();
@@ -407,8 +446,7 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
     public async Task SG1_SG6_Accesos_YApagado()
     {
         await PrepararAsync();
-        await using var original = new WebApplicationFactory<Program>();
-        await using var host = Host(original);
+        var host = Host();
 
         using (var anonimo = host.CreateClient())
             (await SimularAsync(anonimo, Cuerpo())).Estado.Should().Be(401);
@@ -430,7 +468,7 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
             respuesta.Cuerpo!["error"]!.GetValue<string>().Should().Be("actor_requerido");
         }
 
-        await using var apagado = Host(original, encendido: false);
+        var apagado = Host(encendido: false);
         using (var admin = Cliente(apagado, Gestora, "AdminCompany"))
             (await SimularAsync(admin, Cuerpo())).Estado.Should().Be(403, "el interruptor no dice nada a quien no tiene acceso");
         using (var superAdmin = SuperAdmin(apagado))
@@ -441,7 +479,7 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
             respuesta.Respuesta.Headers.CacheControl!.NoStore.Should().BeTrue();
         }
 
-        _vehiculos.ReceivedCalls().Should().BeEmpty();
+        _dobles.Vehiculos.ReceivedCalls().Should().BeEmpty();
         (await RastrosAsync()).Should().Be(0);
 
         using var conCabeceraAjena = SuperAdmin(host);
@@ -455,8 +493,7 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
     public async Task SG8_Errores_ConSuCodigoYSuEstado_SinRepetirLoRecibido()
     {
         await PrepararAsync();
-        await using var original = new WebApplicationFactory<Program>();
-        await using var host = Host(original);
+        var host = Host();
         using var cliente = SuperAdmin(host);
         var personaNatural = new Guid("00000000-0000-0000-0000-0000000f1171");
         await EjecutarAsync(
@@ -494,7 +531,7 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
         ventaEnorme.Respuesta.Content.Headers.ContentType!.MediaType.Should().Be("application/json");
         ventaEnorme.Cuerpo!.AsObject().Select(p => p.Key).Should().Equal("error");
         ventaEnorme.Texto.Should().NotContainEquivalentOf("1E+30").And.NotContain(Placa);
-        _vehiculos.ReceivedCalls().Should().BeEmpty();
+        _dobles.Vehiculos.ReceivedCalls().Should().BeEmpty();
         (await RastrosAsync()).Should().Be(0);
 
         foreach (var (check, estadoCheck, estado, error) in new[]
@@ -503,25 +540,24 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
                      ("provider", "error", 503, "runt_no_disponible"),
                  })
         {
-            _runt = _ => Task.FromResult(new ConsultationResult("x", "red", [new ConsultationCheck(check, check, estadoCheck, "x", null)], []));
+            _dobles.Runt = _ => Task.FromResult(new ConsultationResult("x", "red", [new ConsultationCheck(check, check, estadoCheck, "x", null)], []));
             var respuesta = await SimularAsync(cliente, Cuerpo());
             respuesta.Estado.Should().Be(estado);
             respuesta.Cuerpo!["error"]!.GetValue<string>().Should().Be(error);
         }
 
-        _log.Where(l => Centinelas.Any(c => l.Contains(c, StringComparison.Ordinal))).Should().BeEmpty();
+        _dobles.Log.Where(l => Centinelas.Any(c => l.Contains(c, StringComparison.Ordinal))).Should().BeEmpty();
     }
 
     [PostgresFact]
     public async Task CG3_SG5_EnCursoYLimite_ConLaEsperaEnLaCabeceraYEnElCuerpo()
     {
         await PrepararAsync();
-        await using var original = new WebApplicationFactory<Program>();
-        await using var host = Host(original);
+        var host = Host();
         using var cliente = SuperAdmin(host);
         var espera = new TaskCompletionSource<ConsultationResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var consultando = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _runt = _ =>
+        _dobles.Runt = _ =>
         {
             consultando.TrySetResult();
             return espera.Task;
@@ -551,24 +587,10 @@ public sealed class SimulacionCotizacionHttpTests(PostgresDatabaseFixture fixtur
     public async Task LaPlantilla_EsLaDelGateway_SinBarraFinal()
     {
         await PrepararAsync();
-        await using var original = new WebApplicationFactory<Program>();
-        await using var host = Host(original);
+        var host = Host();
 
         host.Services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
             .Where(e => e.RoutePattern.RawText!.Contains("quote-simulations", StringComparison.Ordinal))
             .Select(e => e.RoutePattern.RawText).Should().Equal(Ruta);
     }
-
-    ILogger ILoggerProvider.CreateLogger(string categoryName) => this;
-
-    void IDisposable.Dispose()
-    {
-    }
-
-    IDisposable? ILogger.BeginScope<TState>(TState state) => null;
-
-    bool ILogger.IsEnabled(LogLevel logLevel) => true;
-
-    void ILogger.Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
-        _log.Enqueue($"[{eventId.Id}] {formatter(state, exception)} {exception}");
 }
