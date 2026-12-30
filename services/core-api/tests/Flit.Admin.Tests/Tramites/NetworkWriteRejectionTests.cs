@@ -137,6 +137,7 @@ public sealed class NetworkWriteRejectionTests : IClassFixture<NetworkWriteRejec
         ("POST", "/api/v1/admin/tramites/{id}/documentos"),
         // Forzar matrícula (Épica #14898): el endpoint responde 403 FORZAR_MATRICULA_SOLO_SUPERADMIN a quien no es SuperAdmin.
         ("POST", "/api/v1/tramites/instances/{id}/forzar-matricula"),
+        ("POST", "/api/v1/tramites/instances/{id}/quote/reconciliations"), // HU #15312
     ];
 
     public static TheoryData<string, string> SuperAdminRoutes()
