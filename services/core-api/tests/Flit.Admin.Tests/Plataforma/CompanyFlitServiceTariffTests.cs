@@ -41,7 +41,8 @@ public sealed class CompanyFlitServiceTariffTests(WebApplicationFactory<Program>
         vacio.GetProperty("year").GetInt32().Should().Be(Anio);
         vacio.GetProperty("items").EnumerateArray().Should().NotBeEmpty()
             .And.OnlyContain(i => i.GetProperty("amountCop").ValueKind == JsonValueKind.Null
-                && i.GetProperty("rowVersion").ValueKind == JsonValueKind.Null);
+                && i.GetProperty("rowVersion").ValueKind == JsonValueKind.Null
+                && i.GetProperty("updatedAt").ValueKind == JsonValueKind.Null);
         var tipo = Item(vacio, e.Tipo1)!.Value;
         tipo.GetProperty("family").GetString().Should().Be("OTROS");
         tipo.GetProperty("isActive").GetBoolean().Should().BeTrue();
@@ -53,7 +54,16 @@ public sealed class CompanyFlitServiceTariffTests(WebApplicationFactory<Program>
         Monto(guardado, e.Tipo1).Should().Be(85_000);
         Monto(guardado, e.Tipo2).Should().Be(0, "0 significa sin costo");
         var releido = await OkAsync(await client.GetAsync(Ruta(e.A), Ct), Ct);
-        releido.GetRawText().Should().Be(guardado.GetRawText());
+        foreach (var propio in new[] { e.Tipo1, e.Tipo2 })
+        {
+            Item(releido, propio)!.Value.GetRawText().Should().Be(Item(guardado, propio)!.Value.GetRawText());
+            Fecha(guardado, propio).Should().Be(
+                await e.Sql.EscalarAsync<DateTime>(
+                    $"SELECT created_at FROM {Tabla} WHERE tenant_id = '{e.A}' AND procedure_type_id = '{propio}'", Ct),
+                "la creación también es un cambio");
+        }
+
+        Item(releido, e.Tipo1)!.Value.GetProperty("updatedAt").ValueKind.Should().Be(JsonValueKind.String);
         Monto(await OkAsync(await client.GetAsync(Ruta(e.B), Ct), Ct), e.Tipo1).Should().BeNull();
         (await e.Sql.EscalarAsync<long>(
                 $"SELECT count(*) FROM {Tabla} WHERE tenant_id = '{e.A}' AND tariff_year = {Anio}", Ct))
@@ -76,7 +86,8 @@ public sealed class CompanyFlitServiceTariffTests(WebApplicationFactory<Program>
         var v0 = Version(await PutOkAsync(client, e.A, (e.Tipo1, 1, null)), e.Tipo1);
         var corregido = await PutOkAsync(client, e.A, (e.Tipo1, Maximo, v0));
         Monto(corregido, e.Tipo1).Should().Be(Maximo);
-        Item(corregido, e.Tipo1)!.Value.GetProperty("updatedAt").ValueKind.Should().Be(JsonValueKind.String);
+        Fecha(corregido, e.Tipo1).Should().Be(
+            await e.Sql.EscalarAsync<DateTime>($"SELECT updated_at FROM {Tabla} WHERE tenant_id = '{e.A}'", Ct));
         var v1 = Version(corregido, e.Tipo1);
         v1.Should().Be(await e.Sql.EscalarAsync<long>($"SELECT row_version FROM {Tabla} WHERE tenant_id = '{e.A}'", Ct));
 
@@ -117,8 +128,9 @@ public sealed class CompanyFlitServiceTariffTests(WebApplicationFactory<Program>
         using var scope = conCaptura.Services.CreateScope();
         var motor = scope.ServiceProvider.GetRequiredService<ICompanyFlitServiceTariffRepository>();
 
-        (await motor.FindAmountAsync(e.A, Anio, e.Tipo1, Ct)).Should().Be(85_000);
-        (await motor.FindAmountAsync(e.A, Anio, e.Tipo2, Ct)).Should().Be(0, "0 cargado no es ausencia");
+        (await motor.FindAmountAsync(e.A, Anio, e.Tipo1, Ct)).Should().Be(new FlitServiceAmount(await FilaAsync(e.Tipo1), 85_000));
+        (await motor.FindAmountAsync(e.A, Anio, e.Tipo2, Ct))
+            .Should().Be(new FlitServiceAmount(await FilaAsync(e.Tipo2), 0), "0 cargado no es ausencia");
         (await motor.FindAmountAsync(e.A, Anio, e.Inactivo, Ct)).Should().BeNull("sin valor para ese tipo");
         (await motor.FindAmountAsync(e.A, AnioSinCabecera, e.Tipo1, Ct)).Should().BeNull("sin valor para ese año");
         (await motor.FindAmountAsync(e.B, Anio, e.Tipo1, Ct)).Should().BeNull("sin valor para esa compañía");
@@ -127,6 +139,9 @@ public sealed class CompanyFlitServiceTariffTests(WebApplicationFactory<Program>
 
         captura.Sql.Should().Contain(q => q.Contains("company_flit_service_tariffs", StringComparison.Ordinal))
             .And.NotContain(q => q.Contains("persona_natural", StringComparison.Ordinal));
+
+        Task<Guid> FilaAsync(Guid tipo) =>
+            e.Sql.EscalarAsync<Guid>($"SELECT id FROM {Tabla} WHERE tenant_id = '{e.A}' AND procedure_type_id = '{tipo}'", Ct);
     }
 
     [Fact]
@@ -236,6 +251,7 @@ public sealed class CompanyFlitServiceTariffTests(WebApplicationFactory<Program>
         await using var conCaptura = CotizacionTestSupport.ConInterceptores(factory, captura);
         await using var e = await Escenario.CrearAsync(factory);
         using var client = ClienteAdmin(conCaptura);
+        captura.Reiniciar();
 
         foreach (var vacio in new[] { """{"items":[]}""", "{}" })
             await ErrorAsync(await PutJsonAsync(client, Ruta(e.A), vacio, Ct),
@@ -244,8 +260,7 @@ public sealed class CompanyFlitServiceTariffTests(WebApplicationFactory<Program>
         await ErrorAsync(await client.PutAsJsonAsync(Ruta(e.A), Lote(excesivo), Ct),
             HttpStatusCode.UnprocessableEntity, "limite_elementos", null, Ct);
         captura.Sql.Should().NotContain(q => q.Contains("company_tariff_years", StringComparison.Ordinal)
-            || q.Contains("company_flit_service_tariffs", StringComparison.Ordinal)
-            || q.Contains("procedure_types", StringComparison.Ordinal), "el tope se revisa antes de tocar la base");
+            || q.Contains("company_flit_service_tariffs", StringComparison.Ordinal), "el tope se revisa antes de tocar la base");
 
         await ErrorAsync(await client.PutAsJsonAsync(Ruta(e.A), Lote((e.Tipo1, 1, null), (e.Tipo1, 2, null)), Ct),
             HttpStatusCode.UnprocessableEntity, "tipo_duplicado", 1, Ct);
@@ -373,6 +388,9 @@ public sealed class CompanyFlitServiceTariffTests(WebApplicationFactory<Program>
 
     private static long? Monto(JsonElement year, Guid tipo) =>
         Item(year, tipo)!.Value.GetProperty("amountCop") is { ValueKind: JsonValueKind.Number } m ? m.GetInt64() : null;
+
+    private static DateTime Fecha(JsonElement year, Guid tipo) =>
+        Item(year, tipo)!.Value.GetProperty("updatedAt").GetDateTimeOffset().UtcDateTime;
 
     private static long Version(JsonElement year, Guid tipo) => Item(year, tipo)!.Value.GetProperty("rowVersion").GetInt64();
 

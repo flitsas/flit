@@ -30122,7 +30122,7 @@ components:
               isActive: { type: boolean }
               amountCop: { type: integer, format: int64, nullable: true, description: Null = sin valor. 0 = sin costo. }
               rowVersion: { type: integer, format: int64, nullable: true }
-              updatedAt: { type: string, format: date-time, nullable: true, description: Null hasta la primera corrección. }
+              updatedAt: { type: string, format: date-time, nullable: true, description: Último cambio; sin correcciones, el momento del alta. Null = sin valor. }
             required: [procedureTypeId, code, name, family, isActive, amountCop, rowVersion, updatedAt]
       required: [tenantId, companyName, year, items]
     UpdateFlitServiceTariffsRequest:
