@@ -811,11 +811,21 @@ const ACTIVE_IDENTITY_STATUSES: readonly BiometricEstado[] = [
   'aprobado',
 ];
 
+/**
+ * Bug #15314 — `id`/`name`/`autoComplete` propios por propietario: con el mismo `name`/`autocomplete` el navegador
+ * rellenaba el correo o el teléfono de uno en el otro.
+ */
+function autofillPropio(rol: ActorRol, ordinal: number, campo: string, token: 'email' | 'tel') {
+  return { name: `${rol}-${ordinal}-${campo}`, autoComplete: `section-${rol}-${ordinal} ${token}` };
+}
+
 /** Info mínima para el modal de confirmación: a quién afecta y a qué correo se reenviará. */
 interface EmailChangeConfirmInfo {
   rol: ActorRol;
   roleLabel: string;
   newEmail: string;
+  ordinal: number;
+  manual: boolean;
 }
 
 /**
@@ -2497,6 +2507,22 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
     emailChangeResolverRef.current = null;
   };
 
+  // Bug #15314 — el PUT reemplazó un enlace manual: se informa antes de avanzar de paso (incluido si no salió).
+  const [enlacesManuales, setEnlacesManuales] = useState<EnlaceManualAviso[] | null>(null);
+  const enlacesManualesResolverRef = useRef<(() => void) | null>(null);
+
+  const informarEnlacesManuales = (avisos: EnlaceManualAviso[]): Promise<void> =>
+    new Promise((resolve) => {
+      enlacesManualesResolverRef.current = resolve;
+      setEnlacesManuales(avisos);
+    });
+
+  const cerrarEnlacesManuales = () => {
+    setEnlacesManuales(null);
+    enlacesManualesResolverRef.current?.();
+    enlacesManualesResolverRef.current = null;
+  };
+
   const requestRlSwitchConfirm = (variant: 'runt' | 'preload'): Promise<boolean> =>
     new Promise((resolve) => {
       rlSwitchResolverRef.current = resolve;
@@ -2527,30 +2553,44 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
   ): Promise<EmailChangeConfirmInfo[]> => {
     const persisted = state.actors ?? [];
     const candidates = updated.flatMap((a) => {
-      const prev = persisted.find((p) => p.rol === a.rol);
+      // Bug #15314 — con varios propietarios, el guardado se empareja por rol + ordinal.
+      const ordinal = a.ordinal ?? 1;
+      const prev = persisted.find((p) => p.rol === a.rol && (p.ordinal ?? 1) === ordinal);
       if (!prev) return [];
       const prevEmail = subjectEmail(prev).toLowerCase();
       const newEmail = subjectEmail(a).toLowerCase();
       if (!prevEmail || !newEmail || prevEmail === newEmail) return [];
-      return [{ rol: a.rol, newEmail: subjectEmail(a), prevDoc: subjectDocument(prev) }];
+      return [{ rol: a.rol, ordinal, newEmail: subjectEmail(a), prevDoc: subjectDocument(prev) }];
     });
     if (candidates.length === 0 || !instanceId) return [];
 
     try {
       const { validations } = await tramitesClient.getBiometricState(instanceId);
-      return candidates
-        .filter(({ rol, prevDoc }) =>
-          validations.some(
-            (v) =>
-              matchesRol(v.partyRole, rol) &&
-              ACTIVE_IDENTITY_STATUSES.includes(v.status) &&
-              !!prevDoc.tipo &&
-              !!prevDoc.numero &&
-              v.documentType === prevDoc.tipo &&
-              v.documentNumber === prevDoc.numero?.trim(),
-          ),
-        )
-        .map(({ rol, newEmail }) => ({ rol, roleLabel: ROL_LABEL[rol], newEmail }));
+      return candidates.flatMap(({ rol, ordinal, newEmail, prevDoc }) => {
+        const vigentes = validations.filter(
+          (v) =>
+            matchesRol(v.partyRole, rol) &&
+            // Manual: se emite enlace nuevo mientras se espera captura (también rechazada); el resto no cambia.
+            (v.provider === 'manual'
+              ? v.status === 'manual_activo' || (v.status === 'rechazado' && v.rejectionReasonCode != null)
+              : ACTIVE_IDENTITY_STATUSES.includes(v.status)) &&
+            !!prevDoc.tipo &&
+            !!prevDoc.numero &&
+            v.documentType === prevDoc.tipo &&
+            v.documentNumber === prevDoc.numero?.trim(),
+        );
+        if (vigentes.length === 0) return [];
+        const varios = updated.filter((a) => a.rol === rol).length > 1;
+        return [
+          {
+            rol,
+            ordinal,
+            roleLabel: rotuloDelActor(rol, varios ? ordinal : undefined),
+            newEmail,
+            manual: vigentes.some((v) => v.provider === 'manual'),
+          },
+        ];
+      });
     } catch {
       // Best-effort: si no se puede consultar el estado biométrico, no se bloquea el guardado (el
       // aviso previo es una ayuda informativa, no un gate duro — el backend reenvía igual si aplica).
@@ -2605,9 +2645,23 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
       settle();
       // Fecha de expedición (RNMC) — persistencia best-effort tras guardar los actores.
       await persistIssueDates();
+      if (ok.enlacesManuales.length > 0) {
+        await informarEnlacesManuales(
+          ok.enlacesManuales.map((e) => {
+            const delRol = normalized.filter((a) => a.rol === e.rol);
+            const actor = delRol.find((a) => (a.ordinal ?? 1) === e.ordinal);
+            return {
+              id: e.validationId,
+              roleLabel: rotuloDelActor(e.rol, delRol.length > 1 ? e.ordinal : undefined),
+              email: actor ? subjectEmail(actor) : '',
+              enviado: e.enviado,
+            };
+          }),
+        );
+      }
       onSaved?.(normalized);
     }
-    return ok;
+    return !!ok;
   };
 
   useImperativeHandle(ref, () => ({ save: submitActors, hasPendingChanges: pending.hasPendingChanges }));
@@ -3477,7 +3531,9 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
               Correo electrónico <span style={{ color: 'var(--destructive)' }}><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
             </label>
             <input
+              key={`${index}-rl-email`}
               id={`${index}-rl-email`}
+              {...autofillPropio(actor.rol, actor.ordinal ?? index + 1, 'rl-email', 'email')}
               type="email"
               value={rl.email ?? ''}
               onChange={(e) => updateRepLegal(index, { email: e.target.value })}
@@ -3497,11 +3553,12 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
               Teléfono <span className="font-normal">(opcional)</span>
             </label>
             <input
+              key={`${index}-rl-telefono`}
               id={`${index}-rl-telefono`}
+              {...autofillPropio(actor.rol, actor.ordinal ?? index + 1, 'rl-telefono', 'tel')}
               type="tel"
               inputMode="numeric"
               pattern="[0-9]*"
-              autoComplete="tel"
               value={rl.telefono ?? ''}
               onChange={(e) => updateRepLegal(index, { telefono: e.target.value })}
               className={`${INPUT_BASE} mt-1.5`}
@@ -3933,12 +3990,14 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
               />
             </div>
             <div>
-              <label htmlFor="comprador-email" className={`${WIZARD_LABEL} mb-1.5 flex items-center gap-1.5`}>
+              <label htmlFor={splitActiveOrdinal === 1 ? 'comprador-email' : `comprador-email-${splitActiveOrdinal}`} className={`${WIZARD_LABEL} mb-1.5 flex items-center gap-1.5`}>
                 Correo electrónico
                 <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
               </label>
               <input
-                id="comprador-email"
+                key={`comprador-email-${splitActiveOrdinal}`}
+                id={splitActiveOrdinal === 1 ? 'comprador-email' : `comprador-email-${splitActiveOrdinal}`}
+                {...autofillPropio(actor.rol, splitActiveOrdinal, 'email', 'email')}
                 type="email"
                 value={actor.email}
                 onChange={(e) => {
@@ -3958,16 +4017,17 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
             </div>
             {/* Fila 2: teléfono | ciudad | dirección */}
             <div>
-              <label htmlFor="comprador-telefono" className={`${WIZARD_LABEL} mb-1.5 flex items-center gap-1.5`}>
+              <label htmlFor={splitActiveOrdinal === 1 ? 'comprador-telefono' : `comprador-telefono-${splitActiveOrdinal}`} className={`${WIZARD_LABEL} mb-1.5 flex items-center gap-1.5`}>
                 Teléfono
                 <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
               </label>
               <input
-                id="comprador-telefono"
+                key={`comprador-telefono-${splitActiveOrdinal}`}
+                id={splitActiveOrdinal === 1 ? 'comprador-telefono' : `comprador-telefono-${splitActiveOrdinal}`}
+                {...autofillPropio(actor.rol, splitActiveOrdinal, 'telefono', 'tel')}
                 type="tel"
                 inputMode="numeric"
                 pattern="[0-9]*"
-                autoComplete="tel"
                 maxLength={ACTOR_TELEFONO_MAX_LENGTH}
                 required
                 aria-required="true"
@@ -4106,6 +4166,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
           onConfirm={() => resolveEmailChangeConfirm(true)}
         />
       )}
+      {enlacesManuales && <EnlacesManualesModal avisos={enlacesManuales} onClose={cerrarEnlacesManuales} />}
       {rlSwitchConfirm && (
         <RlSwitchConfirmModal
           variant={rlSwitchConfirm.variant}
@@ -4557,7 +4618,9 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                         <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
                       </label>
                       <input
+                        key={`${prefix}-email-${activeOrdinal}`}
                         id={`${prefix}-email`}
+                        {...autofillPropio(actor.rol, activeOrdinal, 'email', 'email')}
                         type="email"
                         value={actor.email}
                         onChange={(e) => {
@@ -4581,11 +4644,12 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
                         <span style={{ color: 'var(--destructive)' }} aria-label="obligatorio"><Icono nombre="asterisco" className="inline-block h-[0.6em] w-[0.6em] align-[0.3em]" /></span>
                       </label>
                       <input
+                        key={`${prefix}-telefono-${activeOrdinal}`}
                         id={`${prefix}-telefono`}
+                        {...autofillPropio(actor.rol, activeOrdinal, 'telefono', 'tel')}
                         type="tel"
                         inputMode="numeric"
                         pattern="[0-9]*"
-                        autoComplete="tel"
                         maxLength={ACTOR_TELEFONO_MAX_LENGTH}
                         required
                         aria-required="true"
@@ -4740,6 +4804,7 @@ export const ActorsForm = forwardRef<ActorsFormHandle, Props>(function ActorsFor
         onConfirm={() => resolveEmailChangeConfirm(true)}
       />
     )}
+    {enlacesManuales && <EnlacesManualesModal avisos={enlacesManuales} onClose={cerrarEnlacesManuales} />}
     {rlSwitchConfirm && (
       <RlSwitchConfirmModal
         variant={rlSwitchConfirm.variant}
@@ -4784,13 +4849,21 @@ function EmailReenvioConfirmModal({
     >
       <div ref={containerRef} className="space-y-4">
         <div className="space-y-2 text-xs" role="alert">
-          {changes.map((c) => (
-            <p key={c.rol}>
-              Este cambio reenviará el correo de validación de identidad de{' '}
-              <span className="font-semibold">{c.roleLabel}</span> a{' '}
-              <span className="font-semibold">{c.newEmail}</span> e invalidará el enlace anterior.
-            </p>
-          ))}
+          {changes.map((c) =>
+            c.manual ? (
+              <p key={`${c.rol}-${c.ordinal}`}>
+                Este cambio enviará un enlace nuevo de validación de identidad manual de{' '}
+                <span className="font-semibold">{c.roleLabel}</span> al correo nuevo{' '}
+                <span className="font-semibold">{c.newEmail}</span> e invalidará el enlace anterior.
+              </p>
+            ) : (
+              <p key={`${c.rol}-${c.ordinal}`}>
+                Este cambio reenviará el correo de validación de identidad de{' '}
+                <span className="font-semibold">{c.roleLabel}</span> a{' '}
+                <span className="font-semibold">{c.newEmail}</span> e invalidará el enlace anterior.
+              </p>
+            ),
+          )}
           <p className="opacity-70">¿Continuar?</p>
         </div>
         <div className="flex items-center justify-end gap-2">
@@ -4809,6 +4882,65 @@ function EmailReenvioConfirmModal({
             style={{ background: GRADIENT }}
           >
             Continuar
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+interface EnlaceManualAviso {
+  id: string;
+  roleLabel: string;
+  email: string;
+  enviado: boolean;
+}
+
+/** Bug #15314 — resultado de los enlaces manuales que reemplazó el guardado. */
+function EnlacesManualesModal({ avisos, onClose }: { avisos: EnlaceManualAviso[]; onClose: () => void }) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const cerrarRef = useRef<HTMLButtonElement | null>(null);
+  useWizardFocusTrap(containerRef, { active: true, onEscape: onClose, initialFocusRef: cerrarRef });
+  const hayFallos = avisos.some((a) => !a.enviado);
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={hayFallos ? 'El enlace nuevo no se envió' : 'Enlace de validación enviado'}
+      icono="alerta"
+      iconBg="var(--color-flit-alert)"
+      size="sm"
+    >
+      <div ref={containerRef} className="space-y-4">
+        <div className="space-y-2 text-xs" role="alert">
+          {avisos.map((a) => (
+            <p key={a.id}>
+              {a.enviado ? (
+                <>
+                  Se envió un enlace nuevo de validación a <span className="font-semibold">{a.roleLabel}</span>
+                  {a.email ? ` (${a.email})` : ''}. El enlace anterior ya no es válido.
+                </>
+              ) : (
+                <>
+                  <span className="font-semibold">No se pudo enviar el correo</span> a{' '}
+                  <span className="font-semibold">{a.roleLabel}</span>
+                  {a.email ? ` (${a.email})` : ''}. El enlace anterior ya no es válido, así que la persona no tiene
+                  un enlace para validarse: pide al Super Admin que lo regenere desde Validaciones.
+                </>
+              )}
+            </p>
+          ))}
+        </div>
+        <div className="flex justify-end">
+          <button
+            ref={cerrarRef}
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-xl text-xs font-semibold text-white"
+            style={{ background: GRADIENT }}
+          >
+            Entendido
           </button>
         </div>
       </div>

@@ -80,6 +80,28 @@ export function puedeActivarFlujoManual(
   return esRechazadoManual(v) && enlaceVencido(v, now);
 }
 
+/**
+ * Bug #15314 — ¿se pueden corregir nombre/correo? Una aprobada o una manual pendiente de revisión responden 409.
+ */
+export function admiteEdicionDeDatos(v: Pick<BiometricValidation, 'status'>): boolean {
+  return v.status !== 'aprobado' && v.status !== 'pendiente_revision_manual';
+}
+
+/**
+ * Bug #15314 — en el flujo manual el correo solo se cambia mientras se espera captura (`manual_activo` o rechazada,
+ * ver {@link esperaCapturaManual}); en los demás estados manuales responde 409 `identidad_manual`.
+ */
+export function admiteCambioDeCorreo(v: {
+  provider: string;
+  status: BiometricEstado;
+  rejectionReasonCode?: string | null;
+}): boolean {
+  if (v.provider !== 'manual') return true;
+  // Espejo del backend: rechazada solo con motivo de revisión. La fila del listado no lo trae (`undefined`):
+  // se permite y decide el backend.
+  return esperaCapturaManual(v) && !(v.status === 'rechazado' && v.rejectionReasonCode === null);
+}
+
 export type AccionManual ='activar' | 'regenerar';
 
 /** Mensaje claro para el Super Admin según el status HTTP y el código (`title` del ProblemDetails). */

@@ -829,6 +829,7 @@
             "En el detalle de cada sesión ves el «ID de Verify» y la «Referencia en Verify» (el número del trámite que se le envía al proveedor), cada uno con su botón de copiar y una línea que explica qué es: el ID de Verify identifica la validación en el proveedor y sirve para buscarla allá; la referencia es el ID del trámite que FLIT le envía al crearla (sin trámite no hay). Sirven para dar soporte con el proveedor.",
             "La persona completa el flujo biométrico en el dispositivo indicado. Si el proveedor no está disponible para esa persona, completa una captura manual de cinco pasos (Datos, Rostro, Frente, Atrás y Firma) desde su celular o computador. En el paso Rostro, después de la foto, hace una prueba de vida: gira la cabeza despacio hacia su derecha y luego hacia su izquierda cuando se le indica, y la página toma una foto en cada giro sin que tenga que pulsar nada. Si el celular no puede detectar el giro o no lo logra tras tres intentos, puede continuar y la prueba queda marcada para revisión.",
             "En cualquier momento de esa página (también si la cámara falla o se niega el permiso, o si el enlace venció) la persona puede pulsar el enlace «¿Problemas? Solicita ayuda» que está al final de la tarjeta, escribir qué problema tiene y enviarlo. Se le recuerda no escribir su número de documento ni datos bancarios: no hace falta dar datos personales y soporte recibe su mensaje junto con el paso en el que estaba y la contacta. Al enviar ve «Recibimos tu solicitud. Soporte te contactará.» y, si ya hay número, «Caso #…»; si ya había pedido ayuda antes, su mensaje se suma a esa solicitud. Si pide ayuda muchas veces seguidas, se le pide esperar un momento. Si el enlace no existe, la página muestra el correo de soporte en lugar del enlace.",
+            "Si el nombre o el correo quedaron mal: con trámite se corrigen desde el trámite; sin trámite, con «Editar» en el módulo Identidad.",
             "El estado vuelve al trámite: pendiente, aprobado, rechazado o vencido.",
             "Con todas las identidades aprobadas, el wizard puede quitar el bloqueo correspondiente."
           ],
@@ -957,7 +958,7 @@
             {
               "variant": "info",
               "title": "Mensajes que puedes ver",
-              "text": "«El comprador ya firmó…» (matrícula y otros trámites, que tienen un solo actor) o «Comprador y vendedor ya firmaron…» (traspaso): todas las personas ya validaron. «Correo inválido.»: revisa el correo escrito. «El reenvío quedó en cola…»: el proveedor tuvo una falla momentánea y se reintenta solo; el enlace aparecerá después. «En validación manual…»: esa persona está en captura manual y su enlace se regenera desde la revisión manual."
+              "text": "«El comprador ya firmó…» (matrícula y otros trámites, que tienen un solo actor) o «Comprador y vendedor ya firmaron…» (traspaso): todas las personas ya validaron. «Correo inválido.»: revisa el correo escrito. «El reenvío quedó en cola…»: el proveedor tuvo una falla momentánea y se reintenta solo; el enlace aparecerá después. «En validación manual…»: esa persona está en captura manual. Si el correo está mal, corrígelo en el paso de las partes del trámite y guarda: sale un enlace nuevo a ese correo."
             },
             {
               "variant": "tip",
@@ -1159,7 +1160,7 @@
             "Abre una fila para ver el detalle en un panel lateral (drawer): proceso ante el proveedor, reintentos y línea de tiempo del registro.",
             "La campana «Ver alertas de validación» se pone en rojo y muestra un número cuando hay algo por atender. Al abrirla, las incidencias van en pestañas según su tipo: «Por revisar», «Rechazadas», «Error de envío», «Enlaces vencidos» y «Sin procesar» (validaciones sin respuesta del proveedor, con opción de reintentar una por una o todas). Solo aparecen las pestañas que tienen casos, y «Ver» abre el detalle de la persona. Los enlaces vencidos no suman al número de la campana.",
             "En el detalle de una identidad aprobada, un círculo muestra cuántos días de vigencia le quedan. En la tabla, cuando faltan 7 días o menos la columna Vigencia dice «Por vencer».",
-            "Cada persona tiene un solo enlace a la vez dentro de tu compañía. Si está en validación manual (esperando fotos, en revisión o rechazada con motivo), no se crea ni se reenvía otro enlace: hay que continuar con ese. El mandatario se cuenta aparte.",
+            "Cada persona tiene un solo enlace a la vez dentro de tu compañía. Si está en validación manual (esperando fotos, en revisión o rechazada con motivo), no se crea otro: hay que continuar con ese. Si el correo estaba mal, corrígelo como explica «Corregir nombre o correo»: sale un enlace nuevo de esa misma validación. El mandatario se cuenta aparte.",
             "«Vencer» (solo Super Admin de FLIT, en el menú «Acciones» de una validación aprobada y vigente): termina la vigencia en ese momento para que la persona repita la validación. En el mismo paso se le envía un enlace nuevo por correo. El certificado anterior se conserva en el historial."
           ],
           "callouts": [
@@ -1176,8 +1177,28 @@
           ]
         },
         {
+          "id": "corregir-datos",
+          "title": "4. Corregir nombre o correo",
+          "paragraphs": [
+            "Dónde se corrige depende de si la validación tiene trámite. Lo puede hacer el gestor o el Super Admin; desde este módulo hace falta que tu rol pueda gestionar validaciones."
+          ],
+          "bullets": [
+            "Con trámite: se corrige desde el trámite. En este módulo, «Editar» solo muestra el aviso «Los datos se corrigen desde el trámite», con el enlace a cada trámite de esa persona. Ábrelo, ve al paso de las partes, cambia el dato de esa persona y guarda.",
+            "Sin trámite (prevalidación): usa «Acciones» → «Editar». Puedes cambiar el nombre y el correo; el tipo y número de documento no se cambian.",
+            "Si cambias el correo de una validación manual que espera las fotos (o de una rechazada con motivo que sigue esperándolas), sale un enlace nuevo al correo corregido y el anterior deja de funcionar. Antes de guardar te lo avisa.",
+            "Con varios propietarios, cada uno tiene su propio correo: revisa que estés en la pestaña de la persona correcta antes de guardar."
+          ],
+          "callouts": [
+            {
+              "variant": "warning",
+              "title": null,
+              "text": "Si aparece que el correo no salió, el enlace anterior ya no sirve: verifica el correo y vuelve a enviarlo. Si el trámite ya no se puede editar, hay que devolverlo a subsanación. Una validación aprobada o pendiente de revisión no admite cambiar el correo."
+            }
+          ]
+        },
+        {
           "id": "historial",
-          "title": "4. Leer el historial de la validación",
+          "title": "5. Leer el historial de la validación",
           "paragraphs": [
             "Al abrir una fila se ve el detalle de la persona. Arriba dice qué pasa y qué hacer; debajo están los datos, el número de Verify, las fotos si ya se aprobó y, al final, el tracking: lo que pasó, del evento más reciente al más antiguo. Si la persona tiene varias validaciones, eliges cuál ver en «Validación»."
           ],
@@ -1204,7 +1225,7 @@
         },
         {
           "id": "red",
-          "title": "5. Si tu compañía es cabeza de red",
+          "title": "6. Si tu compañía es cabeza de red",
           "paragraphs": [
             "Con el selector de alcance en «Toda la red» o sobre un cliente puntual, ves también las validaciones de tus hijas: esas filas quedan en solo lectura (puedes abrir el detalle, pero no reenviar, editar ni reintentar desde ahí). Crear una prevalidación nueva solo aplica sobre tu propia compañía."
           ],
