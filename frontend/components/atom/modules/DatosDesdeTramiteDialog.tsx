@@ -126,6 +126,7 @@ export function DatosDesdeTramiteDialog({
             ariaLabel="Trámites donde se corrigen los datos"
             tenantId={row.tenantId}
             currentId={row.instanceId}
+            defaultOpen
           />
         ) : !cargando ? (
           <p className="opacity-70">No se encontró el trámite de esta validación.</p>

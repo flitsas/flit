@@ -236,12 +236,14 @@ describe('Validaciones — editar (Bug #15314)', () => {
 
   it('detalle de trámite: informa los trámites con enlace y no ofrece formulario', async () => {
     preparar({ instanceId: 'inst-1', referenceNumber: 'FT-0001' }, [EN_DOS_TRAMITES]);
-    await accion('Ver proceso');
+    const user = await accion('Ver proceso');
 
     const titulo = await screen.findByText('Los datos se corrigen desde el trámite');
     const aviso = titulo.closest('[role]') as HTMLElement;
-    expect(within(aviso).getByRole('link', { name: /FT-0001/ })).toBeInTheDocument();
-    expect(within(aviso).getByRole('link', { name: /FT-0002/ })).toBeInTheDocument();
+    // Bug #15279 — los trámites van en un desplegable aparte, cerrado al abrir el detalle.
+    await user.click(await screen.findByRole('button', { name: /Trámites asociados/ }));
+    expect(screen.getByRole('link', { name: /FT-0001/ })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /FT-0002/ })).toBeInTheDocument();
     expect(aviso).toHaveTextContent('hay que devolverlo a subsanación');
     expect(screen.queryByRole('button', { name: 'Editar datos' })).not.toBeInTheDocument();
   });
