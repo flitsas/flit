@@ -573,6 +573,10 @@ public static class DependencyInjection
         services.AddScoped<Flit.Admin.Domain.Plataforma.OtTariff.IOtTariffQuoteLookup,
             Plataforma.OtTariff.OtTariffQuoteLookup>();
 
+        // HU #15297 (Épica #15203) — servicio FLIT por compañía, tipo y año.
+        services.AddScoped<Plataforma.FlitService.GetFlitServiceTariffYearHandler>();
+        services.AddScoped<Plataforma.FlitService.UpdateFlitServiceTariffsHandler>();
+
         return services;
     }
 }
