@@ -229,6 +229,30 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     /// <summary>HU #15316 — cobros adicionales por organismo × año (<c>admin.transit_office_additional_charges</c>).</summary>
     public DbSet<TransitOfficeAdditionalCharge> TransitOfficeAdditionalCharges => Set<TransitOfficeAdditionalCharge>();
 
+    /// <summary>HU #15298 — tramos de cilindraje SOAT (<c>catalogs.soat_displacement_bands</c>).</summary>
+    public DbSet<Flit.Admin.Domain.Plataforma.Soat.SoatDisplacementBand> SoatDisplacementBands =>
+        Set<Flit.Admin.Domain.Plataforma.Soat.SoatDisplacementBand>();
+
+    /// <summary>HU #15298 — primas de renovación SOAT (<c>admin.soat_renewal_tariffs</c>).</summary>
+    public DbSet<Flit.Admin.Domain.Plataforma.Soat.SoatRenewalTariff> SoatRenewalTariffs =>
+        Set<Flit.Admin.Domain.Plataforma.Soat.SoatRenewalTariff>();
+
+    /// <summary>HU #15297 — servicio FLIT por compañía (<c>admin.company_flit_service_tariffs</c>).</summary>
+    public DbSet<Flit.Admin.Domain.Plataforma.FlitService.CompanyFlitServiceTariff> CompanyFlitServiceTariffs =>
+        Set<Flit.Admin.Domain.Plataforma.FlitService.CompanyFlitServiceTariff>();
+
+    /// <summary>HU #15304 — cotizaciones del trámite (<c>tramites.procedure_instance_quotes</c>).</summary>
+    public DbSet<ProcedureInstanceQuote> ProcedureInstanceQuotes =>
+        Set<ProcedureInstanceQuote>();
+
+    /// <summary>HU #15304 — rubros de la cotización (<c>tramites.procedure_instance_quote_lines</c>).</summary>
+    public DbSet<ProcedureInstanceQuoteLine> ProcedureInstanceQuoteLines =>
+        Set<ProcedureInstanceQuoteLine>();
+
+    /// <summary>HU #15304 — comparendos de la cotización (<c>tramites.procedure_instance_quote_fines</c>).</summary>
+    public DbSet<ProcedureInstanceQuoteFine> ProcedureInstanceQuoteFines =>
+        Set<ProcedureInstanceQuoteFine>();
+
     /// <summary>
     /// Catálogo global de causales de rechazo (SuperAdmin). Sustituye al motivo escrito a mano
     /// como dato agregable del reporte de motivos.
