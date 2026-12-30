@@ -15,16 +15,17 @@ export function RetirarCobroModal({
   cobro,
   onClose,
   onRetirado,
-  onRecargar,
+  onError,
   onSinAcceso,
 }: {
   transitOfficeId: string;
   anio: number;
   cobro: OtAdditionalCharge;
+  /** Quien lo abre vuelve a leer los cobros si un error mostró que cambiaron. */
   onClose: () => void;
   onRetirado: () => void;
-  /** Cierra y vuelve a leer los cobros. */
-  onRecargar: () => void;
+  /** El servidor rechazó el cambio. */
+  onError: (err: unknown) => void;
   /** Se cerró después de que el servidor negara el permiso. */
   onSinAcceso: () => void;
 }) {
@@ -40,6 +41,7 @@ export function RetirarCobroModal({
       onRetirado();
     } catch (err) {
       setRetirando(false);
+      onError(err);
       setError(errorCobro(err, "No se pudo retirar el cobro. Inténtalo de nuevo."));
     }
   }
@@ -60,7 +62,7 @@ export function RetirarCobroModal({
               Cancelar
             </Button>
             {error?.obsoleto ? (
-              <Button onClick={onRecargar}>Cerrar y recargar</Button>
+              <Button onClick={onClose}>Cerrar y recargar</Button>
             ) : (
               <Button variant="alerta" cargando={retirando} onClick={() => void retirar()}>
                 Retirar cobro
