@@ -89,6 +89,10 @@ public sealed class CotizacionInsumosResolver(
         var placa = datos[CotizacionCampos.Placa] ?? Limpio(solicitud.Placa);
         var cilindraje = CilindrajeSoat.Leer(datos[CotizacionCampos.Cilindraje]);
         var organismo = await ResolverOrganismoAsync(solicitud, datos[CotizacionCampos.NombreOrganismo], ct).ConfigureAwait(false);
+        // Se distinguen solo al simular: en un trámite el motivo sigue siendo el mismo para los dos.
+        var noHabilitado = organismo is null && solicitud.Modo == CotizacionModo.Simulacion
+            && datos[CotizacionCampos.NombreOrganismo] is { } delRunt
+            && await organismos.ExistsInCatalogByNameAsync(delRunt, ct).ConfigureAwait(false);
         // Sin organismo se consultan: no se aplica la restricción de otro (enmienda 12).
         var restriccion = organismo is null
             ? ConsultationRestrictions.None
@@ -122,7 +126,7 @@ public sealed class CotizacionInsumosResolver(
             Familia = solicitud.Familia,
             ClaseRunt = datos[CotizacionCampos.Clase],
             ClaseCanonicaId = leidas.ClaseCanonicaId,
-            Organismo = leidas.Organismo,
+            Organismo = leidas.Organismo with { NoHabilitado = noHabilitado },
             VendedorNatural = vendedorNatural,
             ValorVenta = solicitud.VentaCop,
             Avaluos = (await consultaAvaluo.ConfigureAwait(false))?.Sources ?? [],
@@ -138,6 +142,7 @@ public sealed class CotizacionInsumosResolver(
             Comparendos = await consultaComparendos.ConfigureAwait(false),
             VehiculoSimulado = vehiculo!.Simulado,
             PermitirSimulado = opciones.PermitirSimulado,
+            EsSimulacion = solicitud.Modo == CotizacionModo.Simulacion,
         });
     }
 

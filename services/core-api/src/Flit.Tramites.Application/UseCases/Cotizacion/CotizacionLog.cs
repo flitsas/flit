@@ -8,6 +8,10 @@ namespace Flit.Tramites.Application.UseCases.Cotizacion;
 /// </summary>
 internal static partial class CotizacionLog
 {
+    /// <summary>Estados y motivos de los rubros, sin valores.</summary>
+    public static string Resumen(IEnumerable<QuoteLineDto> rubros) =>
+        string.Join(' ', rubros.Select(l => l.ReasonCode is null ? $"{l.Concept}={l.Status}" : $"{l.Concept}={l.Status}:{l.ReasonCode}"));
+
     [LoggerMessage(EventId = 15301, Level = LogLevel.Information,
         Message = "Cotización {TramiteId} de {TenantId}: consulta {Consulta} respondió {Estado} en {DuracionMs} ms")]
     public static partial void Consulta(ILogger logger, Guid? tramiteId, Guid tenantId, string consulta, string estado, long duracionMs);

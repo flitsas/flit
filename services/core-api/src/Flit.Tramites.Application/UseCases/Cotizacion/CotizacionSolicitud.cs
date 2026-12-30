@@ -85,6 +85,19 @@ public static class CotizacionErrores
     public const string ConflictoConcurrencia = "conflicto_concurrencia";
     public const string CotizacionEnCurso = "cotizacion_en_curso";
     public const string LimiteCotizaciones = "limite_cotizaciones";
+
+    // Solo de la simulación (HU #15310).
+    public const string SimulacionRequierePlaca = "simulacion_requiere_placa";
+    public const string PlacaInvalida = "placa_invalida";
+    public const string TipoNoEncontrado = "tipo_no_encontrado";
+    public const string TipoInactivo = "tipo_inactivo";
+    public const string CompaniaNoEncontrada = "compania_no_encontrada";
+    public const string CompaniaNoAplica = "compania_no_aplica";
+    public const string DocumentoInvalido = "documento_invalido";
+    public const string VendedorNoAplica = "vendedor_no_aplica";
+    public const string VendedorInconsistente = "vendedor_inconsistente";
+    public const string MontoInvalido = "monto_invalido";
+    public const string DocumentoPropietarioRequerido = "documento_propietario_requerido";
 }
 
 /// <summary>Los insumos, o el motivo por el que no hay cotización. Nunca los dos.</summary>

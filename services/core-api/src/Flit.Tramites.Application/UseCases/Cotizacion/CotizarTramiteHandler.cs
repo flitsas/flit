@@ -52,7 +52,7 @@ public sealed class CotizarTramiteHandler(
             return resultado;
         }
 
-        var rubros = Resumen(resultado.Cotizacion);
+        var rubros = CotizacionLog.Resumen(resultado.Cotizacion.Lines);
         CotizacionLog.Guardada(logger, tramiteId, tenantId, actorId, rubros, duracion.ElapsedMilliseconds);
         return resultado;
     }
@@ -109,8 +109,4 @@ public sealed class CotizarTramiteHandler(
     };
 
     private static CotizarTramiteResultado Rechazo(string error) => new(null, error);
-
-    /// <summary>Estados y motivos, sin valores.</summary>
-    private static string Resumen(QuoteDto cotizacion) =>
-        string.Join(' ', cotizacion.Lines.Select(l => l.ReasonCode is null ? $"{l.Concept}={l.Status}" : $"{l.Concept}={l.Status}:{l.ReasonCode}"));
 }

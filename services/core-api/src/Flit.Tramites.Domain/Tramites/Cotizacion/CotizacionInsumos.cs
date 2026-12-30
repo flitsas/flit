@@ -57,12 +57,21 @@ public sealed record CotizacionInsumos
 
     /// <summary><c>Cotizacion:PermitirSimulado</c>; false por omisión (CF-3).</summary>
     public bool PermitirSimulado { get; init; }
+
+    /// <summary>
+    /// Se cotiza sin trámite (HU #15310): un dato que nadie pidió es «no informado», no un vendedor o un comprador que
+    /// falta. No tiene que ver con <see cref="VehiculoSimulado"/>, que son datos de prueba.
+    /// </summary>
+    public bool EsSimulacion { get; init; }
 }
 
 public sealed record CotizacionOrganismo
 {
     /// <summary>Organismo resuelto y habilitado; null si no se identificó o no está habilitado.</summary>
     public required Guid? Id { get; init; }
+
+    /// <summary>Con <see cref="Id"/> null: el organismo del RUNT está en el catálogo, pero la empresa no lo tiene.</summary>
+    public bool NoHabilitado { get; init; }
 
     /// <summary>Existe la cabecera del año en el tarifario.</summary>
     public required bool AnioExiste { get; init; }

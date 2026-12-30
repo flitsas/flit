@@ -28,6 +28,9 @@ public sealed class CotizacionLimites
 {
     public int PorTramiteHora { get; set; } = 10;
 
+    /// <summary>Simulaciones de un usuario en una hora: sin trámite de por medio, frena consultar personas en serie (CG-3).</summary>
+    public int SimulacionesPorUsuarioHora { get; set; } = 30;
+
     public int PorUsuarioMinuto { get; set; } = 10;
 
     public int EnCursoPorUsuario { get; set; } = 2;
@@ -37,7 +40,7 @@ public sealed class CotizacionLimites
     public int EnCursoPorProceso { get; set; } = 20;
 
     public bool Validos =>
-        new[] { PorTramiteHora, PorUsuarioMinuto, EnCursoPorUsuario, EnCursoPorEmpresa, EnCursoPorProceso }.All(t => t > 0);
+        new[] { PorTramiteHora, SimulacionesPorUsuarioHora, PorUsuarioMinuto, EnCursoPorUsuario, EnCursoPorEmpresa, EnCursoPorProceso }.All(t => t > 0);
 }
 
 /// <summary>Topes de espera a los proveedores (CF-7). El gateway corta esta ruta a los 60 s.</summary>

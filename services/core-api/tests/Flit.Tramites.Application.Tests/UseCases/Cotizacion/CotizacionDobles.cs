@@ -40,6 +40,8 @@ internal sealed class CotizacionDobles :
         ["ENVIGADO"] = Envigado,
     };
 
+    public HashSet<string> EnCatalogoSinHabilitar { get; } = new(StringComparer.OrdinalIgnoreCase);
+
     public Func<CancellationToken, Task<ConsultationResult>> AlConsultarVehiculo { get; set; } =
         _ => Task.FromResult(Vehiculo());
 
@@ -143,6 +145,9 @@ internal sealed class CotizacionDobles :
 
     Task<ResolvedTransitOffice?> ITransitOfficeResolver.ResolveEnabledByIdAsync(Guid tenantId, Guid transitOfficeId, CancellationToken cancellationToken) =>
         Task.FromResult(Habilitados.ContainsValue(transitOfficeId) ? new ResolvedTransitOffice(transitOfficeId, "1", "x", null) : null);
+
+    Task<bool> ITransitOfficeResolver.ExistsInCatalogByNameAsync(string transitOfficeName, CancellationToken cancellationToken) =>
+        Task.FromResult(EnCatalogoSinHabilitar.Contains(transitOfficeName));
 
     async Task<CotizacionTarifasLeidas> ICotizacionTarifas.LeerAsync(CotizacionTarifasConsulta consulta, CancellationToken ct)
     {
