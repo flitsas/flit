@@ -33,11 +33,10 @@ internal static class CotizadorComparendos
                 [.. OrdenRoles.Select(r => FuenteQueNoAplica(r, CotizacionMotivos.ComparendosInhabilitados))], []);
         }
 
-        var hayVendedor = insumos.TiposDocumentoVendedores.Count > 0;
         bool Aplica(ComparendosRol rol) => rol switch
         {
             ComparendosRol.Vehiculo => entrada.TienePlaca,
-            ComparendosRol.Vendedor => hayVendedor,
+            ComparendosRol.Vendedor => entrada.Vendedores > 0,
             _ => true,
         };
 
@@ -56,7 +55,7 @@ internal static class CotizadorComparendos
 
         var fuentes = OrdenRoles
             .Select(rol => Aplica(rol)
-                ? Fuente(rol, consultas)
+                ? Fuente(rol, consultas, Esperadas(entrada, rol))
                 : FuenteQueNoAplica(rol, rol == ComparendosRol.Vehiculo ? CotizacionMotivos.SinPlaca : CotizacionMotivos.SinVendedor))
             .ToList();
 
@@ -124,10 +123,18 @@ internal static class CotizadorComparendos
     private static bool EsEstado(ComparendosConsulta consulta, string estado) =>
         string.Equals(consulta.EstadoMultas, estado, StringComparison.OrdinalIgnoreCase);
 
-    private static CotizacionFuenteComparendos Fuente(ComparendosRol rol, List<ConsultaAplicable> consultas)
+    /// <summary>Siempre hay al menos una: sin comprador no se puede afirmar que no tenga comparendos.</summary>
+    private static int Esperadas(CotizacionComparendosInsumo entrada, ComparendosRol rol) => rol switch
+    {
+        ComparendosRol.Comprador => Math.Max(1, entrada.Compradores),
+        ComparendosRol.Vendedor => entrada.Vendedores,
+        _ => 1,
+    };
+
+    private static CotizacionFuenteComparendos Fuente(ComparendosRol rol, List<ConsultaAplicable> consultas, int esperadas)
     {
         var delRol = consultas.Where(c => c.Roles.Contains(rol)).ToList();
-        var motivo = delRol.Count == 0 || delRol.Any(c => c.MotivoFallo == CotizacionMotivos.ComparendosConsultaFallida)
+        var motivo = delRol.Count < esperadas || delRol.Any(c => c.MotivoFallo == CotizacionMotivos.ComparendosConsultaFallida)
             ? CotizacionMotivos.ComparendosConsultaFallida
             : delRol.Select(c => c.MotivoFallo).FirstOrDefault(m => m is not null);
 

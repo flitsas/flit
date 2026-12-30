@@ -268,7 +268,6 @@ public sealed class CotizadorServicioSoatTotalTests
     {
         var resultado = CotizadorCompaniaCalculator.Calcular(Traspaso() with
         {
-            TiposDocumentoVendedores = ["CENTINELA"],
             Comparendos = Multas(
                 Consulta(ComparendosRol.Vehiculo, "warn", new ComparendoReportado("CENTINELA", 70_000m)),
                 Consulta(ComparendosRol.Comprador, "ok"),
@@ -297,6 +296,6 @@ public sealed class CotizadorServicioSoatTotalTests
         Avaluos = [],
         ServicioFlit = null,
         Soat = new CotizacionSoat { EstadoCheck = null, TieneRegistro = false, EstadoTarifa = CotizacionSoatTarifaEstado.SinCilindraje },
-        Comparendos = new CotizacionComparendosInsumo { Inhabilitados = false, TienePlaca = false, Consultas = [] },
+        Comparendos = new CotizacionComparendosInsumo { Inhabilitados = false, TienePlaca = false, Compradores = 0, Vendedores = 0, Consultas = [] },
     };
 }

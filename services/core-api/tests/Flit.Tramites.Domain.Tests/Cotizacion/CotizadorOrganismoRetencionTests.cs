@@ -186,25 +186,25 @@ public sealed class CotizadorOrganismoRetencionTests
 
     [Fact]
     public void Retencion_SinVendedor_NoAplica() =>
-        DebeQuedar((Traspaso() with { TiposDocumentoVendedores = [] }).Rubro(Retencion), "not_applicable", "sin_vendedor");
+        DebeQuedar((Traspaso() with { VendedorNatural = CotizadorCompaniaCalculator.HayVendedorNatural([]) }).Rubro(Retencion), "not_applicable", "sin_vendedor");
 
     [Fact]
     public void Retencion_TodosLosVendedoresConNit_NoAplica() =>
-        DebeQuedar((Traspaso() with { TiposDocumentoVendedores = ["NIT", " nit "] }).Rubro(Retencion),
+        DebeQuedar((Traspaso() with { VendedorNatural = CotizadorCompaniaCalculator.HayVendedorNatural(["NIT", " nit "]) }).Rubro(Retencion),
             "not_applicable", "vendedor_juridico");
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     public void Retencion_VendedorSinTipoDeDocumento_CuentaComoNatural(string? documento) =>
-        (Traspaso() with { TiposDocumentoVendedores = [documento] }).Rubro(Retencion).ValorCop.Should().Be(500_000);
+        (Traspaso() with { VendedorNatural = CotizadorCompaniaCalculator.HayVendedorNatural([documento]) }).Rubro(Retencion).ValorCop.Should().Be(500_000);
 
     [Theory]
     [InlineData("CC")]
     [InlineData("CE")]
     [InlineData("PAS")]
     public void Retencion_BastaUnVendedorNatural_SobreLaBaseCompleta(string documento) =>
-        (Traspaso() with { TiposDocumentoVendedores = ["NIT", documento] }).Rubro(Retencion).ValorCop.Should().Be(500_000);
+        (Traspaso() with { VendedorNatural = CotizadorCompaniaCalculator.HayVendedorNatural(["NIT", documento]) }).Rubro(Retencion).ValorCop.Should().Be(500_000);
 
     public static TheoryData<string, long?, string> AvaluosNoUsables() => new()
     {
@@ -264,9 +264,9 @@ public sealed class CotizadorOrganismoRetencionTests
         var sinNada = Traspaso() with { Avaluos = [], ValorVenta = null };
 
         sinNada.Rubro(Retencion).Motivo.Should().Be("avaluo_no_disponible");
-        (sinNada with { TiposDocumentoVendedores = ["NIT"] }).Rubro(Retencion).Motivo.Should().Be("vendedor_juridico");
-        (sinNada with { TiposDocumentoVendedores = [] }).Rubro(Retencion).Motivo.Should().Be("sin_vendedor");
-        (sinNada with { TiposDocumentoVendedores = [], Familia = ProcedureFamily.Otros }).Rubro(Retencion).Motivo.Should().Be("no_es_traspaso");
+        (sinNada with { VendedorNatural = false }).Rubro(Retencion).Motivo.Should().Be("vendedor_juridico");
+        (sinNada with { VendedorNatural = CotizadorCompaniaCalculator.HayVendedorNatural([]) }).Rubro(Retencion).Motivo.Should().Be("sin_vendedor");
+        (sinNada with { VendedorNatural = null, Familia = ProcedureFamily.Otros }).Rubro(Retencion).Motivo.Should().Be("no_es_traspaso");
     }
 
     [Fact]
@@ -328,11 +328,10 @@ public sealed class CotizadorOrganismoRetencionTests
     }
 
     [Fact]
-    public void Resultado_NoCopiaElMensajeDelProveedorNiElTipoDeDocumento()
+    public void Resultado_NoCopiaElMensajeDelProveedor()
     {
         var resultado = CotizadorCompaniaCalculator.Calcular(Traspaso() with
         {
-            TiposDocumentoVendedores = ["CENTINELA-DOC"],
             Avaluos = [AvaluoResult.Ok("fasecolda", 50_000_000) with { Message = "CENTINELA-MENSAJE" }],
         });
 
