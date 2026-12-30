@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
@@ -28,16 +29,57 @@ namespace Flit.Admin.Tests.Plataforma;
 /// Preview y confirmación idempotente. Parser DocumentFormat.OpenXml.
 /// No lee ni escribe <c>admin.persona_natural_tariffs</c>. Autorización: solo <c>SuperAdminPolicy</c>.
 /// </summary>
-public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Program>>
+public sealed class OtTariffImportTests : IClassFixture<OtTariffImportTests.Anfitrion>
 {
     private const string TemplatePath = "/api/v1/admin/plataforma/ot-tariff-template";
     private const short TariffYear = 2093;
     private const string SpreadsheetMimetype =
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
+    private readonly Anfitrion _anfitrion;
     private readonly WebApplicationFactory<Program> _factory;
 
-    public OtTariffImportTests(WebApplicationFactory<Program> factory) => _factory = factory;
+    public OtTariffImportTests(Anfitrion anfitrion)
+    {
+        _anfitrion = anfitrion;
+        _factory = anfitrion.Base;
+        anfitrion.Reiniciar();
+    }
+
+    /// <summary>
+    /// Dos hosts para toda la clase: <see cref="HostPorClase.Base"/> sin cambios y <see cref="HostPorClase.Factory"/>, que
+    /// captura sus logs, expone el tope de cuerpo y aplica los interceptores de EF que elija cada prueba.
+    /// </summary>
+    public sealed class Anfitrion : HostPorClase
+    {
+        private IInterceptor[] _interceptores = [];
+
+        internal CapturaLogs Logs { get; } = new();
+
+        internal LimiteDeCuerpo Limite { get; } = new();
+
+        internal WebApplicationFactory<Program> ConInterceptores(params IInterceptor[] interceptores)
+        {
+            _interceptores = interceptores;
+            return Factory;
+        }
+
+        internal void Reiniciar()
+        {
+            _interceptores = [];
+            Logs.Reiniciar();
+            Limite.MaxRequestBodySize = null;
+        }
+
+        // Las opciones del contexto se arman en cada petición: por eso toma los interceptores de la prueba en curso.
+        protected override WebApplicationFactory<Program> Configurar(WebApplicationFactory<Program> factory) =>
+            factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            {
+                services.ConfigureDbContext<FlitDbContext>(options => options.AddInterceptors(_interceptores));
+                services.AddSingleton<ILoggerProvider>(Logs);
+                services.AddSingleton<IStartupFilter>(Limite);
+            }));
+    }
 
     // ── AC1 positivo ────────────────────────────────────────────────────────────────────────────
 
@@ -68,7 +110,7 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
         var ct = TestContext.Current.CancellationToken;
         await using var db = await OpenDbAsync(ct);
         var captura = new CapturaSql();
-        await using var factory = CotizacionTestSupport.ConInterceptores(_factory, captura);
+        var factory = _anfitrion.ConInterceptores(captura);
         using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
         var fixture = await ArrangeOfficeAsync(db, ct);
 
@@ -492,7 +534,7 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
         var ct = TestContext.Current.CancellationToken;
         await using var db = await OpenDbAsync(ct);
         var captura = new CapturaSql();
-        await using var factory = CotizacionTestSupport.ConInterceptores(_factory, captura);
+        var factory = _anfitrion.ConInterceptores(captura);
         using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
         var fixture = await ArrangeOfficeAsync(db, ct);
 
@@ -523,7 +565,7 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
         await using var db = await OpenDbAsync(ct);
         var corte = new AccionAntesDeGuardar(
             "transit_office_tariff_imports", EntityState.Modified, AccionAntesDeGuardar.CorteTransitorio);
-        await using var factory = CotizacionTestSupport.ConInterceptores(_factory, corte);
+        var factory = _anfitrion.ConInterceptores(corte);
         using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
         var fixture = await ArrangeOfficeAsync(db, ct);
 
@@ -579,7 +621,7 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
             var importId = doc.RootElement.GetProperty("importId").GetGuid();
 
             var corte = new CorteEnElCommit(despuesDeAplicado);
-            await using var factory = CotizacionTestSupport.ConInterceptores(_factory, corte);
+            var factory = _anfitrion.ConInterceptores(corte);
             using var conCorte = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
             var confirm = await conCorte.PostAsync(ConfirmPath(fixture.OfficeId, importId), null, ct);
             var body = await confirm.Content.ReadAsStringAsync(ct);
@@ -626,7 +668,7 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
                 EntityState.Modified,
                 AccionAntesDeGuardar.CambioAjeno(
                     $"UPDATE admin.transit_office_tariff_rows SET observation = 'ajena' WHERE import_id = '{anterior}'"));
-            await using var factory = CotizacionTestSupport.ConInterceptores(_factory, carrera);
+            var factory = _anfitrion.ConInterceptores(carrera);
             using var otro = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
 
             await CotizacionTestSupport.EsperarErrorAsync(
@@ -657,7 +699,7 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
             EntityState.Added,
             _ => throw new DbUpdateException(
                 "choque simulado", new PostgresException("dup", "ERROR", "ERROR", PostgresErrorCodes.UniqueViolation)));
-        await using var factory = CotizacionTestSupport.ConInterceptores(_factory, choque);
+        var factory = _anfitrion.ConInterceptores(choque);
         using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
         var fixture = await ArrangeOfficeAsync(db, ct);
 
@@ -752,10 +794,8 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
         const string centinela = "CENTINELA-123";
         var ct = TestContext.Current.CancellationToken;
         await using var db = await OpenDbAsync(ct);
-        var logs = new CapturaLogs();
-        await using var factory = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-            services.AddSingleton<ILoggerProvider>(logs)));
-        using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
+        var logs = _anfitrion.Logs;
+        using var client = CotizacionTestSupport.Cliente(_anfitrion.Factory, TestTokenFactory.CreateToken("SuperAdmin"));
         var fixture = await ArrangeOfficeAsync(db, ct);
 
         try
@@ -865,10 +905,8 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
         const long tope = 6L * 1024 * 1024;
         var ct = TestContext.Current.CancellationToken;
         await using var db = await OpenDbAsync(ct);
-        var limite = new LimiteDeCuerpo();
-        await using var factory = _factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
-            services.AddSingleton<IStartupFilter>(limite)));
-        using var client = CotizacionTestSupport.Cliente(factory, TestTokenFactory.CreateToken("SuperAdmin"));
+        var limite = _anfitrion.Limite;
+        using var client = CotizacionTestSupport.Cliente(_anfitrion.Factory, TestTokenFactory.CreateToken("SuperAdmin"));
         var fixture = await ArrangeOfficeAsync(db, ct);
 
         try
@@ -974,7 +1012,7 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
         ScalarAsync<string>(db, "SELECT status FROM admin.transit_office_tariff_imports WHERE id = {0}", ct, importId);
 
     /// <summary>Hace de servidor real: expone el tope de cuerpo por petición, que TestServer no trae.</summary>
-    private sealed class LimiteDeCuerpo : IStartupFilter, IHttpMaxRequestBodySizeFeature
+    internal sealed class LimiteDeCuerpo : IStartupFilter, IHttpMaxRequestBodySizeFeature
     {
         public bool IsReadOnly => false;
 
@@ -991,11 +1029,13 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
         };
     }
 
-    private sealed class CapturaLogs : ILoggerProvider, ILogger
+    internal sealed class CapturaLogs : ILoggerProvider, ILogger
     {
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> _lineas = new();
 
         public IReadOnlyCollection<string> Lineas => _lineas;
+
+        public void Reiniciar() => _lineas.Clear();
 
         public ILogger CreateLogger(string categoryName) => this;
 

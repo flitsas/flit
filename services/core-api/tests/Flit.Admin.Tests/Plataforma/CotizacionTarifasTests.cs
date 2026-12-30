@@ -1,3 +1,4 @@
+using Flit.Infrastructure.Persistence;
 using Flit.Platform.Sdk;
 using Flit.Tramites.Application.UseCases.Avaluos;
 using Flit.Tramites.Application.UseCases.Consultations;
@@ -8,7 +9,10 @@ using Flit.Tramites.Domain.Tramites.Cotizacion;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using NSubstitute;
 using Xunit;
 
@@ -18,13 +22,100 @@ namespace Flit.Admin.Tests.Plataforma;
 /// HU #15301 — tarifas del motor contra PostgreSQL y su registro en el API (contrato F4a §3.1, SF-9).
 /// Uso de ejemplo: <c>ICotizacionTarifas.LeerAsync(consulta, ct)</c>. Año 2092 y tramo de 80 000 cc, solo de esta clase.
 /// </summary>
-public sealed class CotizacionTarifasTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
+public sealed class CotizacionTarifasTests : IClassFixture<CotizacionTarifasTests.Anfitrion>
 {
     private const short Anio = 2092;
     private const short AnioSinCabecera = 2088;
     private const int Cilindraje = 80_050;
 
+    private readonly Anfitrion _anfitrion;
+
+    public CotizacionTarifasTests(Anfitrion anfitrion)
+    {
+        _anfitrion = anfitrion;
+        anfitrion.Reiniciar();
+    }
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>
+    /// Los hosts de toda la clase: <see cref="HostPorClase.Base"/> sin cambios, <see cref="HostPorClase.Factory"/> con
+    /// proveedores de prueba y captura del SQL, y uno que no llega a arrancar.
+    /// </summary>
+    public sealed class Anfitrion : HostPorClase
+    {
+        private const string TiempoRunt = "Cotizacion:Tiempos:Runt";
+
+        private readonly Lazy<Exception?> _arranqueInvalido;
+        private readonly IConsultationProviderChainResolver _vehiculos = Substitute.For<IConsultationProviderChainResolver>();
+        private readonly ITransitOfficeResolver _organismos = Substitute.For<ITransitOfficeResolver>();
+
+        public Anfitrion() => _arranqueInvalido = new(() =>
+        {
+            using var host = Base.WithWebHostBuilder(b => b.UseSetting(TiempoRunt, "00:00:00"));
+            return Record.Exception(() => host.Services);
+        });
+
+        /// <summary>Lo que pasa al arrancar el API con un tiempo inválido; se intenta una sola vez.</summary>
+        public Exception? ArranqueInvalido => _arranqueInvalido.Value;
+
+        internal CapturaSql Captura { get; } = new();
+
+        internal void Reiniciar()
+        {
+            Captura.Reiniciar();
+            Responder("CLASE SIN MAPEO", Guid.Empty);
+        }
+
+        /// <summary>La clase que dice el RUNT y el organismo que resulta de su nombre.</summary>
+        internal void Responder(string clase, Guid organismo)
+        {
+            _vehiculos.ConsultAsync(default, null!, null, default).ReturnsForAnyArgs(new ConsultationResult(
+                "kyverum_runt", "green", [new ConsultationCheck("soat", "SOAT", "ok", "prueba", null)],
+                [new HydratedField("vehicle_class", clase, null), new HydratedField("transit_office_name", "x", null)]));
+            _organismos.ResolveEnabledByNameAsync(default, null!, default).ReturnsForAnyArgs(new ResolvedTransitOffice(organismo, "1", "x", null));
+        }
+
+        /// <summary>
+        /// Corre en el host compartido la misma validación que hace al arrancar, con otro tiempo del RUNT. Deja el valor por omisión.
+        /// </summary>
+        internal void ValidarComoAlArrancar(string tiempo)
+        {
+            var configuracion = Factory.Services.GetRequiredService<IConfiguration>();
+            var leidas = Factory.Services.GetRequiredService<IOptionsMonitorCache<CotizacionOpciones>>();
+            try
+            {
+                configuracion[TiempoRunt] = tiempo;
+                leidas.Clear();
+                Factory.Services.GetRequiredService<IStartupValidator>().Validate();
+            }
+            finally
+            {
+                configuracion[TiempoRunt] = new CotizacionTiempos().Runt.ToString();
+                leidas.Clear();
+            }
+        }
+
+        protected override WebApplicationFactory<Program> Configurar(WebApplicationFactory<Program> factory)
+        {
+            var multas = Substitute.For<IConsultationProvider>();
+            multas.ConsultAsync(null!, default).ReturnsForAnyArgs(new ConsultationResult(
+                "verifik_simit", "green", [new ConsultationCheck("multas", "Multas", "ok", "prueba", null)], []));
+            var proveedores = Substitute.For<IConsultationProviderRegistry>();
+            proveedores.Resolve(null!).ReturnsForAnyArgs(multas);
+            var avaluos = Substitute.For<IAvaluoSugeridor>();
+            avaluos.SugerirAsync(default, default, null!, default).ReturnsForAnyArgs(
+                new SuggestedCommercialValue(null, null, [AvaluoResult.Ok("fasecolda", 50_000_000)]));
+            return factory.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+            {
+                s.AddScoped(_ => _vehiculos);
+                s.AddScoped(_ => proveedores);
+                s.AddScoped(_ => avaluos);
+                s.AddScoped(_ => _organismos);
+                s.ConfigureDbContext<FlitDbContext>(o => o.AddInterceptors(Captura));
+            }));
+        }
+    }
 
     private static async Task<CotizacionTarifasLeidas> LeerAsync(
         WebApplicationFactory<Program> host, Escenario e, Func<CotizacionTarifasConsulta, CotizacionTarifasConsulta>? cambio = null)
@@ -38,9 +129,9 @@ public sealed class CotizacionTarifasTests(WebApplicationFactory<Program> factor
     [Fact]
     public async Task FilaCotizable_ConDesgloseMatrizMarcaYCobros_SoloDeEseOrganismoYAnio()
     {
-        await using var e = await Escenario.CrearAsync(factory);
+        await using var e = await Escenario.CrearAsync(_anfitrion.Base);
 
-        var leidas = await LeerAsync(factory, e);
+        var leidas = await LeerAsync(_anfitrion.Base, e);
 
         leidas.ClaseCanonicaId.Should().Be(e.Carro);
         var organismo = leidas.Organismo;
@@ -69,9 +160,9 @@ public sealed class CotizacionTarifasTests(WebApplicationFactory<Program> factor
     [Fact]
     public async Task SinDato_LlegaAusenteYNuncaEnCero()
     {
-        await using var e = await Escenario.CrearAsync(factory);
+        await using var e = await Escenario.CrearAsync(_anfitrion.Base);
 
-        var sinClase = await LeerAsync(factory, e, c => c with { ClaseRunt = "CLASE SIN MAPEO" });
+        var sinClase = await LeerAsync(_anfitrion.Base, e, c => c with { ClaseRunt = "CLASE SIN MAPEO" });
         sinClase.ClaseCanonicaId.Should().BeNull();
         sinClase.Organismo.Fila.Should().BeNull();
         sinClase.Organismo.Matriz!.Clases.Should().HaveCount(2);
@@ -79,18 +170,18 @@ public sealed class CotizacionTarifasTests(WebApplicationFactory<Program> factor
         sinClase.Soat.Should().BeNull();
         sinClase.ServicioFlit!.ValorCop.Should().Be(80_000, "no depende de la clase");
 
-        var sinOrganismo = await LeerAsync(factory, e, c => c with { OrganismoId = null });
+        var sinOrganismo = await LeerAsync(_anfitrion.Base, e, c => c with { OrganismoId = null });
         sinOrganismo.Organismo.Should().BeEquivalentTo(new CotizacionOrganismo { Id = null, AnioExiste = true, Fila = null });
         sinOrganismo.ClaseCanonicaId.Should().Be(e.Carro);
 
-        var sinAnio = await LeerAsync(factory, e, c => c with { Anio = AnioSinCabecera });
+        var sinAnio = await LeerAsync(_anfitrion.Base, e, c => c with { Anio = AnioSinCabecera });
         sinAnio.Organismo.AnioExiste.Should().BeFalse();
         sinAnio.Organismo.Fila.Should().BeNull();
         sinAnio.Organismo.Matriz.Should().BeNull();
         sinAnio.ServicioFlit.Should().BeNull();
         sinAnio.EstadoSoat.Should().Be(CotizacionSoatTarifaEstado.SinTarifa);
 
-        var sinFila = await LeerAsync(factory, e, c => c with { ClaseRunt = "REMOLQUE" });
+        var sinFila = await LeerAsync(_anfitrion.Base, e, c => c with { ClaseRunt = "REMOLQUE" });
         sinFila.Organismo.Fila.Should().BeNull();
         if (sinFila.ClaseCanonicaId is { } remolque)
             sinFila.Organismo.Matriz!.Clases.Should().Contain(c => c.Id == remolque, "la clase cotizada siempre está (EF-2)");
@@ -99,9 +190,9 @@ public sealed class CotizacionTarifasTests(WebApplicationFactory<Program> factor
     [Fact]
     public async Task TipoInactivo_NoTieneServicioNiFila_AunqueHayaMonto()
     {
-        await using var e = await Escenario.CrearAsync(factory);
+        await using var e = await Escenario.CrearAsync(_anfitrion.Base);
 
-        var leidas = await LeerAsync(factory, e, c => c with { TipoTramiteId = e.Inactivo });
+        var leidas = await LeerAsync(_anfitrion.Base, e, c => c with { TipoTramiteId = e.Inactivo });
 
         leidas.ServicioFlit.Should().BeNull();
         leidas.Organismo.Fila.Should().BeNull();
@@ -110,36 +201,35 @@ public sealed class CotizacionTarifasTests(WebApplicationFactory<Program> factor
     [Fact]
     public async Task ServicioFlit_EsDeEsaEmpresa_YLaHijaNoHeredaLaDelPadre()
     {
-        await using var e = await Escenario.CrearAsync(factory);
+        await using var e = await Escenario.CrearAsync(_anfitrion.Base);
 
-        (await LeerAsync(factory, e)).ServicioFlit.Should().Be(new CotizacionTarifa(80_000, e.TarifaServicio));
-        (await LeerAsync(factory, e, c => c with { TenantId = e.OtraEmpresa })).ServicioFlit!.ValorCop.Should().Be(0, "sin costo no es ausencia");
-        (await LeerAsync(factory, e, c => c with { TenantId = e.Hija })).ServicioFlit.Should().BeNull();
+        (await LeerAsync(_anfitrion.Base, e)).ServicioFlit.Should().Be(new CotizacionTarifa(80_000, e.TarifaServicio));
+        (await LeerAsync(_anfitrion.Base, e, c => c with { TenantId = e.OtraEmpresa })).ServicioFlit!.ValorCop.Should().Be(0, "sin costo no es ausencia");
+        (await LeerAsync(_anfitrion.Base, e, c => c with { TenantId = e.Hija })).ServicioFlit.Should().BeNull();
     }
 
     [Fact]
     public async Task Soat_DiceQueFalta()
     {
-        await using var e = await Escenario.CrearAsync(factory);
+        await using var e = await Escenario.CrearAsync(_anfitrion.Base);
 
-        var conPrima = await LeerAsync(factory, e);
+        var conPrima = await LeerAsync(_anfitrion.Base, e);
         conPrima.EstadoSoat.Should().Be(CotizacionSoatTarifaEstado.Disponible);
         conPrima.Soat.Should().Be(new CotizacionTarifa(310_000, e.TarifaSoat));
-        (await LeerAsync(factory, e, c => c with { CilindrajeCc = null })).EstadoSoat.Should().Be(CotizacionSoatTarifaEstado.SinCilindraje);
-        (await LeerAsync(factory, e, c => c with { CilindrajeCc = 80_200 })).EstadoSoat.Should().Be(CotizacionSoatTarifaEstado.SinTramo);
-        (await LeerAsync(factory, e, c => c with { ClaseRunt = "MOTOCICLETA" })).EstadoSoat.Should().Be(CotizacionSoatTarifaEstado.SinTarifa);
+        (await LeerAsync(_anfitrion.Base, e, c => c with { CilindrajeCc = null })).EstadoSoat.Should().Be(CotizacionSoatTarifaEstado.SinCilindraje);
+        (await LeerAsync(_anfitrion.Base, e, c => c with { CilindrajeCc = 80_200 })).EstadoSoat.Should().Be(CotizacionSoatTarifaEstado.SinTramo);
+        (await LeerAsync(_anfitrion.Base, e, c => c with { ClaseRunt = "MOTOCICLETA" })).EstadoSoat.Should().Be(CotizacionSoatTarifaEstado.SinTarifa);
     }
 
     [Fact]
     public async Task SoloLee_YNoTocaPersonaNatural()
     {
-        await using var e = await Escenario.CrearAsync(factory);
-        var captura = new CapturaSql();
-        await using var host = CotizacionTestSupport.ConInterceptores(factory, captura);
+        await using var e = await Escenario.CrearAsync(_anfitrion.Base);
+        var host = _anfitrion.Factory;
 
         await LeerAsync(host, e);
 
-        var propias = captura.Sql.Where(q => q.Contains("tariff", StringComparison.Ordinal) || q.Contains("transit_office", StringComparison.Ordinal)).ToList();
+        var propias = _anfitrion.Captura.Sql.Where(q => q.Contains("tariff", StringComparison.Ordinal) || q.Contains("transit_office", StringComparison.Ordinal)).ToList();
         propias.Should().NotBeEmpty().And.NotContain(q =>
             q.Contains("persona_natural", StringComparison.Ordinal) || q.Contains("INSERT ", StringComparison.Ordinal)
             || q.Contains("UPDATE ", StringComparison.Ordinal) || q.Contains("DELETE ", StringComparison.Ordinal));
@@ -148,7 +238,7 @@ public sealed class CotizacionTarifasTests(WebApplicationFactory<Program> factor
     [Fact]
     public async Task AC1_OtraClaseUOtroOrganismo_CambiaElValor()
     {
-        await using var e = await Escenario.CrearAsync(factory);
+        await using var e = await Escenario.CrearAsync(_anfitrion.Base);
 
         (await OrganismoAsync(e, "AUTOMOVIL", e.OrganismoA)).ValorCop.Should().Be(350_000);
         (await OrganismoAsync(e, "MOTOCICLETA", e.OrganismoA)).ValorCop.Should().Be(120_000);
@@ -160,29 +250,8 @@ public sealed class CotizacionTarifasTests(WebApplicationFactory<Program> factor
     /// <summary>El resolver registrado en el API, con tarifas reales y proveedores de prueba.</summary>
     private async Task<CotizacionRubro> OrganismoAsync(Escenario e, string clase, Guid organismo)
     {
-        var vehiculos = Substitute.For<IConsultationProviderChainResolver>();
-        vehiculos.ConsultAsync(default, null!, null, default).ReturnsForAnyArgs(new ConsultationResult(
-            "kyverum_runt", "green", [new ConsultationCheck("soat", "SOAT", "ok", "prueba", null)],
-            [new HydratedField("vehicle_class", clase, null), new HydratedField("transit_office_name", "x", null)]));
-        var multas = Substitute.For<IConsultationProvider>();
-        multas.ConsultAsync(null!, default).ReturnsForAnyArgs(new ConsultationResult(
-            "verifik_simit", "green", [new ConsultationCheck("multas", "Multas", "ok", "prueba", null)], []));
-        var proveedores = Substitute.For<IConsultationProviderRegistry>();
-        proveedores.Resolve(null!).ReturnsForAnyArgs(multas);
-        var avaluos = Substitute.For<IAvaluoSugeridor>();
-        avaluos.SugerirAsync(default, default, null!, default).ReturnsForAnyArgs(
-            new SuggestedCommercialValue(null, null, [AvaluoResult.Ok("fasecolda", 50_000_000)]));
-        var organismos = Substitute.For<ITransitOfficeResolver>();
-        organismos.ResolveEnabledByNameAsync(default, null!, default).ReturnsForAnyArgs(new ResolvedTransitOffice(organismo, "1", "x", null));
-
-        await using var host = factory.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
-        {
-            s.AddScoped(_ => vehiculos);
-            s.AddScoped(_ => proveedores);
-            s.AddScoped(_ => avaluos);
-            s.AddScoped(_ => organismos);
-        }));
-        using var scope = host.Services.CreateScope();
+        _anfitrion.Responder(clase, organismo);
+        using var scope = _anfitrion.Factory.Services.CreateScope();
         var resultado = await scope.ServiceProvider.GetRequiredService<CotizacionInsumosResolver>().ResolverAsync(
             new CotizacionSolicitud
             {
@@ -206,7 +275,7 @@ public sealed class CotizacionTarifasTests(WebApplicationFactory<Program> factor
     [Fact]
     public void Opciones_PorOmision_NoAdmitenSimulados()
     {
-        using var scope = factory.Services.CreateScope();
+        using var scope = _anfitrion.Base.Services.CreateScope();
         var opciones = scope.ServiceProvider.GetRequiredService<CotizacionOpciones>();
 
         opciones.PermitirSimulado.Should().BeFalse();
@@ -220,11 +289,14 @@ public sealed class CotizacionTarifasTests(WebApplicationFactory<Program> factor
     [InlineData("00:01:00")]
     public void Opciones_ConUnTiempoInvalido_ElApiNoArranca(string tiempo)
     {
-        using var host = factory.WithWebHostBuilder(b => b.UseSetting("Cotizacion:Tiempos:Runt", tiempo));
+        const string motivo = "*Cotizacion:Tiempos*";
+        _anfitrion.ArranqueInvalido.Should().BeOfType<OptionsValidationException>().Which.Message.Should().Match(motivo);
 
-        var arrancar = () => host.Services;
+        var valida = () => _anfitrion.ValidarComoAlArrancar("00:00:30");
+        var arrancar = () => _anfitrion.ValidarComoAlArrancar(tiempo);
 
-        arrancar.Should().Throw<Microsoft.Extensions.Options.OptionsValidationException>().WithMessage("*Cotizacion:Tiempos*");
+        valida.Should().NotThrow();
+        arrancar.Should().Throw<OptionsValidationException>().WithMessage(motivo);
     }
 
     private sealed class Escenario(SqlDirecto sql) : IAsyncDisposable
