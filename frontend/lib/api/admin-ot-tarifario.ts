@@ -143,7 +143,7 @@ async function leerCuerpo(response: Response): Promise<CuerpoError | null> {
 }
 
 /** Petición con sesión que conserva el cuerpo del error (código y `details`) en `ApiError.body`. */
-async function solicitar<T>(
+export async function solicitar<T>(
   method: "GET" | "POST" | "PUT" | "PATCH",
   path: string,
   init: { json?: unknown; form?: FormData; signal?: AbortSignal } = {},
