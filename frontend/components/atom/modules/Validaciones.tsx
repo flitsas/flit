@@ -1527,10 +1527,6 @@ function ValidacionesLista({
           }
           tenantId={personDetail.tenantId}
           recargaTick={recargaDetalle}
-          onEditar={(v) => {
-            openForTenant(personDetail.tenantId);
-            setEditingRow(filaDesdeDetalle(v));
-          }}
           onClose={() => {
             // Escape con el formulario de edición encima no debe cerrar el detalle ni soltar la compañía.
             if (editingRow) return;

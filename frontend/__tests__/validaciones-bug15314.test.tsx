@@ -224,14 +224,12 @@ describe('Validaciones — editar (Bug #15314)', () => {
     expect(screen.queryByRole('menuitem', { name: 'Editar' })).not.toBeInTheDocument();
   });
 
-  it('detalle sin trámite: «Editar datos» abre el formulario y Escape no cierra el detalle', async () => {
+  it('el detalle no tiene «Editar datos»: sin trámite se edita desde la lista', async () => {
     preparar({}, [validacion()]);
-    const user = await accion('Ver proceso');
+    await accion('Ver proceso');
 
-    await user.click(await screen.findByRole('button', { name: 'Editar datos' }));
-    expect(await screen.findByRole('dialog', { name: 'Editar prevalidación' })).toBeInTheDocument();
-    await user.keyboard('{Escape}');
-    expect(screen.getByRole('button', { name: 'Editar datos' })).toBeInTheDocument();
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar datos' })).not.toBeInTheDocument();
   });
 
   it('detalle de trámite: lista los trámites con enlace, sin aviso ni formulario', async () => {
