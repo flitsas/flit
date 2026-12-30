@@ -19,6 +19,7 @@ import { ERROR_FORMATO, interpretarPesos } from "./interpretar-pesos";
 export function CampoPesos({
   id,
   etiqueta,
+  etiquetaOculta = false,
   valor,
   onChange,
   onError,
@@ -30,6 +31,8 @@ export function CampoPesos({
 }: {
   id: string;
   etiqueta: string;
+  /** La etiqueta queda solo para lectores de pantalla: en una tabla ya la da el encabezado. */
+  etiquetaOculta?: boolean;
   valor: string;
   /** Texto escrito, sin interpretar. */
   onChange: (texto: string) => void;
@@ -61,7 +64,7 @@ export function CampoPesos({
   const descripcion = [error && `${id}-error`, ayuda && `${id}-ayuda`].filter(Boolean).join(" ");
   return (
     <div>
-      <label htmlFor={id} className={LABEL_CLS}>
+      <label htmlFor={id} className={etiquetaOculta ? "sr-only" : LABEL_CLS}>
         {etiqueta}
       </label>
       <input

@@ -61,7 +61,7 @@ export const nombreFila = (fila: OtTariffRow): string =>
  * Nombre de la columna dentro de la tarjeta (menos de 1024 px). `DataTable` solo rotula las celdas cuando el encabezado es
  * texto, y con filtro es un botón.
  */
-function RotuloMovil({ children }: { children: string }) {
+export function RotuloMovil({ children }: { children: string }) {
   return (
     <span className="mr-auto max-w-[55%] shrink-0 text-left text-xs font-medium text-[color:var(--di-text-tertiary)] lg:hidden">
       {children}
