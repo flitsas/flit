@@ -16,6 +16,7 @@ import type { CambioMonto, FilaMonto } from "@/components/admin/montos-anuales/u
 import {
   guardarServicioFlit,
   leerServicioFlit,
+  MAX_CAMBIOS_SERVICIO_FLIT,
   type FlitServiceTariff,
   type FlitServiceTariffYear,
 } from "@/lib/api/admin-company-flit-service";
@@ -181,6 +182,7 @@ function ServicioDelAnio({
       filasDe={filasDe}
       columnas={COLUMNAS}
       minimo={0}
+      maximoCambios={MAX_CAMBIOS_SERVICIO_FLIT}
       clavePaginacion="companias.servicio-flit"
       minWidth={860}
       textos={textosDe(anio)}

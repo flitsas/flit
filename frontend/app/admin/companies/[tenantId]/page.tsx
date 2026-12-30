@@ -270,7 +270,7 @@ function CompanyDetail() {
         >
           {settings && (
             <>
-              {isNew && pestana !== "comparendos" && (
+              {isNew && pestana !== "comparendos" && pestana !== "servicio-flit" && (
                 <div
                   className="mb-3 rounded-xl border px-3 py-2 text-xs"
                   style={{ borderColor: "var(--badge-warning-border)", background: "var(--badge-warning-bg)", color: "var(--badge-warning-fg)" }}

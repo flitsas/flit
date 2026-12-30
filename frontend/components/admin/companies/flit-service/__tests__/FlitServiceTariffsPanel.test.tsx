@@ -277,6 +277,43 @@ describe("§3.5 — guardar", () => {
     expect(campo("Traspaso estándar")).toHaveFocus();
   });
 
+  it("V-2: con varias inválidas en otra página, al guardar solo se anuncia el resumen de la barra", async () => {
+    servidor.estado.tipos["t1/2026"] = doceTipos();
+    montar();
+    await esperarCampo("Tipo 1");
+    await user.click(screen.getAllByLabelText("Página siguiente")[0]);
+    await escribir("Tipo 11", "1,5");
+    await escribir("Tipo 12", "x");
+    await user.tab();
+    // Al salir de cada campo su error sí se anuncia.
+    expect(within(screen.getByRole("table")).getAllByRole("alert")).toHaveLength(2);
+    await user.click(screen.getAllByLabelText("Página anterior")[0]);
+    await guardar();
+    expect(campo("Tipo 11")).toHaveFocus();
+    expect(campo("Tipo 12")).toBeInvalid();
+    expect(campo("Tipo 12")).toHaveAccessibleDescription(FORMATO);
+    expect(screen.getAllByRole("alert")).toEqual([within(barra()).getByRole("alert")]);
+  });
+
+  it("V-1, V-7: el aviso se desplaza aparte de los botones y la celda inválida se lleva a la vista", async () => {
+    const llevar = vi.fn();
+    Element.prototype.scrollIntoView = llevar;
+    try {
+      montar();
+      await esperarCampo();
+      await escribir("Matrícula inicial", "abc");
+      await guardar();
+      expect(llevar.mock.contexts).toContain(campo("Matrícula inicial").closest("td"));
+      expect(llevar).toHaveBeenCalledWith({ block: "nearest" });
+      const zona = within(barra()).getByRole("alert").closest(".overflow-y-auto");
+      expect(barra()).not.toHaveClass("overflow-y-auto");
+      expect(zona).toContainElement(boton("Ir al siguiente"));
+      expect(zona).not.toContainElement(boton("Guardar"));
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
   it.each([
     ["279000,50", "Tiene centavos. Escribe pesos enteros."],
     ["279.00", FORMATO],
@@ -395,6 +432,31 @@ describe("§3.7 y §4.3 — conflicto y errores", () => {
       ),
     );
     expect(campo("Matrícula inicial")).toHaveValue("222");
+  });
+
+  it("CR-2: si al recargar no queda ninguna fila, se dice qué se descartó y el foco va al título", async () => {
+    montar();
+    await esperarCampo();
+    await guardarConFallo(409, "conflicto_concurrencia");
+    await screen.findByRole("button", { name: "Recargar" });
+    servidor.estado.tipos["t1/2026"] = [];
+    await user.click(boton("Recargar"));
+    expect(await screen.findByText("No hay tipos de trámite activos.")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Datos actualizados. No quedan cambios por guardar. Se descartaron los cambios de Matrícula inicial, porque ya no se pueden editar.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Servicio FLIT" })).toHaveFocus();
+  });
+
+  it("CR-2: abrir un año sin filas no mueve el foco", async () => {
+    servidor.estado.tipos["t1/2026"] = [];
+    montar();
+    expect(await screen.findByText("No hay tipos de trámite activos.")).toBeInTheDocument();
+    // Los efectos pendientes corren antes de comprobar.
+    await act(async () => {});
+    expect(document.body).toHaveFocus();
   });
 
   it("si la recarga falla, siguen la tabla, lo escrito y Recargar", async () => {

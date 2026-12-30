@@ -106,6 +106,22 @@ describe("useAvisoSalida", () => {
     expect(dialogo()).not.toBeInTheDocument();
   });
 
+  it("al desmontarse deja de interceptar enlaces, recargas y el corte de sesión", () => {
+    const { unmount } = render(<Pantalla pendientes={1} />);
+    expect(recargar()).toBe(true);
+    unmount();
+    expect(recargar()).toBe(false);
+    expect(hasUnsavedWork()).toBe(false);
+    const suelto = document.createElement("a");
+    suelto.href = "/otra";
+    const pulsado = vi.fn((e: Event) => e.preventDefault());
+    suelto.addEventListener("click", pulsado);
+    document.body.append(suelto);
+    fireEvent.click(suelto);
+    suelto.remove();
+    expect(pulsado).toHaveBeenCalledTimes(1);
+  });
+
   it("mientras guarda avisa; si termina bien se cierra solo y no reaparece", async () => {
     const { rerender } = render(<Pantalla pendientes={1} guardando />);
     await userEvent.click(screen.getByText("Volver"));

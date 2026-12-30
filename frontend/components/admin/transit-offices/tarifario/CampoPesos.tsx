@@ -27,6 +27,7 @@ export function CampoPesos({
   error,
   obligatorio = false,
   soloLectura = false,
+  anunciarError = true,
   campoRef,
 }: {
   id: string;
@@ -42,6 +43,8 @@ export function CampoPesos({
   error?: string;
   obligatorio?: boolean;
   soloLectura?: boolean;
+  /** `false`: el error se ve y describe el campo, pero no se anuncia al aparecer. */
+  anunciarError?: boolean;
   campoRef?: RefObject<HTMLInputElement | null>;
 }) {
   const [enfocado, setEnfocado] = useState(false);
@@ -85,7 +88,7 @@ export function CampoPesos({
         className={`${INPUT_CLS} ${error ? INPUT_ERROR_CLS : ""}`}
       />
       {error && (
-        <p id={`${id}-error`} role="alert" className={FIELD_ERROR_CLS}>
+        <p id={`${id}-error`} role={anunciarError ? "alert" : undefined} className={FIELD_ERROR_CLS}>
           {error}
         </p>
       )}

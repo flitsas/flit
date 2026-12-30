@@ -89,6 +89,14 @@ describe("HU #15299 — pestaña Servicio FLIT en la ficha", () => {
     expect(screen.getByRole("button", { name: "Guardar todo" })).toBeInTheDocument();
   });
 
+  it("V-9: el aviso de compañía sin configuración, que pide Guardar todo, no sale en esta pestaña", async () => {
+    render(<AdminCompanyDetailPage />);
+    await screen.findByRole("tab", { name: "Servicio FLIT" });
+    expect(screen.getByText(/Esta compañía aún no tiene configuración/)).toBeInTheDocument();
+    await aServicio();
+    expect(screen.queryByText(/Esta compañía aún no tiene configuración/)).not.toBeInTheDocument();
+  });
+
   it("A-14: ir a otra pestaña y volver conserva lo escrito, sin preguntar ni volver a leer", async () => {
     render(<AdminCompanyDetailPage />);
     await aServicio();

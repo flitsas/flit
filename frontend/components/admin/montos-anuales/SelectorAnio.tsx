@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useId, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { buttonClass } from "@flit/ui/Button";
 import { UiStateBoundary } from "@/components/admin/UiStateBoundary";
 import { INPUT_CLS, LABEL_CLS } from "@/components/admin/plataforma/clases-tarifario/clases-tarifario-ui";
@@ -20,7 +20,10 @@ function anioInicial(pedido: string | null, lista: AniosTarifario): number | nul
   );
 }
 
-/** Año tarifario y, debajo, lo que depende de él. Pregunta antes de cambiar de año con cambios sin guardar. */
+/**
+ * Año tarifario y, debajo, lo que depende de él. Pregunta antes de cambiar de año con cambios sin guardar. El año se fija al
+ * llegar la lista: desde ahí solo lo cambia el selector, porque un enlace a la misma pantalla sin `year` perdería lo escrito.
+ */
 export function SelectorAnio({
   pedido = null,
   onElegido,
@@ -29,8 +32,9 @@ export function SelectorAnio({
   onReintentar,
   children,
 }: {
-  /** Año de la URL, si la pantalla lo lleva ahí. */
+  /** Año de la URL, si la pantalla lo lleva ahí. Solo cuenta al entrar. */
   pedido?: string | null;
+  /** Pone en la URL el año que se ve, cuando no coincide. Debe ser estable. */
   onElegido?: (anio: number) => void;
   pendientes: number;
   /** Se está guardando o recargando: no se puede cambiar de año. */
@@ -45,7 +49,8 @@ export function SelectorAnio({
   const [elegido, setElegido] = useState<number | null>(null);
   const [propuesto, setPropuesto] = useState<number | null>(null);
 
-  const anio = lista ? (elegido ?? anioInicial(pedido, lista)) : null;
+  const anio = elegido ?? (lista && anioInicial(pedido, lista));
+  if (anio !== elegido) setElegido(anio);
   // El año elegido sigue en la lista aunque lo hayan quitado: lo escrito no se pierde hasta que se elija otro.
   const anios = [...new Set([...(lista?.items.map((a) => a.year) ?? []), ...(anio === null ? [] : [anio])])].sort(
     (a, b) => b - a,
@@ -54,15 +59,11 @@ export function SelectorAnio({
   function elegir(nuevo: number) {
     setPropuesto(null);
     setElegido(nuevo);
-    onElegido?.(nuevo);
   }
 
-  const { recargar } = lectura;
-  const releerAnios = useCallback(() => {
-    // Fija el año visible: con la lista nueva, el año por defecto podría ser otro.
-    setElegido(anio);
-    recargar();
-  }, [anio, recargar]);
+  useEffect(() => {
+    if (anio !== null && pedido !== String(anio)) onElegido?.(anio);
+  }, [anio, pedido, onElegido]);
 
   return (
     <UiStateBoundary
@@ -75,7 +76,7 @@ export function SelectorAnio({
       }
       errorMessage="No se pudieron cargar los años tarifarios."
       onRetry={() => {
-        recargar();
+        lectura.recargar();
         onReintentar();
       }}
     >
@@ -103,7 +104,7 @@ export function SelectorAnio({
               ))}
             </select>
           </div>
-          {children(anio, releerAnios)}
+          {children(anio, lectura.recargar)}
           {propuesto !== null && (
             <SalirSinGuardarModal
               motivo={{ tipo: "anio", anio }}
