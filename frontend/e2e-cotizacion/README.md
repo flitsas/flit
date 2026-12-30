@@ -1,7 +1,8 @@
 # E2E de la cotización del trámite (épica #15203)
 
-Navegador, gateway, core-api y PostgreSQL reales. Cubre F1 (#15291), F2 (#15295, #15296, #15318, #15319) y F3 (#15299, #15300).
-Los proveedores, las notificaciones y el bus apuntan a un puerto cerrado: nada sale del equipo. Todos los datos son inventados.
+Navegador, gateway, core-api y PostgreSQL reales. Cubre F1 (#15291), F2 (#15295, #15296, #15318, #15319), F3 (#15299, #15300)
+y F4b y F5, la cotización dentro del trámite (#15304 a #15309). Todos los datos son inventados y nada sale del equipo: RUNT, Fasecolda y
+comparendos los responde un doble local (`proveedores.mjs`); las notificaciones y el bus apuntan a un puerto cerrado.
 
 ## Preparar (una vez)
 
@@ -18,7 +19,7 @@ dotnet build src/Flit.Gateway/Flit.Gateway.csproj -c Debug -m:2 -nodeReuse:false
 node e2e-cotizacion/levantar.mjs            # la API aplica las migraciones pendientes y siembra el catálogo
 pnpm test:e2e:cotizacion                    # suite completa, 1 worker
 pnpm test:e2e:cotizacion hu15296 --headed   # un archivo, a la vista
-node e2e-cotizacion/levantar.mjs apagar     # detiene solo lo que levantó el script
+node e2e-cotizacion/levantar.mjs apagar     # detiene solo lo que levantó el script; `apagar core-api` detiene solo la API
 ```
 
 El frontend se compila (unos 5 minutos) y se sirve con `next start`. En `next dev` React monta dos veces cada efecto y el foco no
@@ -29,6 +30,7 @@ Después de cambiar código .NET: `apagar`, compilar y `levantar`. Después de c
 | Variable | Por defecto |
 |---|---|
 | `E2E_API_PORT`, `E2E_GATEWAY_PORT`, `E2E_FRONT_PORT`, `E2E_GRPC_PORT` | 4603, 4602, 3610, 4682 |
+| `E2E_PROVEEDORES_PORT` | 4690 (gRPC); el siguiente, 4691, entrega el token de servicio de prueba |
 | `E2E_BASE_URL`, `E2E_API_URL` | `http://localhost:3610`, `http://127.0.0.1:4602`; cámbialas si cambias los puertos |
 | `E2E_PG_DB` | `flit_e2e_15203`; siempre en 5433 y con prefijo `flit_e2e_` |
 | `E2E_PG_PASSWORD` | la de la instancia local de pruebas |
@@ -39,7 +41,15 @@ Después de cambiar código .NET: `apagar`, compilar y `levantar`. Después de c
 
 ## Qué hay que saber
 
-- `global-setup.ts` **borra los tarifarios, años y tramos SOAT de la base** y crea cuatro usuarios ficticios (tres Super Admin y un Radicador).
+- `global-setup.ts` **borra los tarifarios, años y tramos SOAT de la base, y los trámites con `external_ref` que empieza por `E2E-`**. Crea
+  los usuarios ficticios de `entorno.ts` y el rol `E2E_Consulta`, que solo puede ver.
+- `levantar.mjs` enciende la cotización y acepta consultas de prueba solo en esta pila; en el repo siguen apagadas. También sube el tope
+  de cotizaciones por usuario y minuto; el de cada trámite por hora queda como en el repo.
+- `escenarios.ts` dice qué responde cada proveedor para una placa o un documento (caído, lento, sin valor…) y qué consultas recibió.
+- `tramites.ts` siembra las tarifas del año en curso y crea por SQL trámites con los pasos previos completos. El estado también se
+  cambia por SQL: el congelado de la cotización es un trigger y no depende de la pantalla.
+- `axe()` no revisa el pie general de la página: sus fallos de contraste son previos y ajenos a la cotización.
+- **Hueco conocido:** salir por el menú de cuenta con cambios sin guardar no se prueba; hoy cierra la sesión sin preguntar.
 - Cada archivo usa su propio año. Los tramos SOAT son globales, por eso `visual.spec.ts` va al final.
 - `levantar.mjs` sube los límites por IP del gateway: todas las sesiones salen del mismo equipo. Aquí no se prueba ese límite.
 - Para reemplazar un importe se usa `escribir()`, no `fill()`.
