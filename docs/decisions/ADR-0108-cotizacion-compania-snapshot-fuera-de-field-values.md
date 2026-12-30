@@ -8,7 +8,8 @@
 **Supersedes**: ninguno. **Cumple** `ADR-0022-estados-negocio-ciclo-vida-tramite.md` (edición de datos solo en `borrador`; `aprobado` es final). **Sigue el precedente** de `ADR-0041-certificaciones-externas-modelo-canonico-persistido.md` (tablas propias, no `field_values`). **No altera** el expediente derivado de `ADR-0032-regeneracion-consolidado-tras-rechazo.md`.  
 **Dictamen FUR**: `docs/ado-drafts/epic-15203/dictamen-fur-cotizacion.md` — NO_IMPACTA overlay/casillas; no pisar `valor_venta`; no inventar casillas.  
 **Enmienda 1 (2026-12-29)**: año sin FK, motivo y desglose por rubro, `currentQuoteId`, congelado por trigger, control de insumos, límites de uso, datos simulados y tiempos. Sigue **Propuesto**.  
-**Esquema**: scripts DDL 229 (tablas) y 231 (ajustes del snapshot y trigger).
+**Enmienda 2 (2026-12-30)**: reglas de la conciliación (#15312): historial no editable, cotización del mismo trámite y empresa, y comparabilidad calculada al leer. Sigue **Propuesto**.  
+**Esquema**: scripts DDL 229 (tablas), 231 (ajustes del snapshot y trigger) y 232 (conciliación).
 
 ## Contexto
 
@@ -33,7 +34,12 @@ Al contrastar el diseño con el código aparecieron estas restricciones:
 3. Recotizar **solo** si `status = borrador`. En cualquier otro estado, `POST` de recotización responde 409 `cotizacion_solo_borrador`. `GET` del snapshot vigente funciona en todos los estados en que el trámite es consultable.
 4. Al recotizar se **reconsultan** avalúo y consultas, y se relee la venta actual. Rubro incalculable = `unavailable` (“No disponible”). Total = suma de rubros `calculated`. Si el RUNT no responde o no encuentra el vehículo, no se guarda nada y la cotización anterior sigue vigente.
 5. Congelar (`frozen_at`) al salir de `borrador`, y descongelar al volver, con un **trigger propio** sobre el estado del trámite. Cubre cualquier camino que cambie el estado, no solo el lifecycle.
-6. Conciliación en `tramites.procedure_instance_quote_reconciliations`: solo Super Admin, solo `aprobado`, historial, `is_current` = última. Compara factura del organismo contra el rubro organismo de la cotización vigente. No edita comercial ni `field_values`. Su FK a la cotización se conserva `ON DELETE RESTRICT`: impide borrar una cotización conciliada. Borrar el trámite sí borra ambas; se comprobó en PostgreSQL 16 con tablas de prueba equivalentes y falta un test de integración sobre las reales.
+6. Conciliación en `tramites.procedure_instance_quote_reconciliations`: solo Super Admin, solo `aprobado`, historial, `is_current` = última. Compara factura del organismo contra el rubro organismo de la cotización vigente. No edita comercial ni `field_values`. Su FK a la cotización se conserva `ON DELETE RESTRICT`: impide borrar una cotización conciliada. Borrar el trámite sí borra ambas; se comprobó en PostgreSQL 16 sobre las tablas reales.
+   - **No editable:** un trigger (DDL 232) solo admite cambiar `is_current`, `updated_at`, `updated_by` y `row_version`. No impide borrar una fila a mano en la base.
+   - **Misma cotización, trámite y empresa:** lo garantiza una FK compuesta. Rubro, diferencia, autor y fecha los pone el servidor; la base comprueba que diferencia = factura − rubro.
+   - **Comparable:** se calcula al leer, comparando con la cotización vigente. Tras recotizar, la última conciliación sigue siendo la vigente, pero deja de ser comparable.
+   - **Organismo No disponible:** no se guarda la factura y se informa. Pendiente de confirmar por el PO, porque un trámite aprobado ya no se puede recotizar.
+   - **Quién la ve:** quien ve el trámite ve la factura y la diferencia vigentes; el historial y el autor, solo el Super Admin.
 7. Simulador Super Admin: consulta **sin instancia**, por **placa** (no VIN), OT del RUNT, insumos de cotización; no persiste trámite ni snapshot de instancia. Matrícula sin placa no se simula.
 8. Gates SOAT / SIMIT / impuesto **no se apagan**. Comparendos en la cotización solo advierten.
 9. **Rubro explicable:** hay una línea por concepto. Un rubro sin monto lleva `reason_code`, un código estable. `detail` (JSON) guarda el desglose, la matriz usada y los cobros informativos sin su observación, que es texto libre, para que el snapshot no cambie si cambia el tarifario.
