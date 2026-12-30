@@ -169,7 +169,8 @@ public sealed class CotizacionContratoOpenApiTests
             ruta.Should().Contain(codigo);
         Schema("UpdateFlitServiceTariffsRequest").Should().Contain("maxItems: 200")
             .And.Contain("minimum: 0, maximum: 999999999999").And.Contain("required: [procedureTypeId, amountCop]");
-        Schema("FlitServiceTariffYear").Should().Contain("companyName:").And.Contain("procedureTypeId:").And.Contain("rowVersion:");
+        Schema("FlitServiceTariffYear").Should().Contain("companyName:").And.Contain("procedureTypeId:").And.Contain("rowVersion:")
+            .And.Contain("updatedAt: { type: string, format: date-time, nullable: true");
         Schema("MontosAnualesError").Should().Contain("itemIndex:").And.Contain("required: [error]");
     }
 
@@ -198,9 +199,11 @@ public sealed class CotizacionContratoOpenApiTests
         Schema("UpdateSoatTariffsRequest").Should().Contain("maxItems: 500").And.Contain("minimum: 1, maximum: 999999999999");
         Schema("CreateSoatBandRequest").Should().Contain("required: [code, name, minCc, maxCc]");
         Schema("UpdateSoatBandRequest").Should().Contain("required: [name, minCc, maxCc, isActive, rowVersion]");
-        Schema("SoatBand").Should().Contain("hasTariffs:");
-        Schema("SoatTariffYear").Should().Contain("classes:").And.Contain("bands:").And.Contain("items:");
+        Schema("SoatBand").Should().Contain("hasTariffs:").And.Contain(FechaObligatoria);
+        Schema("SoatTariffYear").Should().Contain("classes:").And.Contain("bands:").And.Contain("items:").And.Contain(FechaObligatoria);
     }
+
+    private const string FechaObligatoria = "updatedAt: { type: string, format: date-time, description:";
 
     private static readonly Lazy<string> Yaml = new(() =>
     {

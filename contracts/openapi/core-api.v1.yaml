@@ -30150,7 +30150,7 @@ components:
         maxCc: { type: integer, nullable: true, minimum: 0, maximum: 99999, description: Null = sin tope. }
         isActive: { type: boolean }
         rowVersion: { type: integer, format: int64 }
-        updatedAt: { type: string, format: date-time, nullable: true, description: Null hasta la primera edición. }
+        updatedAt: { type: string, format: date-time, description: Último cambio; sin correcciones, el momento del alta. }
         hasTariffs: { type: boolean, description: Tiene primas en algún año; sus límites no se pueden cambiar. }
       required: [id, code, name, minCc, maxCc, isActive, rowVersion, updatedAt, hasTariffs]
     SoatBandList:
@@ -30205,7 +30205,7 @@ components:
               soatDisplacementBandId: { type: string, format: uuid }
               amountCop: { type: integer, format: int64, minimum: 1 }
               rowVersion: { type: integer, format: int64 }
-              updatedAt: { type: string, format: date-time, nullable: true, description: Null hasta la primera corrección. }
+              updatedAt: { type: string, format: date-time, description: Último cambio; sin correcciones, el momento del alta. }
             required: [vehicleTariffClassId, soatDisplacementBandId, amountCop, rowVersion, updatedAt]
       required: [year, classes, bands, items]
     UpdateSoatTariffsRequest:
