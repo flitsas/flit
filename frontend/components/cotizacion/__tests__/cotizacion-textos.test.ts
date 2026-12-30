@@ -50,7 +50,7 @@ describe("Errores al cotizar (A-20)", () => {
     [400, "otro", "No pudimos identificar la empresa del trámite. Cierra y vuelve a abrirlo.", null],
     [404, "tramite_no_encontrado", "No encontramos este trámite.", "retirar"],
     [409, "cotizacion_solo_borrador", "El trámite ya no está en borrador. No se puede cotizar.", "releer_y_retirar"],
-    [409, "conflicto_concurrencia", "La cotización cambió mientras tanto. Te mostramos la vigente.", "releer"],
+    [409, "conflicto_concurrencia", "Algo cambió en el trámite o en su cotización mientras tanto. Revisa los datos antes de cotizar de nuevo.", "releer"],
     [409, "cotizacion_en_curso", "Ya hay una cotización en curso para este trámite. Espera un momento.", "actualizar"],
     [422, "vehiculo_no_consultable", "No hay placa o VIN para consultar el vehículo.", null],
     [422, "vehiculo_no_encontrado", "El vehículo no aparece en el RUNT. No se puede cotizar.", null],
