@@ -70,7 +70,7 @@ export function DetalleStepper({
                     <paso.Icon className="h-4 w-4" />
                   )}
                 </span>
-                <span className="kit-paso__etiqueta whitespace-nowrap">
+                <span className="kit-paso__etiqueta px-1 text-balance">
                   {i + 1}. {paso.label}
                 </span>
               </button>
