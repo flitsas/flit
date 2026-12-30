@@ -3,7 +3,7 @@ import { Globe } from "lucide-react";
 import { Icono } from "@flit/ui/Icono";
 import { iconoComo } from "@flit/ui/iconoComo";
 import { BrandLogo } from "@flit/brand/BrandLogo";
-import { PRODUCTS, type ProductInfo } from "@/lib/products";
+import { PUBLIC_PRODUCTS, type ProductInfo } from "@/lib/products";
 import { COMPANY, CONTACT, PILLARS, STEPS, demoMailto } from "@/lib/site";
 import { LandingNav } from "./LandingNav";
 import { ProductArt } from "@/components/ui/ProductIcon";
@@ -14,13 +14,15 @@ import { etiquetaKit } from "@flit/ui/StatusBadge";
 
 // Landing de FLIT en la raíz del hub, sin sesión (B-11): qué es FLIT, sus productos, cómo empezar y contacto. Con el
 // lenguaje del ingreso de la propuesta «Diseño Inteligente» (HU #14487, `@flit/ui/Ingreso`): portada y contacto en el
-// panel de tinta (--di-ingreso-*, igual en los dos temas), ilustraciones de producto, tarjetas `.card` y botones píldora.
-// Tiene modo oscuro. Sin precios por decisión de negocio. El texto vive en lib/products.ts y lib/site.ts.
+// panel de tinta (igual en los dos temas; sus tarjetas, --di-ingreso-tarjeta, sí cambian), ilustraciones de producto,
+// tarjetas `.card` y botones píldora. Tiene modo oscuro. Sin precios por decisión de negocio. El texto vive en lib/products.ts y lib/site.ts.
 
 const PILLAR_ICONS = { "key-round": iconoComo("rol"), plug: iconoComo("integraciones"), "shield-check": iconoComo("escudo"), palette: iconoComo("destello") } as const;
 
 const card =
   "rounded-[20px] border border-[color:var(--di-border)] bg-[color:var(--di-surface-elevated)] shadow-[var(--shadow-card)]";
+/** Rejilla de productos en pantalla ancha: de a 3, o de a 4 cuando de a 3 dejaría una tarjeta suelta en la última fila. */
+const COLUMNAS = PUBLIC_PRODUCTS.length % 3 === 1 ? "xl:grid-cols-4" : "lg:grid-cols-3";
 const muted = "text-[color:var(--di-text-secondary)]";
 const titulo = "text-[color:var(--di-heading)]";
 const linea = "border-[color:var(--di-divider)]";
@@ -43,7 +45,7 @@ export function Landing({ loginUrl }: { loginUrl: string }) {
       <main>
         <Hero loginUrl={loginUrl} />
         <ProductsOverview />
-        {PRODUCTS.map((p, i) => (
+        {PUBLIC_PRODUCTS.map((p, i) => (
           <ProductSection key={p.code} product={p} reverse={i % 2 === 1} loginUrl={loginUrl} />
         ))}
         <WhyFlit />
@@ -112,7 +114,7 @@ function Hero({ loginUrl }: { loginUrl: string }) {
           </ul>
         </div>
 
-        {/* La suite de un vistazo: los tres productos en tarjetas claras sobre la tinta, como las flotantes del ingreso. */}
+        {/* La suite de un vistazo: los productos en tarjetas sobre la tinta, como las flotantes del ingreso. */}
         <div
           className="relative rounded-[28px] border p-6 md:p-8"
           style={{
@@ -130,14 +132,14 @@ function Hero({ loginUrl }: { loginUrl: string }) {
             </span>
           </div>
           <ul className="mt-8 space-y-3">
-            {PRODUCTS.map((p) => (
+            {PUBLIC_PRODUCTS.map((p) => (
               <li
                 key={p.code}
-                className="flex items-center gap-4 rounded-2xl bg-[color:var(--di-ingreso-tarjeta)] p-4 text-[color:var(--di-ingreso-fondo)]"
+                className="flex items-center gap-4 rounded-2xl bg-[color:var(--di-ingreso-tarjeta)] p-4 text-[color:var(--di-text-primary)]"
               >
                 <ProductArt code={p.code} icon={p.icon} size="sm" muted={p.status === "soon"} />
                 <div className="min-w-0 flex-1">
-                  <p className="flex items-center gap-2 font-semibold">
+                  <p className="flex flex-col items-start gap-1 font-semibold sm:flex-row sm:items-center sm:gap-2">
                     {p.name}
                     <StatusChip status={p.status} />
                   </p>
@@ -162,8 +164,8 @@ function ProductsOverview() {
         text="Empieza por lo que más necesitas y suma productos cuando quieras: todos comparten la misma cuenta, los mismos usuarios y la misma información."
         center
       />
-      <div className="mt-12 grid gap-5 md:grid-cols-3">
-        {PRODUCTS.map((p) => (
+      <div className={`mt-12 grid gap-5 sm:grid-cols-2 ${COLUMNAS}`}>
+        {PUBLIC_PRODUCTS.map((p) => (
           <a key={p.code} href={`#producto-${p.code}`} className={`${card} group flex flex-col p-6 transition hover:-translate-y-0.5 hover:border-[color:var(--di-border-strong)]`}>
             <div className="flex items-start justify-between gap-3">
               <ProductArt code={p.code} icon={p.icon} muted={p.status === "soon"} />
@@ -362,7 +364,7 @@ function Footer({ loginUrl }: { loginUrl: string }) {
         <nav aria-label="Productos">
           <p className={cabeza}>Productos</p>
           <ul className="mt-4 space-y-2">
-            {PRODUCTS.map((p) => (
+            {PUBLIC_PRODUCTS.map((p) => (
               <li key={p.code}>
                 <a href={`#producto-${p.code}`} className={col}>
                   {p.name}

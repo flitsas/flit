@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Icono } from "@flit/ui/Icono";
 import { BrandLogo } from "@flit/brand/BrandLogo";
 import { ThemeToggle } from "@flit/shell/theme";
-import { PRODUCTS } from "@/lib/products";
+import { PUBLIC_PRODUCTS } from "@/lib/products";
 import { StatusChip } from "@/components/ui/StatusChip";
 import { ProductArt } from "@/components/ui/ProductIcon";
 import { buttonClass } from "@flit/ui/Button";
@@ -67,7 +67,7 @@ export function LandingNav({ loginUrl }: { loginUrl: string }) {
                 id="landing-productos"
                 className="absolute left-0 top-full mt-3 w-[26rem] rounded-2xl border border-[color:var(--di-border)] bg-[color:var(--di-surface-elevated)] p-2 shadow-[var(--shadow-modal)]"
               >
-                {PRODUCTS.map((p) => (
+                {PUBLIC_PRODUCTS.map((p) => (
                   <a
                     key={p.code}
                     href={`#producto-${p.code}`}
@@ -118,7 +118,7 @@ export function LandingNav({ loginUrl }: { loginUrl: string }) {
       {mobileOpen && (
         <div id="landing-menu-movil" className="border-t border-[color:var(--di-divider)] px-4 pb-4 pt-2 lg:hidden">
           <p className="px-3 pt-2 text-xs font-semibold uppercase tracking-wide text-[color:var(--di-text-tertiary)]">Productos</p>
-          {PRODUCTS.map((p) => (
+          {PUBLIC_PRODUCTS.map((p) => (
             <a key={p.code} href={`#producto-${p.code}`} onClick={() => setMobileOpen(false)} className={`${linkClass} flex items-center gap-2`}>
               <ProductArt code={p.code} icon={p.icon} size="sm" muted={p.status === "soon"} />
               {p.name}
