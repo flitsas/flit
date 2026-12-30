@@ -486,6 +486,16 @@ public static class AdminInfrastructureExtensions
         // empresa por nombre (grants + catálogo) para poblar transit_office_id en el preflight.
         services.AddScoped<ITransitOfficeResolver, TransitOfficeResolver>();
 
+        // HU #15301 (Épica #15203) — tarifas y opciones del motor de cotización de compañía.
+        services.AddScoped<ICotizacionTarifas, Flit.Infrastructure.Cotizacion.CotizacionTarifas>();
+        var opcionesCotizacion = services.AddOptions<Flit.Tramites.Application.UseCases.Cotizacion.CotizacionOpciones>()
+            .Validate(o => o.Tiempos.Validos, "Cotizacion:Tiempos: cada tiempo debe ser mayor que 0 y menor que un minuto.")
+            .ValidateOnStart();
+        if (configuration is not null)
+            opcionesCotizacion.Bind(configuration.GetSection(Flit.Tramites.Application.UseCases.Cotizacion.CotizacionOpciones.SectionName));
+        services.AddSingleton(sp =>
+            sp.GetRequiredService<IOptions<Flit.Tramites.Application.UseCases.Cotizacion.CotizacionOpciones>>().Value);
+
         // Bug #13912 — DIVIPO + banderas Quipux de la secretaría destino (submit → preparado solo si integrado).
         services.AddScoped<ITransitOfficeQuipuxCanalReader, TransitOfficeQuipuxCanalReader>();
 
