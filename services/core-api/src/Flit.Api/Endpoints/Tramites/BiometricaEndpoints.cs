@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authorization;
+using Flit.Admin.Application.Companies.MandateSigners.IdentityValidation;
 using Flit.Api.Authorization;
 using Flit.Queries.Domain.Tenancy;
 using Flit.Tramites.Application.Identity;
@@ -627,6 +629,8 @@ internal static class BiometricaEndpoints
             [FromHeader(Name = "X-Tenant-Id")] Guid? tenantId,
             HttpContext http,
             ReenviarPrevalidacionHandler handler,
+            [FromServices] ResendMandateSignerIdentityHandler mandatarios,
+            [FromServices] IAuthorizationService authorization,
             CancellationToken ct) =>
         {
             if (tenantId is null || tenantId == Guid.Empty)
@@ -636,6 +640,15 @@ internal static class BiometricaEndpoints
             var rawUser = http.User.FindFirst("sub")?.Value
                 ?? http.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
             Guid? userId = Guid.TryParse(rawUser, out var parsedUser) ? parsedUser : null;
+
+            // Bug #15279 — la validación propia del mandatario se reenvía como en su administración.
+            if (await handler.MandatarioDeAsync(tenantId.Value, id, ct) is { } signerId)
+            {
+                if (!(await authorization.AuthorizeAsync(http.User, AdminAuthorization.AdminCompanyPolicy)).Succeeded)
+                    return Results.Problem(statusCode: 403, title: "Forbidden",
+                        detail: "No tienes permiso para reenviar la validación de un mandatario.");
+                return await ReenviarMandatarioAsync(handler, mandatarios, tenantId.Value, signerId, ct);
+            }
 
             var (result, error, _) = await handler.HandleAsync(tenantId.Value, id, userId, ct);
             return error switch
@@ -1077,6 +1090,35 @@ internal static class BiometricaEndpoints
             && RequestTenantResolver.ScopeFromItems(http) is { IsAll: true } all
                 ? all
                 : null;
+    }
+
+    private static async Task<IResult> ReenviarMandatarioAsync(
+        ReenviarPrevalidacionHandler handler,
+        ResendMandateSignerIdentityHandler mandatarios,
+        Guid tenantId,
+        Guid signerId,
+        CancellationToken ct)
+    {
+        var envio = await mandatarios.HandleEnCompaniaAsync(signerId, tenantId, ct);
+        var conflicto = envio.Outcome switch
+        {
+            ResendMandateSignerIdentityOutcome.IdentidadYaAprobada =>
+                "La identidad del mandatario ya fue aprobada; su vigencia la define el rango del mandatario.",
+            ResendMandateSignerIdentityOutcome.NoRequiereValidacion => "Este mandatario no requiere validación de identidad.",
+            ResendMandateSignerIdentityOutcome.CorreoRequerido => "El mandatario no tiene correo o documento registrado.",
+            ResendMandateSignerIdentityOutcome.NotFound => "Reenvía esta validación desde la ficha del mandatario.",
+            _ => null,
+        };
+        if (conflicto is not null)
+            return Results.Problem(statusCode: 409, title: "Conflict", detail: conflicto);
+
+        var queued = envio.Outcome == ResendMandateSignerIdentityOutcome.Queued;
+        var resultado = envio.ValidationId is { } nueva
+            ? await handler.ResultadoDeAsync(tenantId, nueva, queued, ct)
+            : null;
+        return resultado is null
+            ? Results.Problem(statusCode: 502, title: "Bad Gateway", detail: "No se pudo reenviar la validación del mandatario.")
+            : queued ? Results.Accepted($"/api/v1/tramites/biometric-validations/{envio.ValidationId}", resultado) : Results.Ok(resultado);
     }
 }
 

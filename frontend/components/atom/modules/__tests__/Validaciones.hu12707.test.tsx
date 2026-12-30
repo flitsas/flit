@@ -36,6 +36,7 @@ vi.mock('@/lib/api/superadmin-client', () => ({
 }));
 vi.mock('@/lib/api/client', () => ({ getToken: () => 'token' }));
 vi.mock('@/lib/auth/jwt', () => ({
+  isAdminCompany: () => false,
   decodeJwtPayload: () => ({}),
   isSuperAdmin: () => mocks.isSuperAdmin,
   hasPermission: () => false,

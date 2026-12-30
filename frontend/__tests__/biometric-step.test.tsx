@@ -381,7 +381,7 @@ describe('BiometricStep — AC1 (sin CTA de captura, Bug #14674)', () => {
 });
 
 describe('BiometricStep — AC4 (rechazo con motivo)', () => {
-  it('muestra el motivo sanitizado y ofrece "Reintentar validación"', async () => {
+  it('muestra el motivo sanitizado y ofrece "Reenviar validación"', async () => {
     mocks.getBiometricState.mockResolvedValue({ validations: [RECHAZADA], provider: 'kyverum' });
     render(<BiometricStep instanceId={INSTANCE} modalidad="matricula_inicial" />);
 
@@ -390,13 +390,13 @@ describe('BiometricStep — AC4 (rechazo con motivo)', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/Validación no aprobada \(30\/100\)/)).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Reintentar validación' }),
+      screen.getByRole('button', { name: 'Reenviar validación' }),
     ).toBeInTheDocument();
   });
 });
 
 describe('BiometricStep — AC5 (expiración)', () => {
-  it('muestra la fecha de expiración y ofrece "Reiniciar validación"', async () => {
+  it('muestra la fecha de expiración y ofrece "Reenviar validación"', async () => {
     mocks.getBiometricState.mockResolvedValue({ validations: [EXPIRADA], provider: 'kyverum' });
     render(<BiometricStep instanceId={INSTANCE} modalidad="matricula_inicial" />);
 
@@ -406,7 +406,7 @@ describe('BiometricStep — AC5 (expiración)', () => {
     // La fecha se muestra formateada (es-CO): basta verificar que aparece el aviso "Venció el …".
     expect(screen.getByText(/Venció el /)).toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Reiniciar validación' }),
+      screen.getByRole('button', { name: 'Reenviar validación' }),
     ).toBeInTheDocument();
   });
 });

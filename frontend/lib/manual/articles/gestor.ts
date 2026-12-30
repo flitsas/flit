@@ -326,7 +326,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
         bullets: [
           "Desde el wizard, en el paso de identidad, se invita a cada parte: el enlace de validación le llega por correo.",
           "El enlace de captura le llega a la persona por correo; la pantalla no lo muestra ni se puede copiar. Si no le llegó, usa «Reenviar validación».",
-          "«Reenviar» también sirve con la validación «En proceso» (por ejemplo, si el correo estaba mal): el enlace anterior deja de funcionar y se envía uno nuevo. Lo encuentras en «Acciones» de la fila y, como botón «Enviar enlace nuevo», en la pestaña «Resumen» del detalle de la persona, en la sesión más reciente. No aparece si la validación ya está aprobada, salvo que haya vencido y el trámite no conserve la firma: en ese caso se ofrece «Reenviar validación» a quien tiene el permiso.",
+          "«Reenviar validación» también sirve con la validación «En proceso» (por ejemplo, si el correo estaba mal): el enlace anterior deja de funcionar y se envía uno nuevo. Lo encuentras en «Acciones» de la fila y, como botón «Reenviar validación», en la pestaña «Resumen» del detalle de la persona, en la sesión más reciente. No aparece si la validación está aprobada y vigente (en ese caso, sin trámite, se ofrece «Nueva prevalidación»). Sí aparece cuando venció: en una prevalidación, y en un trámite que no conserve la firma si tienes el permiso. La validación de un mandatario también se puede reenviar desde «Acciones» si eres Super Admin o Administrador de Compañía y todavía no fue aprobada; una vez aprobada, su vigencia la define el rango del mandatario.",
           "En el detalle de cada sesión ves el «ID de Verify» y la «Referencia en Verify» (el número del trámite que se le envía al proveedor), cada uno con su botón de copiar y una línea que explica qué es: el ID de Verify identifica la validación en el proveedor y sirve para buscarla allá; la referencia es el ID del trámite que FLIT le envía al crearla (sin trámite no hay). Sirven para dar soporte con el proveedor.",
           "La persona completa el flujo biométrico en el dispositivo indicado. Si el proveedor no está disponible para esa persona, completa una captura manual de cinco pasos (Datos, Rostro, Frente, Atrás y Firma) desde su celular o computador. En el paso Rostro, después de la foto, hace una prueba de vida: gira la cabeza despacio hacia su derecha y luego hacia su izquierda cuando se le indica, y la página toma una foto en cada giro sin que tenga que pulsar nada. Si el celular no puede detectar el giro o no lo logra tras tres intentos, puede continuar y la prueba queda marcada para revisión.",
           "En cualquier momento de esa página (también si la cámara falla o se niega el permiso, o si el enlace venció) la persona puede pulsar el enlace «¿Problemas? Solicita ayuda» que está al final de la tarjeta, escribir qué problema tiene y enviarlo. Se le recuerda no escribir su número de documento ni datos bancarios: no hace falta dar datos personales y soporte recibe su mensaje junto con el paso en el que estaba y la contacta. Al enviar ve «Recibimos tu solicitud. Soporte te contactará.» y, si ya hay número, «Caso #…»; si ya había pedido ayuda antes, su mensaje se suma a esa solicitud. Si pide ayuda muchas veces seguidas, se le pide esperar un momento. Si el enlace no existe, la página muestra el correo de soporte en lugar del enlace.",
@@ -515,7 +515,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "Aplica a trámites en borrador, en subsanación, preparados, en preasignación y asignados.",
           "Desde el listado: abre las tres rayas del trámite y elige «Reenviar validación». Necesitas el permiso «Reenviar validación de identidad».",
           "Desde el módulo Identidad (Validaciones de Identidad): usa «Reenviar validación» en la validación vencida, con el mismo permiso.",
-          "En borrador o en subsanación, el gestor también puede hacerlo desde el paso de identidad del asistente: verá «La identidad venció y el trámite quedó sin firma.» y el botón «Enviar validación nueva».",
+          "En borrador o en subsanación, el gestor también puede hacerlo desde el paso de identidad del asistente: verá «La identidad venció y el trámite quedó sin firma.» y el botón «Reenviar validación».",
           "Cuando la persona apruebe la validación nueva, el trámite vuelve a quedar firmado por ella.",
           "El historial guarda «Identidad aprobada» e «Identidad vencida» con fecha y hora, incluso después de reenviar. En el trámite, haz clic en el estado de la persona: la validación actual aparece abierta y las anteriores en una línea cada una. En Validaciones, usa «Ver proceso».",
         ],
@@ -535,7 +535,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           {
             kind: "image",
             src: "/manual/screenshots/identidad-vencida-asistente.png",
-            alt: "Paso de identidad del asistente con el aviso Identidad vencida y el botón Enviar validación nueva",
+            alt: "Paso de identidad del asistente con el aviso Identidad vencida y el botón Reenviar validación",
             caption: "En borrador o subsanación también puedes enviarla desde el paso de identidad.",
           },
           {
@@ -793,7 +793,7 @@ export const GESTOR_ARTICLES: ManualArticle[] = [
           "Dónde se corrige depende de si la validación tiene trámite. Lo puede hacer el gestor o el Super Admin; desde este módulo hace falta que tu rol pueda gestionar validaciones.",
         ],
         bullets: [
-          "Con trámite: se corrige desde el trámite. En este módulo, «Editar» solo muestra el aviso «Los datos se corrigen desde el trámite», con el enlace a cada trámite de esa persona. La lista muestra número, tipo y estado, con 3 a la vista: primero el de este enlace, marcado, y luego los que todavía se pueden corregir. Con «Ver los N trámites» salen todos, y con más de 15 puedes buscar por número. Ábrelo, ve al paso de las partes, cambia el dato de esa persona y guarda.",
+          "Con trámite: se corrige desde el trámite. En este módulo, «Editar» solo muestra el aviso «Los datos se corrigen desde el trámite», con el enlace a cada trámite de esa persona. Allí la lista muestra número, tipo y estado; en «Ver proceso» está en «Trámites asociados», cerrado: púlsalo para abrirlo. Sale primero el de este enlace, marcado, y luego los que todavía se pueden corregir. Con más de 15 puedes buscar por número. Ábrelo, ve al paso de las partes, cambia el dato de esa persona y guarda.",
           "Sin trámite (prevalidación): usa «Acciones» → «Editar». Puedes cambiar el nombre y el correo; el tipo y número de documento no se cambian.",
           "Si cambias el correo de una validación manual que espera las fotos (o de una rechazada con motivo que sigue esperándolas), sale un enlace nuevo al correo corregido y el anterior deja de funcionar. Antes de guardar te lo avisa.",
           "Con varios propietarios, cada uno tiene su propio correo: revisa que estés en la pestaña de la persona correcta antes de guardar.",

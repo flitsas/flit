@@ -55,11 +55,29 @@ public sealed class ResendMandateSignerIdentityHandler
 
     /// <param name="transitOfficeId">Ruta del hub OT: el mandatario debe pertenecer a ese organismo. Nulo en la ruta de la compañía.</param>
     /// <param name="companyTenantId">Ruta de la compañía: tenant donde se registra la validación si el mandatario está vinculado a ella.</param>
-    public async Task<ResendMandateSignerIdentityResult> HandleAsync(
+    public Task<ResendMandateSignerIdentityResult> HandleAsync(
         Guid mandateSignerId,
         Guid? transitOfficeId,
         Guid? companyTenantId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        ReenviarAsync(mandateSignerId, transitOfficeId, companyTenantId, soloEsaCompania: false, cancellationToken);
+
+    /// <summary>
+    /// Bug #15279 — reenvío desde la fila de Identidad: solo si el enlace sale en la compañía de esa fila. Sin esto,
+    /// un mandatario que ya no está asociado a ella recibía el envío en otra.
+    /// </summary>
+    public Task<ResendMandateSignerIdentityResult> HandleEnCompaniaAsync(
+        Guid mandateSignerId,
+        Guid companyTenantId,
+        CancellationToken cancellationToken = default) =>
+        ReenviarAsync(mandateSignerId, null, companyTenantId, soloEsaCompania: true, cancellationToken);
+
+    private async Task<ResendMandateSignerIdentityResult> ReenviarAsync(
+        Guid mandateSignerId,
+        Guid? transitOfficeId,
+        Guid? companyTenantId,
+        bool soloEsaCompania,
+        CancellationToken cancellationToken)
     {
         // GetByIdAsync ya excluye a los eliminados (baja lógica): un eliminado responde 404.
         var signer = await _reader.GetByIdAsync(mandateSignerId, cancellationToken).ConfigureAwait(false);
@@ -98,7 +116,7 @@ public sealed class ResendMandateSignerIdentityHandler
                 // Respaldo para un registro sin compañías vinculadas: el tenant propio del organismo.
                 : (await _otStatus.GetByIdAsync(signer.TransitOfficeId, cancellationToken).ConfigureAwait(false))
                     ?.TenantId ?? Guid.Empty;
-        if (tenantId == Guid.Empty)
+        if (tenantId == Guid.Empty || (soloEsaCompania && tenantId != companyTenantId))
         {
             return new ResendMandateSignerIdentityResult(ResendMandateSignerIdentityOutcome.NotFound);
         }

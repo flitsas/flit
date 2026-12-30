@@ -89,6 +89,24 @@ public sealed class ReenviarPrevalidacionHandlerTests
                 $"{{\"id\":\"{verificationId}\"}}", DateTimeOffset.UtcNow.AddHours(24)));
     }
 
+    // ── Bug #15279 — validación propia del mandatario ───────────────────────────
+
+    [Fact]
+    public async Task MandatarioDe_ValidacionPropia_DevuelveElMandatario_YLaPrevalidacionNo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var (_, prevalidacion) = SeedStandalone();
+        var (_, propia) = SeedStandalone(status: BiometricEstados.Expirado);
+        propia.PersonId = null;
+        propia.Person = null;
+        propia.MandateSignerId = Guid.NewGuid();
+        var handler = BuildHandler();
+
+        (await handler.MandatarioDeAsync(_tenantId, propia.Id, ct)).Should().Be(propia.MandateSignerId);
+        (await handler.MandatarioDeAsync(_tenantId, prevalidacion.Id, ct)).Should().BeNull();
+        (await handler.MandatarioDeAsync(Guid.NewGuid(), propia.Id, ct)).Should().BeNull("es de otra compañía");
+    }
+
     // ── Reenvío Kyverum con reissue sobre la MISMA validación ───────────────────
 
     private static void SeedKyverumExistente(ProcedureInstanceBiometricValidation validation)

@@ -697,7 +697,7 @@ function ParteBlock({
           // El contrato pide los datos de la persona aunque sea la única de su parte.
           subject={actor ? subjectForActor(actor) : undefined}
           actorEmail={actor?.email}
-          label="Enviar validación nueva"
+          label="Reenviar validación"
           directo
           onStarted={onChanged}
         />
@@ -1241,7 +1241,7 @@ function RejectedView({
         subject={subject}
         onStarted={onChanged}
         // AC4: rechazo → "Reintentar validación". AC5: expiración → "Reiniciar validación".
-        label={expirado ? 'Reiniciar validación' : 'Reintentar validación'}
+        label="Reenviar validación"
       />
     </div>
   );

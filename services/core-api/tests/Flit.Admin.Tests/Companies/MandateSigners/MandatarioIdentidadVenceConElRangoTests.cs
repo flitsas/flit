@@ -284,6 +284,21 @@ public sealed class MandatarioIdentidadVenceConElRangoTests
         result.Outcome.Should().NotBe(ResendMandateSignerIdentityOutcome.IdentidadYaAprobada);
     }
 
+    // ── Bug #15279: reenvío desde la fila de Identidad ─────────────────────
+
+    [Fact]
+    public async Task ReenvioDesdeIdentidad_EnUnaCompaniaQueYaNoEsDelMandatario_NoLanzaNada()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var ctx = await SeedAsync(aprobada: false);
+        var launcher = new StubMandateSignerIdentityLauncher();
+
+        var result = await Resender(ctx, Col(12, 10), launcher).HandleEnCompaniaAsync(Signer, Guid.NewGuid(), ct);
+
+        result.Outcome.Should().Be(ResendMandateSignerIdentityOutcome.NotFound);
+        launcher.Calls.Should().BeEmpty();
+    }
+
     // ── AC7: firma ─────────────────────────────────────────────────────────
 
     [Fact]
