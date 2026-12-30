@@ -17,9 +17,15 @@ export interface ProductInfo {
   audiences: string[];
   /**
    * Cómo lo presenta el landing (público, sin sesión). En el inicio con sesión manda la API: `comingSoon` de
-   * `GET /me/apps`, que sale de `Suite:Hosts:ComingSoon` por ambiente.
+   * `GET /me/apps`, que sale de `Suite:Hosts:ComingSoon` por ambiente. Es un valor a mano: al liberar un producto en
+   * producción hay que cambiarlo aquí.
    */
   status: "available" | "soon";
+  /**
+   * Producto interno de FLIT: no se ofrece en el landing. Su ficha se conserva porque el inicio con sesión la usa para
+   * describir la tarjeta a quien sí lo tiene (`GET /me/apps` decide quién).
+   */
+  internal?: boolean;
 }
 
 export const PRODUCTS: ProductInfo[] = [
@@ -59,7 +65,7 @@ export const PRODUCTS: ProductInfo[] = [
       "Reportes por vehículo, conductor y cliente",
     ],
     audiences: ["Renting y leasing", "Administradores de flotas", "Empresas de transporte"],
-    status: "soon",
+    status: "available",
   },
   {
     code: "iruc",
@@ -79,6 +85,7 @@ export const PRODUCTS: ProductInfo[] = [
     ],
     audiences: ["Empresas con operación de consulta", "Equipos de análisis y validación", "Áreas de riesgo y cumplimiento"],
     status: "available",
+    internal: true,
   },
   {
     code: "diagnostico",
@@ -96,7 +103,7 @@ export const PRODUCTS: ProductInfo[] = [
       "Informes descargables para compra, retoma o aseguramiento",
     ],
     audiences: ["Concesionarios y compraventas", "Aseguradoras", "Renting y leasing", "Flotas"],
-    status: "soon",
+    status: "available",
   },
   {
     // HU #14695 · M19 (spec-visual §3.11). `receipt` es el ícono de platform.products; @flit/shell lo dibuja con `pesos`.
@@ -115,9 +122,12 @@ export const PRODUCTS: ProductInfo[] = [
       "Reportes filtrables y exportables",
     ],
     audiences: ["Flotas", "Concesionarios", "Gestores de trámites"],
-    status: "soon",
+    status: "available",
   },
 ];
+
+/** Los productos que se ofrecen en el landing, sin sesión: todo el catálogo menos los internos. */
+export const PUBLIC_PRODUCTS: ProductInfo[] = PRODUCTS.filter((p) => !p.internal);
 
 export function productInfo(code: string): ProductInfo | null {
   return PRODUCTS.find((p) => p.code === code) ?? null;
