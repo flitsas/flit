@@ -16,6 +16,7 @@ import {
 } from '@/components/operacion/dialogo-propio';
 import { MODAL_CABECERA_CLS, MODAL_CERRAR_CLS, MODAL_TITULO_CLS, MODAL_VELO_CLS } from "@flit/ui/Modal";
 import { IconoAviso } from "@flit/ui/IconoAviso";
+import { admiteCambioDeCorreo } from '@/lib/identity/manual-flow';
 
 /**
  * Formulario de edición de una prevalidación STANDALONE (HU #10944 — Feature #10864, CF-03;
@@ -71,6 +72,7 @@ export function PrevalidacionEditForm({
   const [submitting, setSubmitting] = useState(false);
   const [apiError, setApiError] = useState<string | null>(null);
   const [offerNueva, setOfferNueva] = useState(false);
+  const correoEditable = admiteCambioDeCorreo(row);
 
   const emailTrim = email.trim();
   const emailInvalid = emailTrim !== '' && !EMAIL_RE.test(emailTrim);
@@ -201,7 +203,7 @@ export function PrevalidacionEditForm({
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                disabled={submitting}
+                disabled={submitting || !correoEditable}
                 placeholder="Déjalo en blanco para no cambiarlo"
                 autoComplete="off"
                 className={fieldClass}
@@ -209,8 +211,9 @@ export function PrevalidacionEditForm({
                 aria-invalid={emailInvalid}
               />
               <p id="pv-edit-email-hint" className="mt-1 text-[11px] opacity-60">
-                El correo actual no se muestra aquí por privacidad. Escribe el nuevo correo completo
-                solo si quieres cambiarlo.
+                {correoEditable
+                  ? 'El correo actual no se muestra aquí por privacidad. Escribe el nuevo correo completo solo si quieres cambiarlo.'
+                  : 'En una validación manual el correo solo se puede cambiar mientras se espera la captura de la persona.'}
               </p>
               {emailInvalid && (
                 <p id="pv-edit-email-err" className="mt-1 text-[11px] text-destructive" role="alert">
@@ -229,8 +232,9 @@ export function PrevalidacionEditForm({
               >
                 <Icono nombre="alerta" className="h-4 w-4 shrink-0 mt-0.5" style={{ color: 'var(--color-flit-brand)' }} />
                 <span>
-                  Al guardar, la validación se reenviará al nuevo correo y el enlace anterior dejará de
-                  funcionar.
+                  {row.provider === 'manual'
+                    ? 'Al guardar, se enviará un enlace nuevo de captura al correo nuevo y el enlace anterior dejará de funcionar.'
+                    : 'Al guardar, la validación se reenviará al nuevo correo y el enlace anterior dejará de funcionar.'}
                 </span>
               </div>
             )}
@@ -291,9 +295,11 @@ export function PrevalidacionEditForm({
 export interface PrevalidacionResendResultPanelProps {
   email: string;
   queued?: boolean;
-  /** Rondas tras este reenvío, y el máximo: los mismos números de la columna Rondas. */
-  usados: number;
-  max: number;
+  /** Rondas tras este reenvío, y el máximo: los mismos números de la columna Rondas. Sin ellos (flujo manual) no se pintan. */
+  usados?: number;
+  max?: number;
+  /** Bug #15314 — `false` = el correo con el enlace manual nuevo no salió y el anterior ya no vale. */
+  enlaceManualEnviado?: boolean | null;
   onClose: () => void;
   /**
    * Aviso previo cuando el reenvío nace de intentar crear una prevalidación de un documento que ya
@@ -307,9 +313,11 @@ export function PrevalidacionResendResultPanel({
   queued,
   usados,
   max,
+  enlaceManualEnviado,
   onClose,
   notice,
 }: PrevalidacionResendResultPanelProps) {
+  const sinEnviar = enlaceManualEnviado === false;
 
   return (
     <div
@@ -321,9 +329,9 @@ export function PrevalidacionResendResultPanel({
       <div className={`${DIALOGO_PANEL} w-full max-w-md`}>
         <div className={MODAL_CABECERA_CLS}>
           <span aria-hidden="true" className={DIALOGO_FRANJA_CIRCULO} />
-          <Icono nombre="check" disco size={52} />
+          <Icono nombre={sinEnviar ? 'alerta' : 'check'} disco size={52} />
           <h2 id="pv-resend-title" className={MODAL_TITULO_CLS}>
-            Validación reenviada
+            {sinEnviar ? 'El enlace nuevo no se envió' : 'Validación reenviada'}
           </h2>
         </div>
         <div className="p-8 pt-6 text-center">
@@ -335,15 +343,24 @@ export function PrevalidacionResendResultPanel({
             {notice}
           </p>
         )}
-        <p className="mt-2 text-sm opacity-70" role="status" aria-live="polite">
-          {queued
-            ? `El proveedor no respondió en este momento. La validación quedó encolada y se reintentará automáticamente hacia ${email}.`
-            : `Se envió un enlace nuevo a ${email}.`}
-        </p>
+        {sinEnviar ? (
+          <p className="mt-2 text-sm font-semibold text-destructive" role="alert">
+            No se pudo enviar el correo a {email}. El enlace anterior ya no es válido, así que la persona no tiene
+            un enlace para validarse: vuelve a enviarlo o pide al Super Admin que lo regenere.
+          </p>
+        ) : (
+          <p className="mt-2 text-sm opacity-70" role="status" aria-live="polite">
+            {queued
+              ? `El proveedor no respondió en este momento. La validación quedó encolada y se reintentará automáticamente hacia ${email}.`
+              : `Se envió un enlace nuevo a ${email}.`}
+          </p>
+        )}
 
-        <p className="mt-4 text-xs opacity-60">
-          Rondas: {usados} de {max}.
-        </p>
+        {usados != null && max != null ? (
+          <p className="mt-4 text-xs opacity-60">
+            Rondas: {usados} de {max}.
+          </p>
+        ) : null}
 
         <div className="mt-6 flex justify-center">
           <button

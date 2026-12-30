@@ -33,6 +33,8 @@ export interface PrevalidacionReuseInfo {
   email: string;
   captureUrl: string | null;
   queued?: boolean;
+  /** Bug #15314 — `false` = enlace manual nuevo cuyo correo no salió. */
+  enlaceManualEnviado?: boolean | null;
 }
 
 /**
@@ -162,6 +164,7 @@ export function PrevalidacionForm({
         validationId,
         email: edited.validation.email ?? email,
         captureUrl: edited.captureUrl,
+        enlaceManualEnviado: edited.enlaceManualEnviado,
       };
     }
     const resent = await tramitesClient.resendPrevalidacion(validationId);
@@ -171,6 +174,7 @@ export function PrevalidacionForm({
       email: resent.validation.email ?? email,
       captureUrl: resent.captureUrl,
       queued: resent.queued,
+      enlaceManualEnviado: resent.enlaceManualEnviado,
     };
   };
 

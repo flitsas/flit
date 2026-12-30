@@ -3,7 +3,7 @@
  * y nada para el usuario de compañía; los dos paneles de Identidad pasan el tenant del registro.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const mocks = vi.hoisted(() => ({
@@ -95,8 +95,9 @@ describe('Paneles de Identidad pasan el tenant del registro', () => {
       allTerminal: true,
     });
     render(<PersonIdentityDetailDrawer documentType="CC" documentNumber="1000000001" tenantId="ten-9" onClose={() => {}} />);
-    await userEvent.click(await screen.findByRole('button', { name: /ver trámites asociados/i }));
-    expect(await screen.findByRole('link', { name: /FT1-0000001/ })).toHaveAttribute('href', '/tramites/inst-1?t=ten-9');
+    // Bug #15314 — en una validación de trámite los enlaces van a la vista, en el aviso de corrección.
+    const link = await screen.findByRole('link', { name: /FT1-0000001/ });
+    await waitFor(() => expect(link).toHaveAttribute('href', '/tramites/inst-1?t=ten-9'));
   });
 
   it('PrevalidacionDetailDrawer', async () => {
