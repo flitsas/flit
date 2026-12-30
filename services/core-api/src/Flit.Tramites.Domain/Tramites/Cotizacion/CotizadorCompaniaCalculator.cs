@@ -5,7 +5,7 @@ using Flit.Tramites.Domain.Tramites.ValueObjects;
 namespace Flit.Tramites.Domain.Tramites.Cotizacion;
 
 /// <summary>
-/// Motor de la cotización de compañía (Feature #15283): insumos ya resueltos → rubros. Sin base de datos, red ni
+/// Motor de la cotización de compañía (Feature #15283): insumos ya resueltos → rubros, total y avisos. Sin base de datos, red ni
 /// reloj. Lo que no se puede calcular queda No disponible con su motivo; nunca se inventa un valor. Es independiente
 /// del cotizador de Persona Natural.
 /// </summary>
@@ -14,6 +14,7 @@ public static class CotizadorCompaniaCalculator
     /// <summary>Máximo guardable de un rubro, de la venta y del total (C-5).</summary>
     public const long MaximoCop = 999_999_999_999;
 
+    private const int MaximoCobrosAdicionales = 200;
     private const string FuenteFasecolda = "fasecolda";
     private const string AvaluoEncontrado = "ok";
 
@@ -34,7 +35,7 @@ public static class CotizadorCompaniaCalculator
         return redondeada <= MaximoCop ? (long)redondeada : throw new CotizacionFueraDeRangoException();
     }
 
-    /// <exception cref="CotizacionFueraDeRangoException">La venta o un rubro supera <see cref="MaximoCop"/>.</exception>
+    /// <exception cref="CotizacionFueraDeRangoException">La venta, un rubro o el total supera <see cref="MaximoCop"/>.</exception>
     /// <exception cref="ArgumentException">Las tarifas son de un año distinto al de la cotización.</exception>
     public static CotizacionCalculada Calcular(CotizacionInsumos insumos)
     {
@@ -47,15 +48,34 @@ public static class CotizadorCompaniaCalculator
         var venta = NormalizarVenta(insumos.ValorVenta);
         var avaluo = AvaluoFasecolda(insumos);
         var organismo = CalcularOrganismo(insumos);
+        var organismoCalculado = organismo.Estado == CotizacionEstados.Calculado;
+        var comparendos = CotizadorComparendos.Evaluar(insumos);
+        CotizacionRubro[] rubros =
+        [
+            organismo,
+            CalcularRetencion(insumos, venta, avaluo),
+            CalcularServicioFlit(insumos),
+            CalcularSoat(insumos),
+            CalcularComparendos(insumos, comparendos),
+        ];
 
         return new CotizacionCalculada
         {
             AnioTarifas = anio,
-            Rubros = [organismo, CalcularRetencion(insumos, venta, avaluo)],
+            Rubros = rubros,
+            TotalCop = Sumar(rubros),
             VentaCop = venta,
             AvaluoCop = avaluo,
             VentaMenorAlAvaluo = venta > 0 && venta < avaluo,
-            DesgloseOrganismo = organismo.Estado == CotizacionEstados.Calculado ? insumos.Organismo.Fila!.Desglose : [],
+            DesgloseOrganismo = organismoCalculado ? insumos.Organismo.Fila!.Desglose : [],
+            Matriz = MarcarCeldaUsada(insumos, organismoCalculado),
+            CobrosAdicionales = [.. insumos.Organismo.CobrosAdicionales
+                .Where(c => c.ClaseId is null || c.ClaseId == insumos.ClaseCanonicaId)
+                .Take(MaximoCobrosAdicionales)],
+            CobraImpuestoOSemaforizacion = insumos.Organismo.CobraImpuestoOSemaforizacion,
+            TieneComparendos = comparendos.TieneComparendos,
+            FuentesComparendos = comparendos.Fuentes,
+            Comparendos = comparendos.Comparendos,
         };
     }
 
@@ -98,6 +118,72 @@ public static class CotizadorCompaniaCalculator
         return SegunVehiculoSimulado(Calculado(rubro, retencion), insumos);
     }
 
+    private static CotizacionRubro CalcularServicioFlit(CotizacionInsumos insumos)
+    {
+        var rubro = Rubro(CotizacionConceptos.ServicioFlit);
+        return insumos.ServicioFlit is { ValorCop: >= 0 } tarifa
+            ? Calculado(rubro, tarifa.ValorCop, tarifa.Id)
+            : NoDisponible(rubro, CotizacionMotivos.ServicioFlitSinTarifa);
+    }
+
+    private static CotizacionRubro CalcularSoat(CotizacionInsumos insumos)
+    {
+        var soat = insumos.Soat;
+        var rubro = Rubro(CotizacionConceptos.Soat);
+
+        if (EsIgual(soat.EstadoCheck, "ok"))
+            return SegunVehiculoSimulado(NoAplica(rubro, CotizacionMotivos.SoatVigente), insumos);
+        if (!EsIgual(soat.EstadoCheck, "fail") || !soat.TieneRegistro)
+            return NoDisponible(rubro, CotizacionMotivos.SoatSinVigencia);
+        if (MotivoSinClase(insumos) is { } sinClase)
+            return NoDisponible(rubro, sinClase);
+
+        return soat.EstadoTarifa switch
+        {
+            CotizacionSoatTarifaEstado.SinCilindraje => NoDisponible(rubro, CotizacionMotivos.CilindrajeNoDisponible),
+            CotizacionSoatTarifaEstado.SinTramo => NoDisponible(rubro, CotizacionMotivos.CilindrajeSinTramo),
+            CotizacionSoatTarifaEstado.Disponible when soat.Tarifa is { ValorCop: > 0 } prima =>
+                SegunVehiculoSimulado(Calculado(rubro, prima.ValorCop, prima.Id), insumos),
+            _ => NoDisponible(rubro, CotizacionMotivos.SoatSinTarifa),
+        };
+    }
+
+    private static CotizacionRubro CalcularComparendos(CotizacionInsumos insumos, ComparendosEvaluados comparendos)
+    {
+        var rubro = Rubro(CotizacionConceptos.Comparendos);
+        if (comparendos.Motivo is { } motivo && motivo != CotizacionMotivos.SinComparendos)
+            return NoDisponible(rubro, motivo);
+
+        rubro = comparendos.Motivo is null
+            ? Calculado(rubro, comparendos.SumaCop)
+            : NoAplica(rubro, CotizacionMotivos.SinComparendos);
+        return comparendos.Simulado ? Simulado(rubro, insumos.PermitirSimulado) : rubro;
+    }
+
+    private static long Sumar(IEnumerable<CotizacionRubro> rubros)
+    {
+        // Cada rubro ya está bajo el máximo, así que la suma de cinco no puede desbordar.
+        var total = rubros.Sum(r => r.ValorCop ?? 0);
+        return total <= MaximoCop ? total : throw new CotizacionFueraDeRangoException();
+    }
+
+    private static CotizacionMatriz? MarcarCeldaUsada(CotizacionInsumos insumos, bool organismoCalculado) =>
+        insumos.Organismo.Matriz is not { } matriz ? null : matriz with
+        {
+            Filas = [.. matriz.Filas.Select(fila => fila with
+            {
+                Celdas = [.. fila.Celdas.Select(celda => celda with
+                {
+                    Usada = organismoCalculado
+                        && fila.TipoTramiteId == insumos.TipoTramiteId
+                        && celda.ClaseId == insumos.ClaseCanonicaId,
+                })],
+            })],
+        };
+
+    private static bool EsIgual(string? valor, string esperado) =>
+        string.Equals(valor, esperado, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>1 % al peso más cercano, con la mitad hacia arriba y sin decimales intermedios.</summary>
     private static long UnoPorCiento(long baseCop) => (baseCop + 50) / 100;
 
@@ -106,8 +192,8 @@ public static class CotizadorCompaniaCalculator
 
     private static long? AvaluoFasecolda(CotizacionInsumos insumos) =>
         insumos.Avaluos.FirstOrDefault(a =>
-            string.Equals(a.Source, FuenteFasecolda, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(a.Status, AvaluoEncontrado, StringComparison.OrdinalIgnoreCase)
+            EsIgual(a.Source, FuenteFasecolda)
+            && EsIgual(a.Status, AvaluoEncontrado)
             && a.Value is > 0 and <= MaximoCop)?.Value;
 
     private static string? MotivoSinClase(CotizacionInsumos insumos) =>
@@ -137,6 +223,12 @@ public static class CotizadorCompaniaCalculator
                 (CotizacionGrupos.CostoTramite, CotizacionTextos.RubroOrganismo, CotizacionTextos.FuenteOrganismo),
             CotizacionConceptos.Retencion =>
                 (CotizacionGrupos.CostoTramite, CotizacionTextos.RubroRetencion, CotizacionTextos.FuenteRetencion),
+            CotizacionConceptos.ServicioFlit =>
+                (CotizacionGrupos.CostoTramite, CotizacionTextos.RubroServicioFlit, CotizacionTextos.FuenteServicioFlit),
+            CotizacionConceptos.Soat =>
+                (CotizacionGrupos.HabilitarTramite, CotizacionTextos.RubroSoat, CotizacionTextos.FuenteSoat),
+            CotizacionConceptos.Comparendos =>
+                (CotizacionGrupos.HabilitarTramite, CotizacionTextos.RubroComparendos, CotizacionTextos.FuenteComparendos),
             _ => throw new ArgumentOutOfRangeException(nameof(concepto)),
         };
         return new CotizacionRubro(concepto, grupo, etiqueta, fuente, CotizacionEstados.NoDisponible, null, null, null, null);
