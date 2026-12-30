@@ -17913,7 +17913,7 @@ paths:
         "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "409": { description: codigo_duplicado. }
-        "422": { description: codigo_obligatorio | nombre_obligatorio | codigo_invalido. }
+        "422": { description: codigo_obligatorio | nombre_obligatorio | nombre_invalido (más de 80 caracteres o con caracteres de control) | codigo_invalido. }
   /api/v1/admin/plataforma/vehicle-tariff-classes/{id}:
     patch:
       operationId: adminPlataformaVehicleTariffClassesUpdate
@@ -17937,7 +17937,7 @@ paths:
         "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "404": { description: clase_no_encontrada. }
-        "422": { description: nombre_obligatorio. }
+        "422": { description: nombre_obligatorio | nombre_invalido. }
   /api/v1/admin/plataforma/runt-vehicle-class-maps:
     get:
       operationId: adminPlataformaRuntVehicleClassMapsList
@@ -17985,7 +17985,7 @@ paths:
         "403": { description: No es Super Admin. }
         "404": { description: clase_no_encontrada | mapa_no_encontrado. }
         "409": { description: mapa_duplicado. }
-        "422": { description: mapa_vacio | limite_mapeos | clase_runt_obligatoria | clase_tarifario_obligatoria | estado_obligatorio | clase_inactiva. }
+        "422": { description: mapa_vacio | limite_mapeos | clase_runt_obligatoria | clase_runt_invalida | clase_tarifario_obligatoria | estado_obligatorio | clase_inactiva. }
   /api/v1/admin/transit-offices/{id}/vehicle-class-maps:
     get:
       operationId: adminTransitOfficeVehicleClassMapsList
@@ -18037,7 +18037,7 @@ paths:
         "403": { description: No es Super Admin. }
         "404": { description: organismo_no_encontrado | clase_no_encontrada | mapa_no_encontrado. }
         "409": { description: mapa_duplicado. }
-        "422": { description: mapa_vacio | limite_mapeos | clase_ot_obligatoria | clase_tarifario_obligatoria | estado_obligatorio | clase_inactiva. }
+        "422": { description: mapa_vacio | limite_mapeos | clase_ot_obligatoria | clase_ot_invalida | clase_tarifario_obligatoria | estado_obligatorio | clase_inactiva. }
   /api/v1/admin/plataforma/company-tariff-years:
     get:
       operationId: adminPlataformaCompanyTariffYearsList
@@ -18088,7 +18088,7 @@ paths:
       summary: Marca si el organismo cobra impuesto o semaforización — HU #15292
       description: >
         Upsert de `admin.transit_office_year_settings` por organismo y año.
-        El flag no viene en la plantilla. Solo SuperAdmin.
+        El Excel de varias hojas también lo actualiza al confirmarse, si trae SI o NO. Solo SuperAdmin.
       security:
         - bearerAuth: []
       parameters:
@@ -18128,6 +18128,22 @@ paths:
               schema: { type: string, format: binary }
         "401": { description: Sin sesión. }
         "403": { description: No es Super Admin. }
+  /api/v1/admin/plataforma/ot-tariff-options:
+    get:
+      operationId: adminPlataformaOtTariffOptions
+      tags: [Admin · Plataforma · Cotización]
+      summary: Valores para crear o editar una fila del tarifario — HU #15317
+      description: Solo valores activos. Solo SuperAdmin.
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Códigos de trámite, clases y tipos FLIT.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OtTariffOptions" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
   /api/v1/admin/transit-offices/{id}/tariffs/{year}/imports:
     get:
       operationId: adminTransitOfficeTariffImportsList
@@ -18155,15 +18171,19 @@ paths:
     post:
       operationId: adminTransitOfficeTariffImportsPreview
       tags: [Admin · Plataforma · Cotización]
-      summary: Previsualiza la carga de plantilla de 21 columnas — HU #15293
+      summary: Previsualiza la carga del tarifario, de una o varias hojas — HU #15293 y #15316
       description: >
-        Multipart `file` (.xlsx). Valida hoja Tarifas, 21 encabezados y título
-        `Tarifas {OT} {año} (código {codigo_ot})`. El código debe coincidir con
-        `catalogs.transit_offices.code`. El preview no publica filas vigentes.
-        Código OT distinto o archivo inválido → 422 y no persiste filas.
+        Multipart `file` (.xlsx). Dos formatos: una hoja, con código y año en el título
+        `Tarifas {OT} {año} (código {codigo_ot})`; o varias hojas, con código, año y marca de impuesto en la
+        hoja Organismo (`sourceFormat: workbook`). En los dos, hoja Tarifas con sus 21 encabezados. El código
+        debe coincidir con `catalogs.transit_offices.code`. El preview no publica filas ni cobros vigentes.
+        SUMA DE CONCEPTOS y CONTROL los calcula el servidor. Si trae la hoja Cobros adicionales, sus cobros
+        reemplazan a los vigentes al confirmar; la retención en la fuente y la hoja Otros servicios no se
+        importan. `manualChanges` avisa qué registros hechos o editados a mano cambian o se retiran.
+        Un archivo rechazado (422) no cambia nada vigente.
         Máximo 5 MiB y 2000 filas. Los valores son pesos sin centavos, de 0 a 999999999999;
-        no se redondean ni se evalúan fórmulas. Dos hojas que se llamen Tarifas salvo mayúsculas,
-        tildes o espacios → archivo_invalido.
+        no se redondean ni se evalúan fórmulas. Dos hojas de datos con el mismo nombre salvo
+        mayúsculas, tildes o espacios → archivo_invalido.
       security:
         - bearerAuth: []
       parameters:
@@ -18183,7 +18203,7 @@ paths:
           description: Lote en estado preview.
           content:
             application/json:
-              schema: { $ref: "#/components/schemas/OtTariffImport" }
+              schema: { $ref: "#/components/schemas/OtTariffImportDetail" }
         "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "404": { description: organismo_no_encontrado | anio_no_encontrado. }
@@ -18192,10 +18212,34 @@ paths:
           description: >
             archivo_requerido | archivo_invalido | codigo_ot_no_coincide | anio_no_coincide |
             anio_invalido | codigo_tramite_desconocido | clase_desconocida | grano_duplicado |
-            celda_invalida | limite_filas | archivo_sin_filas.
+            celda_invalida | limite_filas | archivo_sin_filas | hoja_organismo_incompleta |
+            tipo_flit_duplicado | cobro_duplicado | limite_cobros.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/OtTariffImportError" }
+  /api/v1/admin/transit-offices/{id}/tariffs/{year}/imports/{importId}:
+    get:
+      operationId: adminTransitOfficeTariffImportsGet
+      tags: [Admin · Plataforma · Cotización]
+      summary: Consulta un lote con los avisos de su vista previa — HU #15316
+      description: >
+        Mismo cuerpo que la vista previa, para retomarla. Un lote confirmado conserva lo que se avisó.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2020, maximum: 2100 } }
+        - { name: importId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200":
+          description: Lote y avisos.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OtTariffImportDetail" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+        "404": { description: organismo_no_encontrado | importacion_no_encontrada. }
+        "422": { description: anio_invalido. }
   /api/v1/admin/transit-offices/{id}/tariffs/{year}/imports/{importId}/confirm:
     post:
       operationId: adminTransitOfficeTariffImportsConfirm
@@ -18207,6 +18251,8 @@ paths:
         Reimportar el mismo archivo no duplica. Reimportar el mismo OT+año retira
         filas ausentes y conserva el historial del lote anterior.
         SIN TIPO ACTIVO y VARIANTE se cargan. TOTAL 0 se persiste. NO APLICA → NULL.
+        Si el archivo trae cobros adicionales, reemplazan a los vigentes. La marca de impuesto
+        cambia solo si el archivo dice SI o NO.
       security:
         - bearerAuth: []
       parameters:
@@ -18222,7 +18268,10 @@ paths:
         "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "404": { description: organismo_no_encontrado | importacion_no_encontrada. }
-        "409": { description: conflicto_concurrencia (unique del grano o row_version). }
+        "409":
+          description: >
+            conflicto_concurrencia | lote_obsoleto (el tarifario cambió desde la vista previa: hay que subir el
+            archivo de nuevo) | importacion_reemplazada (el lote ya se confirmó y otro posterior lo reemplazó).
         "422": { description: importacion_no_pendiente | archivo_sin_filas | anio_invalido. }
   /api/v1/admin/transit-offices/{id}/tariffs/{year}:
     get:
@@ -18249,6 +18298,42 @@ paths:
         "403": { description: No es Super Admin. }
         "404": { description: organismo_no_encontrado | anio_no_encontrado. }
         "422": { description: anio_invalido. }
+  /api/v1/admin/transit-offices/{id}/tariffs/{year}/rows:
+    post:
+      operationId: adminTransitOfficeTariffRowsCreate
+      tags: [Admin · Plataforma · Cotización]
+      summary: Crea a mano una fila del tarifario — HU #15317
+      description: >
+        Queda vigente, con origen manual. El servidor calcula SUMA y CONTROL y resuelve el tipo FLIT; si el
+        cliente los envía, se ignoran. Con variante, el tipo queda en VARIANTE. Tope de 2000 filas por
+        organismo × año.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2020, maximum: 2100 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateOtTariffRowRequest" }
+      responses:
+        "201":
+          description: Fila creada.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OtTariffRow" }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
+        "403": { description: No es Super Admin. }
+        "404": { description: organismo_no_encontrado | anio_no_encontrado. }
+        "409": { description: "grano_duplicado (mismo código, variante y clase) | tipo_flit_duplicado (otra fila base con el mismo tipo y clase) | conflicto_concurrencia." }
+        "422":
+          description: >
+            anio_invalido | codigo_tramite_obligatorio | codigo_tramite_desconocido | clase_obligatoria |
+            clase_desconocida | tipo_flit_obligatorio | tipo_flit_invalido | texto_demasiado_largo |
+            concepto_invalido | total_invalido | limite_filas.
   /api/v1/admin/transit-offices/{id}/tariffs/{year}/rows/{rowId}:
     patch:
       operationId: adminTransitOfficeTariffRowsPatchTotal
@@ -18257,7 +18342,7 @@ paths:
       description: >
         Corrige `total_cop` (incluido pasar de 0 o vacío a un valor mayor que 0).
         Si la fila queda cotizable (tipo FLIT real, variante vacía, total > 0),
-        entra al lookup. Concurrencia optimista por `rowVersion`. El gestor del
+        entra al lookup. Recalcula SUMA y CONTROL. Guardar el mismo TOTAL no escribe. Concurrencia optimista por `rowVersion`. El gestor del
         trámite no tiene endpoint para escribir el TOTAL del organismo.
       security:
         - bearerAuth: []
@@ -18281,6 +18366,163 @@ paths:
         "404": { description: organismo_no_encontrado | anio_no_encontrado | fila_no_encontrada. }
         "409": { description: conflicto_concurrencia (row_version). }
         "422": { description: total_obligatorio | total_invalido | row_version_obligatorio | anio_invalido. }
+    put:
+      operationId: adminTransitOfficeTariffRowsUpdate
+      tags: [Admin · Plataforma · Cotización]
+      summary: Edita una fila del tarifario — HU #15317
+      description: >
+        Reemplaza todos los datos: un campo ausente queda vacío. Recalcula SUMA y CONTROL. Una fila importada
+        pasa a origen import_edited. Guardar lo mismo no escribe. Se admite conservar un tipo FLIT no
+        reconocido que la fila ya tenía.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2020, maximum: 2100 } }
+        - { name: rowId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateOtTariffRowRequest" }
+      responses:
+        "200":
+          description: Fila vigente tras la edición.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OtTariffRow" }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
+        "403": { description: No es Super Admin. }
+        "404": { description: organismo_no_encontrado | anio_no_encontrado | fila_no_encontrada. }
+        "409": { description: "conflicto_concurrencia (row_version) | grano_duplicado (mismo código, variante y clase) | tipo_flit_duplicado (otra fila base con el mismo tipo y clase)." }
+        "422":
+          description: >
+            anio_invalido | codigo_tramite_obligatorio | codigo_tramite_desconocido | clase_obligatoria |
+            clase_desconocida | tipo_flit_obligatorio | tipo_flit_invalido | texto_demasiado_largo |
+            concepto_invalido | total_invalido | row_version_obligatorio.
+    delete:
+      operationId: adminTransitOfficeTariffRowsRetire
+      tags: [Admin · Plataforma · Cotización]
+      summary: Retira una fila del tarifario — HU #15317
+      description: Deja de listarse y de cotizar, y se conserva en historial.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2020, maximum: 2100 } }
+        - { name: rowId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: rowVersion, in: query, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "204": { description: Fila retirada. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
+        "403": { description: No es Super Admin. }
+        "404": { description: organismo_no_encontrado | anio_no_encontrado | fila_no_encontrada. }
+        "409": { description: conflicto_concurrencia (row_version). }
+        "422": { description: anio_invalido | row_version_obligatorio. }
+  /api/v1/admin/transit-offices/{id}/tariffs/{year}/additional-charges:
+    get:
+      operationId: adminTransitOfficeAdditionalChargesList
+      tags: [Admin · Plataforma · Cotización]
+      summary: Lista los cobros adicionales vigentes del organismo — HU #15316
+      description: >
+        Avisos para quien cotiza: no suman en el TOTAL. Tope de 200 por organismo y año. Solo SuperAdmin.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2020, maximum: 2100 } }
+      responses:
+        "200":
+          description: Cobros vigentes.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OtAdditionalChargeList" }
+        "401": { description: Sin sesión. }
+        "403": { description: No es Super Admin. }
+        "404": { description: organismo_no_encontrado | anio_no_encontrado. }
+        "422": { description: anio_invalido. }
+    post:
+      operationId: adminTransitOfficeAdditionalChargesCreate
+      tags: [Admin · Plataforma · Cotización]
+      summary: Crea un cobro adicional — HU #15316
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2020, maximum: 2100 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateOtAdditionalChargeRequest" }
+      responses:
+        "201":
+          description: Cobro creado, con origen manual.
+          headers:
+            Location: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OtAdditionalCharge" }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
+        "403": { description: No es Super Admin. }
+        "404": { description: organismo_no_encontrado | anio_no_encontrado. }
+        "409": { description: "cobro_duplicado (mismo concepto, trámites y clase)." }
+        "422":
+          description: >
+            anio_invalido | concepto_obligatorio | concepto_reservado (retención en la fuente) | aplica_invalido |
+            tipo_valor_invalido | valor_invalido | clase_desconocida | texto_demasiado_largo |
+            limite_cobros.
+  /api/v1/admin/transit-offices/{id}/tariffs/{year}/additional-charges/{chargeId}:
+    put:
+      operationId: adminTransitOfficeAdditionalChargesUpdate
+      tags: [Admin · Plataforma · Cotización]
+      summary: Edita un cobro adicional — HU #15316
+      description: Reemplaza todos los datos del cobro. Guardar lo mismo no escribe.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2020, maximum: 2100 } }
+        - { name: chargeId, in: path, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateOtAdditionalChargeRequest" }
+      responses:
+        "200":
+          description: Cobro vigente tras la edición.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OtAdditionalCharge" }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
+        "403": { description: No es Super Admin. }
+        "404": { description: organismo_no_encontrado | anio_no_encontrado | cobro_no_encontrado. }
+        "409": { description: conflicto_concurrencia (row_version) | cobro_duplicado. }
+        "422":
+          description: >
+            anio_invalido | concepto_obligatorio | concepto_reservado (retención en la fuente) | aplica_invalido |
+            tipo_valor_invalido | valor_invalido | clase_desconocida | texto_demasiado_largo |
+            row_version_obligatorio.
+    delete:
+      operationId: adminTransitOfficeAdditionalChargesRetire
+      tags: [Admin · Plataforma · Cotización]
+      summary: Retira un cobro adicional — HU #15316
+      description: Deja de listarse y se conserva en historial.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: year, in: path, required: true, schema: { type: integer, minimum: 2020, maximum: 2100 } }
+        - { name: chargeId, in: path, required: true, schema: { type: string, format: uuid } }
+        - { name: rowVersion, in: query, required: true, schema: { type: integer, format: int64 } }
+      responses:
+        "204": { description: Cobro retirado. }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
+        "403": { description: No es Super Admin. }
+        "404": { description: organismo_no_encontrado | anio_no_encontrado | cobro_no_encontrado. }
+        "409": { description: conflicto_concurrencia (row_version). }
+        "422": { description: anio_invalido | row_version_obligatorio. }
   /api/v1/admin/companies/{tenantId}/flit-service-tariffs/{year}:
     get:
       operationId: adminCompanyFlitServiceTariffsGet
@@ -30338,8 +30580,8 @@ components:
         companyTenantId: { type: string, format: uuid, description: Gestora con cuya configuración se calcula. }
         saleCop: { type: integer, format: int64, minimum: 0, maximum: 999999999999, nullable: true }
         sellerIsNaturalPerson: { type: boolean, nullable: true, description: Solo en Traspaso. Null es que no se sabe. }
-        buyerDocument: { allOf: [{ $ref: "#/components/schemas/SimulateQuoteDocument" }], nullable: true, description: "Comprador; en los trámites que no son Traspaso, el propietario." }
-        sellerDocument: { allOf: [{ $ref: "#/components/schemas/SimulateQuoteDocument" }], nullable: true, description: Solo en Traspaso. }
+        buyerDocument: { type: object, allOf: [{ $ref: "#/components/schemas/SimulateQuoteDocument" }], nullable: true, description: "Comprador; en los trámites que no son Traspaso, el propietario." }
+        sellerDocument: { type: object, allOf: [{ $ref: "#/components/schemas/SimulateQuoteDocument" }], nullable: true, description: Solo en Traspaso. }
       required: [plate, procedureTypeId, companyTenantId]
     SimulateQuoteDocument:
       type: object
@@ -30368,9 +30610,9 @@ components:
         company: { $ref: "#/components/schemas/QuoteSimulationRef" }
         tariffYear: { type: integer }
         totalCop: { type: integer, format: int64, description: Suma de los rubros calculated. }
-        transitOffice: { allOf: [{ $ref: "#/components/schemas/QuoteSimulationRef" }], nullable: true }
+        transitOffice: { type: object, allOf: [{ $ref: "#/components/schemas/QuoteSimulationRef" }], nullable: true }
         runtClass: { type: string, nullable: true }
-        canonicalClass: { allOf: [{ $ref: "#/components/schemas/QuoteClass" }], nullable: true }
+        canonicalClass: { type: object, allOf: [{ $ref: "#/components/schemas/QuoteClass" }], nullable: true }
         saleCop: { type: integer, format: int64, nullable: true }
         appraisalCop: { type: integer, format: int64, nullable: true, description: Avalúo de Fasecolda. }
         saleBelowAppraisal: { type: boolean }
@@ -30385,7 +30627,7 @@ components:
               concept: { type: string }
               amountCop: { type: integer, format: int64, nullable: true }
             required: [concept, amountCop]
-        matrix: { allOf: [{ $ref: "#/components/schemas/QuoteMatrix" }], nullable: true }
+        matrix: { type: object, allOf: [{ $ref: "#/components/schemas/QuoteMatrix" }], nullable: true }
         additionalCharges: { type: array, maxItems: 200, description: Avisos; no suman., items: { $ref: "#/components/schemas/QuoteAdditionalCharge" } }
         finesSources: { type: array, items: { $ref: "#/components/schemas/QuoteFinesSource" } }
       required: [simulatedAt, procedureType, company, tariffYear, totalCop, transitOffice, runtClass, canonicalClass, saleCop, appraisalCop, saleBelowAppraisal, taxOrSemaforizacionNotice, hasFines, lines, organismBreakdown, matrix, additionalCharges, finesSources]
@@ -30408,7 +30650,7 @@ components:
             name: { type: string }
           required: [id, name]
         runtClass: { type: string, nullable: true }
-        canonicalClass: { allOf: [{ $ref: "#/components/schemas/QuoteClass" }], nullable: true }
+        canonicalClass: { type: object, allOf: [{ $ref: "#/components/schemas/QuoteClass" }], nullable: true }
         saleCop: { type: integer, format: int64, nullable: true }
         appraisalCop: { type: integer, format: int64, nullable: true, description: Avalúo de Fasecolda. }
         saleBelowAppraisal: { type: boolean }
@@ -30423,11 +30665,11 @@ components:
               concept: { type: string }
               amountCop: { type: integer, format: int64, nullable: true }
             required: [concept, amountCop]
-        matrix: { allOf: [{ $ref: "#/components/schemas/QuoteMatrix" }], nullable: true }
+        matrix: { type: object, allOf: [{ $ref: "#/components/schemas/QuoteMatrix" }], nullable: true }
         additionalCharges: { type: array, maxItems: 200, description: Avisos; no suman., items: { $ref: "#/components/schemas/QuoteAdditionalCharge" } }
         finesSources: { type: array, items: { $ref: "#/components/schemas/QuoteFinesSource" } }
         fines: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/QuoteFine" } }
-        reconciliation: { allOf: [{ $ref: "#/components/schemas/QuoteReconciliation" }], nullable: true }
+        reconciliation: { type: object, allOf: [{ $ref: "#/components/schemas/QuoteReconciliation" }], nullable: true }
       required: [id, procedureInstanceId, quotedAt, tariffYear, frozenAt, canRequote, totalCop, transitOffice, runtClass, canonicalClass, saleCop, appraisalCop, saleBelowAppraisal, taxOrSemaforizacionNotice, hasFines, lines, organismBreakdown, matrix, additionalCharges, finesSources, fines, reconciliation]
     QuoteClass:
       type: object
@@ -30519,7 +30761,7 @@ components:
         procedureInstanceId: { type: string, format: uuid }
         canReconcile: { type: boolean }
         blockedReason: { type: string, nullable: true, enum: [conciliacion_solo_aprobado, cotizacion_ausente, organismo_no_disponible, null], description: Null si canReconcile es true. }
-        quote: { allOf: [{ $ref: "#/components/schemas/ReconciliationQuote" }], nullable: true, description: Cotización vigente; null si no hay. }
+        quote: { type: object, allOf: [{ $ref: "#/components/schemas/ReconciliationQuote" }], nullable: true, description: Cotización vigente; null si no hay. }
         items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ReconciliationItem" } }
       required: [procedureInstanceId, canReconcile, blockedReason, quote, items]
     ReconciliationQuote:
@@ -30573,7 +30815,7 @@ components:
               isActive: { type: boolean }
               amountCop: { type: integer, format: int64, nullable: true, description: Null = sin valor. 0 = sin costo. }
               rowVersion: { type: integer, format: int64, nullable: true }
-              updatedAt: { type: string, format: date-time, nullable: true, description: Último cambio; sin correcciones, el momento del alta. Null = sin valor. }
+              updatedAt: { type: string, format: date-time, nullable: true, description: "Último cambio; sin correcciones, el momento del alta. Null = sin valor." }
             required: [procedureTypeId, code, name, family, isActive, amountCop, rowVersion, updatedAt]
       required: [tenantId, companyName, year, items]
     UpdateFlitServiceTariffsRequest:
@@ -30601,7 +30843,7 @@ components:
         maxCc: { type: integer, nullable: true, minimum: 0, maximum: 99999, description: Null = sin tope. }
         isActive: { type: boolean }
         rowVersion: { type: integer, format: int64 }
-        updatedAt: { type: string, format: date-time, description: Último cambio; sin correcciones, el momento del alta. }
+        updatedAt: { type: string, format: date-time, description: "Último cambio; sin correcciones, el momento del alta." }
         hasTariffs: { type: boolean, description: Tiene primas en algún año; sus límites no se pueden cambiar. }
       required: [id, code, name, minCc, maxCc, isActive, rowVersion, updatedAt, hasTariffs]
     SoatBandList:
@@ -30656,7 +30898,7 @@ components:
               soatDisplacementBandId: { type: string, format: uuid }
               amountCop: { type: integer, format: int64, minimum: 1 }
               rowVersion: { type: integer, format: int64 }
-              updatedAt: { type: string, format: date-time, description: Último cambio; sin correcciones, el momento del alta. }
+              updatedAt: { type: string, format: date-time, description: "Último cambio; sin correcciones, el momento del alta." }
             required: [vehicleTariffClassId, soatDisplacementBandId, amountCop, rowVersion, updatedAt]
       required: [year, classes, bands, items]
     UpdateSoatTariffsRequest:
@@ -30727,9 +30969,145 @@ components:
         sinTipoActivoCount: { type: integer }
         varianteCount: { type: integer }
         controlNoOkCount: { type: integer, description: "Filas con CONTROL distinto de OK. Incluye SIN DESGLOSE, que es válido." }
+        tipoNoReconocidoCount: { type: integer, description: Filas cuyo TIPO EN FLIT no existe o está inactivo. Se cargan y no cotizan. }
+        manualUpdatedCount: { type: integer, description: Filas y cobros hechos o editados a mano que el archivo cambia. }
+        manualRetiredCount: { type: integer, description: Filas y cobros hechos o editados a mano que el archivo retira. }
+        additionalChargeCount: { type: integer, nullable: true, description: Cobros del archivo. Null si no trae la hoja. }
+        sourceFormat: { type: string, enum: [single_sheet, workbook] }
         createdAt: { type: string, format: date-time }
         confirmedAt: { type: string, format: date-time, nullable: true }
-      required: [id, importId, transitOfficeId, year, status, rowCount, controlNoOkCount]
+        isStale: { type: boolean, description: "Vista previa que ya no se puede confirmar: el tarifario cambió." }
+      required: [id, importId, transitOfficeId, year, status, rowCount, controlNoOkCount, sourceFormat, isStale]
+    OtTariffImportDetail:
+      allOf:
+        - { $ref: "#/components/schemas/OtTariffImport" }
+        - type: object
+          properties:
+            controlCounts:
+              type: object
+              properties:
+                ok: { type: integer }
+                sinDesglose: { type: integer }
+                totalEnCero: { type: integer }
+                faltaTotal: { type: integer }
+                revisar: { type: integer }
+              required: [ok, sinDesglose, totalEnCero, faltaTotal, revisar]
+            taxFlag:
+              type: object
+              properties:
+                fileValue: { type: string, nullable: true, enum: [SI, NO, POR_CONFIRMAR, null], description: Null si el formato no trae la marca. }
+                currentValue: { type: boolean }
+                willChange: { type: boolean }
+              required: [fileValue, currentValue, willChange]
+            unrecognizedTypes:
+              type: array
+              maxItems: 50
+              items:
+                type: object
+                properties:
+                  value: { type: string, maxLength: 60 }
+                  rowCount: { type: integer }
+                required: [value, rowCount]
+            unrecognizedTypesTruncated: { type: boolean }
+            manualChanges:
+              type: array
+              maxItems: 200
+              description: Los conteos manualUpdatedCount y manualRetiredCount son totales aunque la lista se corte.
+              items: { $ref: "#/components/schemas/OtTariffManualChange" }
+            manualChangesTruncated: { type: boolean }
+            warnings:
+              type: array
+              items:
+                type: object
+                properties:
+                  code: { type: string, enum: [CONCEPTO_VACIO, OTROS_SERVICIOS_OMITIDOS, RETENCION_OMITIDA, COBROS_SIN_HOJA, COBRO_SIN_VALOR, IMPUESTO_POR_CONFIRMAR] }
+                  count: { type: integer }
+                required: [code, count]
+            additionalCharges:
+              type: array
+              nullable: true
+              maxItems: 200
+              description: Cobros del archivo. Null si no trae la hoja.
+              items: { $ref: "#/components/schemas/OtTariffImportCharge" }
+          required: [controlCounts, taxFlag, unrecognizedTypes, unrecognizedTypesTruncated, manualChanges, manualChangesTruncated, warnings, additionalCharges]
+    OtTariffManualChange:
+      type: object
+      properties:
+        kind: { type: string, enum: [row, charge] }
+        id: { type: string, format: uuid }
+        action: { type: string, enum: [update, retire] }
+        origin: { type: string, enum: [manual, import_edited] }
+        label: { type: string, example: TRASPASO · Fila base · CARRO }
+        changedFields: { type: array, items: { type: string }, description: Vacío si se retira. }
+        currentTotalCop: { type: integer, format: int64, nullable: true, description: "En un cobro, su importe." }
+        newTotalCop: { type: integer, format: int64, nullable: true }
+        currentRate: { type: number, nullable: true, description: Solo en cobros por porcentaje. }
+        newRate: { type: number, nullable: true }
+      required: [kind, id, action, origin, label, changedFields, currentTotalCop, newTotalCop, currentRate, newRate]
+    OtTariffImportCharge:
+      type: object
+      properties:
+        concept: { type: string }
+        applies: { type: string, enum: [SI, NO_APLICA, POR_CONFIRMAR] }
+        proceduresText: { type: string }
+        vehicleClassCode: { type: string, description: TODAS o el código de la clase. }
+        valueType: { type: string, enum: [FIJO, POR_ANIO, PORCENTAJE_AVALUO, SEGUN_LIQUIDACION] }
+        amountCop: { type: integer, format: int64, nullable: true }
+        rate: { type: number, nullable: true, description: "Fracción sobre el avalúo: 0.01 = 1 %." }
+        observation: { type: string, nullable: true }
+        isNotice: { type: boolean, description: Falso si no aplica. }
+      required: [concept, applies, proceduresText, vehicleClassCode, valueType, amountCop, rate, observation, isNotice]
+    CreateOtAdditionalChargeRequest:
+      type: object
+      properties:
+        concept: { type: string, maxLength: 120 }
+        applies: { type: string, enum: [SI, NO_APLICA, POR_CONFIRMAR] }
+        proceduresText: { type: string, nullable: true, maxLength: 300 }
+        vehicleTariffClassId: { type: string, format: uuid, nullable: true, description: Null = todas las clases. }
+        valueType: { type: string, enum: [FIJO, POR_ANIO, PORCENTAJE_AVALUO, SEGUN_LIQUIDACION] }
+        amountCop: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 999999999999, description: Solo con FIJO o POR_ANIO. Null = sin valor publicado. }
+        rate: { type: number, nullable: true, minimum: 0, maximum: 1, description: "Solo con PORCENTAJE_AVALUO: 0.01 = 1 %. Hasta 6 decimales." }
+        observation: { type: string, nullable: true, maxLength: 500 }
+      required: [concept, applies, valueType]
+    UpdateOtAdditionalChargeRequest:
+      allOf:
+        - { $ref: "#/components/schemas/CreateOtAdditionalChargeRequest" }
+        - type: object
+          properties:
+            rowVersion: { type: integer, format: int64 }
+          required: [rowVersion]
+    OtAdditionalCharge:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        transitOfficeId: { type: string, format: uuid }
+        year: { type: integer, minimum: 2020, maximum: 2100 }
+        concept: { type: string }
+        applies: { type: string, enum: [SI, NO_APLICA, POR_CONFIRMAR] }
+        proceduresText: { type: string, description: Texto libre; vacío si no se indicó. }
+        vehicleTariffClassId: { type: string, format: uuid, nullable: true, description: Null = todas las clases. }
+        vehicleClassCode: { type: string, description: TODAS o el código de la clase. }
+        valueType: { type: string, enum: [FIJO, POR_ANIO, PORCENTAJE_AVALUO, SEGUN_LIQUIDACION] }
+        amountCop: { type: integer, format: int64, nullable: true }
+        rate: { type: number, nullable: true, description: "Fracción sobre el avalúo: 0.01 = 1 %." }
+        observation: { type: string, nullable: true }
+        isNotice: { type: boolean, description: Falso si no aplica. }
+        origin: { type: string, enum: [import, manual, import_edited] }
+        updatedAt: { type: string, format: date-time, nullable: true, description: Null hasta la primera edición a mano; confirmar un archivo no cuenta. }
+        rowVersion: { type: integer, format: int64 }
+      required: [id, transitOfficeId, year, concept, applies, proceduresText, vehicleClassCode, valueType, isNotice, origin, rowVersion]
+    OtAdditionalChargeList:
+      type: object
+      properties:
+        transitOfficeId: { type: string, format: uuid }
+        transitOfficeName: { type: string }
+        transitOfficeCode: { type: string, nullable: true }
+        year: { type: integer, minimum: 2020, maximum: 2100 }
+        items:
+          type: array
+          maxItems: 200
+          items: { $ref: "#/components/schemas/OtAdditionalCharge" }
+      required: [transitOfficeId, transitOfficeName, year, items]
     OtTariffImportError:
       type: object
       properties:
@@ -30780,21 +31158,84 @@ components:
         operationCardCop: { type: integer, format: int64, nullable: true }
         totalCop: { type: integer, format: int64, nullable: true }
         conceptsSumCop: { type: integer, format: int64, nullable: true }
-        controlStatus: { type: string, enum: [OK, SIN DESGLOSE, TOTAL EN CERO, FALTA TOTAL] }
+        controlStatus: { type: string, enum: [OK, SIN DESGLOSE, TOTAL EN CERO, FALTA TOTAL, REVISAR], description: Lo calcula el servidor. REVISAR = la suma difiere del TOTAL en más de 2 pesos. }
         sourcePage: { type: string, nullable: true }
         observation: { type: string, nullable: true }
+        origin: { type: string, enum: [import, manual, import_edited] }
+        isQuotable: { type: boolean, description: "Fila base, con tipo FLIT activo y TOTAL mayor que cero." }
+        flitTypeRecognized: { type: boolean, description: "TIPO EN FLIT es un tipo activo, SIN TIPO ACTIVO o VARIANTE." }
+        updatedAt: { type: string, format: date-time, nullable: true, description: Null hasta la primera edición a mano; confirmar un archivo no cuenta. }
         rowVersion: { type: integer, format: int64 }
-      required: [id, transitOfficeId, year, templateProcedureCode, variant, vehicleClassCode, flitTypeRaw, controlStatus, rowVersion]
+      required: [id, transitOfficeId, year, templateProcedureCode, variant, vehicleTariffClassId, vehicleClassCode, flitTypeRaw, controlStatus, origin, isQuotable, flitTypeRecognized, rowVersion]
     OtTariffYearRows:
       type: object
       properties:
         transitOfficeId: { type: string, format: uuid }
+        transitOfficeName: { type: string }
+        transitOfficeCode: { type: string, nullable: true }
         year: { type: integer, minimum: 2020, maximum: 2100 }
         chargesTaxOrSemaforizacion: { type: boolean }
         items:
           type: array
           items: { $ref: "#/components/schemas/OtTariffRow" }
-      required: [transitOfficeId, year, chargesTaxOrSemaforizacion, items]
+      required: [transitOfficeId, transitOfficeName, year, chargesTaxOrSemaforizacion, items]
+    CreateOtTariffRowRequest:
+      type: object
+      description: En los importes, null = NO APLICA.
+      properties:
+        templateProcedureCode: { type: string, description: Código activo de la plantilla. }
+        procedureName: { type: string, nullable: true, maxLength: 150, description: Vacío = nombre del catálogo. }
+        variant: { type: string, nullable: true, maxLength: 120, description: Vacío = fila base. }
+        vehicleTariffClassId: { type: string, format: uuid }
+        documentName: { type: string, nullable: true, maxLength: 200 }
+        flitTypeRaw: { type: string, nullable: true, description: "Tipo activo o SIN TIPO ACTIVO. Obligatorio en la fila base; con variante se guarda VARIANTE." }
+        organismRightsCop: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 999999999999 }
+        ministryRightsCop: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 999999999999 }
+        runtRightsCop: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 999999999999 }
+        cuplCop: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 999999999999 }
+        licenseOrPlateCop: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 999999999999 }
+        plateSpeciesCop: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 999999999999 }
+        plateIssueCop: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 999999999999 }
+        provisionalPermitCop: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 999999999999 }
+        taxiStickersCop: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 999999999999 }
+        operationCardCop: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 999999999999 }
+        totalCop: { type: integer, format: int64, nullable: true, minimum: 0, maximum: 999999999999 }
+        sourcePage: { type: string, nullable: true, maxLength: 40 }
+        observation: { type: string, nullable: true, maxLength: 500 }
+      required: [templateProcedureCode, vehicleTariffClassId]
+    UpdateOtTariffRowRequest:
+      allOf:
+        - { $ref: "#/components/schemas/CreateOtTariffRowRequest" }
+        - type: object
+          properties:
+            rowVersion: { type: integer, format: int64 }
+          required: [rowVersion]
+    OtTariffOptions:
+      type: object
+      properties:
+        procedureCodes:
+          type: array
+          items: { $ref: "#/components/schemas/OtTariffCodeOption" }
+        vehicleClasses:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string, format: uuid }
+              code: { type: string }
+              name: { type: string }
+            required: [id, code, name]
+        flitTypes:
+          type: array
+          description: Tipos activos, más SIN TIPO ACTIVO y VARIANTE.
+          items: { $ref: "#/components/schemas/OtTariffCodeOption" }
+      required: [procedureCodes, vehicleClasses, flitTypes]
+    OtTariffCodeOption:
+      type: object
+      properties:
+        code: { type: string }
+        name: { type: string }
+      required: [code, name]
     PatchOtTariffRowTotalRequest:
       type: object
       properties:
