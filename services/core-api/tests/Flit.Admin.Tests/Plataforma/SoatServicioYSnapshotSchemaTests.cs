@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using FluentAssertions;
+using Npgsql;
 using Xunit;
 
 namespace Flit.Admin.Tests.Plataforma;
@@ -158,6 +160,18 @@ public sealed class SoatServicioYSnapshotSchemaTests
         await b.RechazaAsync(DeBytes(262_145), detalle);
     }
 
+    [Fact]
+    public async Task Comparendos_SinValorSeGuardanSinValor_NuncaEnCero()
+    {
+        await using var b = await CrearAsync();
+        await b.SqlAsync(Cotizacion());
+
+        await b.SqlAsync(Comparendo("NULL"));
+        await b.RechazaAsync(Comparendo("-1"), "ck_procedure_instance_quote_fines_amount");
+
+        (await b.EscalarAsync<long>($"SELECT count(*) FROM {Fines} WHERE amount_cop IS NULL")).Should().Be(1);
+    }
+
     [Theory]
     [InlineData("document_type", "CC")]
     [InlineData("document_number", "123")]
@@ -257,6 +271,52 @@ public sealed class SoatServicioYSnapshotSchemaTests
             .Should().Be("false search_path=pg_catalog, pg_temp");
     }
 
+    [Fact]
+    public async Task Congelado_AlSubirDespuesDeBajar_AlcanzaLosCambiosDeEstadoIntermedios()
+    {
+        await using var b = await CrearAsync();
+        await b.SqlAsync(Cotizacion());
+        await b.RevertirAsync(Migracion231);
+        await EstadoAsync(b, "preparado");
+        await b.AplicarAsync(Migracion231);
+        (await CongeladaAsync(b)).Should().NotBeNull("salió de borrador mientras no había disparador");
+
+        await b.RevertirAsync(Migracion231);
+        await EstadoAsync(b, "borrador");
+        await b.AplicarAsync(Migracion231);
+        (await CongeladaAsync(b)).Should().BeNull("volvió a borrador mientras no había disparador");
+    }
+
+    [Fact]
+    public async Task Congelado_ElComentarioAclaraQueNoRegistraQuien()
+    {
+        await using var b = await CrearAsync();
+
+        (await b.EscalarAsync<string>(
+            $"""
+            SELECT col_description(attrelid, attnum) FROM pg_attribute
+            WHERE attrelid = '{Quotes}'::regclass AND attname = 'frozen_at'
+            """)).Should().Contain("updated_by");
+    }
+
+    [Fact]
+    public async Task CrearElDisparadorDelTramite_NoEsperaMasDeCincoSegundos()
+    {
+        await using var b = await CrearAsync();
+
+        (await b.ValorTrasAplicarAsync(Migracion231, "SHOW lock_timeout")).Should().Be("5s");
+        (await b.EscalarAsync<string>("SHOW lock_timeout")).Should().Be("0", "el tope no sale de la migración");
+
+        await using var otra = await b.OtraSesionAsync(Ct);
+        await using var tx = await otra.BeginTransactionAsync(Ct);
+        await using (var leer = new NpgsqlCommand("LOCK TABLE tramites.procedure_instances IN ACCESS SHARE MODE", otra, tx))
+            await leer.ExecuteNonQueryAsync(Ct);
+        var espera = Stopwatch.StartNew();
+        var aplicar = () => b.AplicarAsync(Migracion231);
+        (await aplicar.Should().ThrowAsync<PostgresException>()).Which.SqlState.Should().Be(PostgresErrorCodes.LockNotAvailable);
+        espera.Elapsed.Should().BeCloseTo(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(4));
+    }
+
     // ── Ciclo de la migración y modelo EF ───────────────────────────────────────────────────────
 
     [Fact]
@@ -287,12 +347,15 @@ public sealed class SoatServicioYSnapshotSchemaTests
         await b.SqlAsync(Prima(b, 2));
         await b.SqlAsync(Cotizacion(anio: 2050));
         await b.SqlAsync(Linea("organism", "0"));
+        await b.SqlAsync(Comparendo("NULL"));
+        await b.SqlAsync(Comparendo("7"));
 
         await b.RevertirAsync(Migracion231);
 
         (await b.EsquemaAsync()).Should().Equal(esquema230);
         (await b.EscalarAsync<long>("SELECT sum(amount_cop)::bigint FROM admin.soat_renewal_tariffs")).Should().Be(2, "solo queda la prima vigente");
         (await b.EscalarAsync<long>($"SELECT count(*) FROM {Quotes}")).Should().Be(1, "la cotización se conserva");
+        (await b.EscalarAsync<long>($"SELECT sum(amount_cop)::bigint FROM {Fines}")).Should().Be(7, "el DDL 229 no admite comparendos sin valor");
 
         await b.AplicarAsync(Migracion231);
         (await b.EsquemaAsync()).Should().Equal(esquema231);

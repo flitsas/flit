@@ -94,6 +94,7 @@ public sealed class NetworkWriteRejectionTests : IClassFixture<NetworkWriteRejec
         ("POST", "/api/v1/tramites/instances/{id}/fur"),
         ("POST", "/api/v1/tramites/instances/{id}/consolidado"),
         ("PUT", "/api/v1/tramites/instances/{id}/commercial"),
+        ("POST", "/api/v1/tramites/instances/{id}/quote"), // HU #15304 y #15305
         ("POST", "/api/v1/tramites/instances/{id}/biometric"),
         ("POST", "/api/v1/tramites/instances/{id}/biometric/simulate"),
         ("POST", "/api/v1/tramites/instances/{id}/biometric/{any}/reconcile"),

@@ -10903,6 +10903,89 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /api/v1/tramites/instances/{id}/quote:
+    get:
+      operationId: tramiteQuoteGet
+      tags: [Tramites]
+      summary: Cotización guardada del trámite — HU #15306
+      description: >
+        Devuelve la vigente en cualquier estado del trámite. No consulta proveedores ni recalcula: un trámite
+        sin cotizar responde 404 cotizacion_no_encontrada. La empresa de un usuario de compañía sale de su token.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: Id del trámite. }
+        - { $ref: "#/components/parameters/TenantIdHeader" }
+      responses:
+        "200":
+          description: Cotización vigente.
+          headers:
+            Cache-Control: { schema: { type: string }, description: Siempre no-store. }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Quote" }
+        "400": { description: tenant_requerido (Super Admin sin X-Tenant-Id) o X-Tenant-Id que no es un uuid., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+        "401": { description: Sin sesión. }
+        "403":
+          description: family_permission_denied (sin permiso de ver esa familia de trámites).
+          content:
+            application/problem+json: { schema: { $ref: "#/components/schemas/FamilyPermissionProblem" } }
+        "404": { description: tramite_no_encontrado | cotizacion_no_encontrada., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+    post:
+      operationId: tramiteQuoteCreate
+      tags: [Tramites]
+      summary: Cotiza o recotiza un trámite en borrador — HU #15304 y #15305
+      description: >
+        Vuelve a consultar el vehículo, el avalúo y los comparendos, y usa las tarifas del año en Bogotá. Lo que
+        no se puede calcular queda unavailable con su motivo; nunca en 0. La nueva pasa a ser la vigente. Si
+        responde un error, la anterior no cambia. No modifica los datos comerciales ni los documentos del trámite.
+        Puede tardar hasta 60 segundos.
+      security:
+        - bearerAuth: []
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: Id del trámite. }
+        - { $ref: "#/components/parameters/TenantIdHeader" }
+      requestBody:
+        required: false
+        description: Sin cuerpo equivale a currentQuoteId null.
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreateQuoteRequest" }
+      responses:
+        "200":
+          description: Cotización guardada, ya vigente.
+          headers:
+            Cache-Control: { schema: { type: string }, description: Siempre no-store. }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Quote" }
+        "400": { description: "tenant_requerido (Super Admin sin X-Tenant-Id), X-Tenant-Id que no es un uuid o currentQuoteId que no es un uuid.", content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+        "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona)., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+        "403":
+          description: >
+            family_permission_denied (sin permiso de ver esa familia de trámites) | network_write_forbidden (una cabeza
+            de red no cotiza trámites de sus hijas).
+          content:
+            application/problem+json: { schema: { $ref: "#/components/schemas/FamilyPermissionProblem" } }
+            application/json: { schema: { $ref: "#/components/schemas/QuoteError" } }
+        "404": { description: tramite_no_encontrado., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+        "409":
+          description: >
+            cotizacion_solo_borrador | cotizacion_en_curso (ya se está cotizando este trámite) |
+            conflicto_concurrencia (currentQuoteId no es la vigente, o los datos del trámite cambiaron durante la consulta).
+          content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } }
+        "422":
+          description: >
+            vehiculo_no_consultable (sin placa ni VIN) | vehiculo_no_encontrado | total_fuera_de_rango |
+            cotizacion_no_aplica (Persona Natural).
+          content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } }
+        "429":
+          description: limite_cotizaciones (tope por trámite, usuario, empresa o servicio).
+          headers:
+            Retry-After: { schema: { type: integer }, description: Segundos. Igual a retryAfterSeconds. }
+          content: { application/json: { schema: { $ref: "#/components/schemas/QuoteLimitError" } } }
+        "503": { description: runt_no_disponible | cotizacion_no_habilitada (apagada en este ambiente)., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+
   /api/v1/tramites/instances/{id}/identity/ensure:
     post:
       operationId: ensureProcedureInstanceIdentity
@@ -30340,6 +30423,147 @@ components:
         vehicleTariffClassId: { type: string, format: uuid, nullable: true, description: Omitido o null conserva la clase guardada y exige isActive. }
         isActive: { type: boolean }
       required: [otClass]
+    CreateQuoteRequest:
+      type: object
+      properties:
+        currentQuoteId: { type: string, format: uuid, nullable: true, description: Id de la vigente que ve el usuario; null si no hay. }
+    QuoteError:
+      type: object
+      properties:
+        error: { type: string }
+      required: [error]
+    FamilyPermissionProblem:
+      type: object
+      description: ProblemDetails con el código en `code`.
+      properties:
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        code: { type: string, enum: [family_permission_denied] }
+      required: [status, code]
+    QuoteLimitError:
+      type: object
+      properties:
+        error: { type: string, enum: [limite_cotizaciones] }
+        retryAfterSeconds: { type: integer, minimum: 1 }
+      required: [error, retryAfterSeconds]
+    Quote:
+      type: object
+      description: Valores en pesos, enteros. Null es sin dato, nunca 0.
+      properties:
+        id: { type: string, format: uuid }
+        procedureInstanceId: { type: string, format: uuid }
+        quotedAt: { type: string, format: date-time }
+        tariffYear: { type: integer }
+        frozenAt: { type: string, format: date-time, nullable: true, description: Cuándo salió de borrador el trámite. }
+        canRequote: { type: boolean }
+        totalCop: { type: integer, format: int64, description: Suma de los rubros calculated. }
+        transitOffice:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string, format: uuid }
+            name: { type: string }
+          required: [id, name]
+        runtClass: { type: string, nullable: true }
+        canonicalClass: { allOf: [{ $ref: "#/components/schemas/QuoteClass" }], nullable: true }
+        saleCop: { type: integer, format: int64, nullable: true }
+        appraisalCop: { type: integer, format: int64, nullable: true, description: Avalúo de Fasecolda. }
+        saleBelowAppraisal: { type: boolean }
+        taxOrSemaforizacionNotice: { type: boolean, description: Aviso; no suma. }
+        hasFines: { type: boolean, description: Puede ser true con fines vacío si la fuente no dijo cuáles. }
+        lines: { type: array, minItems: 5, maxItems: 5, items: { $ref: "#/components/schemas/QuoteLine" } }
+        organismBreakdown:
+          type: array
+          items:
+            type: object
+            properties:
+              concept: { type: string }
+              amountCop: { type: integer, format: int64, nullable: true }
+            required: [concept, amountCop]
+        matrix: { allOf: [{ $ref: "#/components/schemas/QuoteMatrix" }], nullable: true }
+        additionalCharges: { type: array, maxItems: 200, description: Avisos; no suman., items: { $ref: "#/components/schemas/QuoteAdditionalCharge" } }
+        finesSources: { type: array, items: { $ref: "#/components/schemas/QuoteFinesSource" } }
+        fines: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/QuoteFine" } }
+        reconciliation: { allOf: [{ $ref: "#/components/schemas/QuoteReconciliation" }], nullable: true }
+      required: [id, procedureInstanceId, quotedAt, tariffYear, frozenAt, canRequote, totalCop, transitOffice, runtClass, canonicalClass, saleCop, appraisalCop, saleBelowAppraisal, taxOrSemaforizacionNotice, hasFines, lines, organismBreakdown, matrix, additionalCharges, finesSources, fines, reconciliation]
+    QuoteClass:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        code: { type: string }
+        name: { type: string }
+      required: [id, code, name]
+    QuoteLine:
+      type: object
+      properties:
+        concept: { type: string, enum: [organism, retention, flit_service, soat, fines] }
+        group: { type: string, enum: [procedure_cost, enable_procedure] }
+        status: { type: string, enum: [calculated, unavailable, not_applicable] }
+        amountCop: { type: integer, format: int64, nullable: true, description: Solo con calculated. }
+        label: { type: string }
+        reasonCode: { type: string, nullable: true, description: Motivo; null solo con calculated. }
+        warning: { type: string, nullable: true }
+        source: { type: string }
+      required: [concept, group, status, amountCop, label, reasonCode, warning, source]
+    QuoteMatrix:
+      type: object
+      properties:
+        classes: { type: array, items: { $ref: "#/components/schemas/QuoteClass" } }
+        rows:
+          type: array
+          items:
+            type: object
+            properties:
+              procedureTypeId: { type: string, format: uuid }
+              name: { type: string }
+              cells:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    classId: { type: string, format: uuid }
+                    totalCop: { type: integer, format: int64 }
+                    used: { type: boolean, description: La celda cotizada. }
+                  required: [classId, totalCop, used]
+            required: [procedureTypeId, name, cells]
+      required: [classes, rows]
+    QuoteAdditionalCharge:
+      type: object
+      properties:
+        concept: { type: string }
+        applies: { type: string, nullable: true }
+        proceduresText: { type: string, nullable: true }
+        valueType: { type: string }
+        amountCop: { type: integer, format: int64, nullable: true }
+        rate: { type: number, nullable: true }
+      required: [concept, applies, proceduresText, valueType, amountCop, rate]
+    QuoteFinesSource:
+      type: object
+      properties:
+        kind: { type: string, enum: [vehicle, buyer, seller] }
+        status: { type: string, enum: [answered, failed, not_applicable] }
+        reasonCode: { type: string, nullable: true }
+        count: { type: integer, nullable: true, description: Null si no se consultó o falló o no dijo cuáles son. }
+        amountCop: { type: integer, format: int64, nullable: true }
+      required: [kind, status, reasonCode, count, amountCop]
+    QuoteFine:
+      type: object
+      properties:
+        number: { type: string, nullable: true }
+        amountCop: { type: integer, format: int64, nullable: true, description: Null si la fuente no dio el valor. }
+        sourceKind: { type: string, enum: [vehicle, buyer, seller] }
+      required: [number, amountCop, sourceKind]
+    QuoteReconciliation:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        invoiceAmountCop: { type: integer, format: int64 }
+        quotedOrganismAmountCop: { type: integer, format: int64 }
+        differenceCop: { type: integer, format: int64 }
+        reconciledAt: { type: string, format: date-time }
+        isComparable: { type: boolean, description: Corresponde a la cotización vigente. }
+      required: [id, invoiceAmountCop, quotedOrganismAmountCop, differenceCop, reconciledAt, isComparable]
     MontosAnualesError:
       type: object
       properties:
@@ -30364,7 +30588,7 @@ components:
               isActive: { type: boolean }
               amountCop: { type: integer, format: int64, nullable: true, description: Null = sin valor. 0 = sin costo. }
               rowVersion: { type: integer, format: int64, nullable: true }
-              updatedAt: { type: string, format: date-time, nullable: true, description: Null hasta la primera corrección. }
+              updatedAt: { type: string, format: date-time, nullable: true, description: Último cambio; sin correcciones, el momento del alta. Null = sin valor. }
             required: [procedureTypeId, code, name, family, isActive, amountCop, rowVersion, updatedAt]
       required: [tenantId, companyName, year, items]
     UpdateFlitServiceTariffsRequest:
@@ -30392,7 +30616,7 @@ components:
         maxCc: { type: integer, nullable: true, minimum: 0, maximum: 99999, description: Null = sin tope. }
         isActive: { type: boolean }
         rowVersion: { type: integer, format: int64 }
-        updatedAt: { type: string, format: date-time, nullable: true, description: Null hasta la primera edición. }
+        updatedAt: { type: string, format: date-time, description: Último cambio; sin correcciones, el momento del alta. }
         hasTariffs: { type: boolean, description: Tiene primas en algún año; sus límites no se pueden cambiar. }
       required: [id, code, name, minCc, maxCc, isActive, rowVersion, updatedAt, hasTariffs]
     SoatBandList:
@@ -30447,7 +30671,7 @@ components:
               soatDisplacementBandId: { type: string, format: uuid }
               amountCop: { type: integer, format: int64, minimum: 1 }
               rowVersion: { type: integer, format: int64 }
-              updatedAt: { type: string, format: date-time, nullable: true, description: Null hasta la primera corrección. }
+              updatedAt: { type: string, format: date-time, description: Último cambio; sin correcciones, el momento del alta. }
             required: [vehicleTariffClassId, soatDisplacementBandId, amountCop, rowVersion, updatedAt]
       required: [year, classes, bands, items]
     UpdateSoatTariffsRequest:

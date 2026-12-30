@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Flit.Tramites.Application.UseCases.Cotizacion;
 using FluentAssertions;
 using Xunit;
 
@@ -169,7 +170,8 @@ public sealed class CotizacionContratoOpenApiTests
             ruta.Should().Contain(codigo);
         Schema("UpdateFlitServiceTariffsRequest").Should().Contain("maxItems: 200")
             .And.Contain("minimum: 0, maximum: 999999999999").And.Contain("required: [procedureTypeId, amountCop]");
-        Schema("FlitServiceTariffYear").Should().Contain("companyName:").And.Contain("procedureTypeId:").And.Contain("rowVersion:");
+        Schema("FlitServiceTariffYear").Should().Contain("companyName:").And.Contain("procedureTypeId:").And.Contain("rowVersion:")
+            .And.Contain("updatedAt: { type: string, format: date-time, nullable: true");
         Schema("MontosAnualesError").Should().Contain("itemIndex:").And.Contain("required: [error]");
     }
 
@@ -198,9 +200,46 @@ public sealed class CotizacionContratoOpenApiTests
         Schema("UpdateSoatTariffsRequest").Should().Contain("maxItems: 500").And.Contain("minimum: 1, maximum: 999999999999");
         Schema("CreateSoatBandRequest").Should().Contain("required: [code, name, minCc, maxCc]");
         Schema("UpdateSoatBandRequest").Should().Contain("required: [name, minCc, maxCc, isActive, rowVersion]");
-        Schema("SoatBand").Should().Contain("hasTariffs:");
-        Schema("SoatTariffYear").Should().Contain("classes:").And.Contain("bands:").And.Contain("items:");
+        Schema("SoatBand").Should().Contain("hasTariffs:").And.Contain(FechaObligatoria);
+        Schema("SoatTariffYear").Should().Contain("classes:").And.Contain("bands:").And.Contain("items:").And.Contain(FechaObligatoria);
     }
+
+    [Fact]
+    public void HU15304_15305_15306_CotizacionDelTramite_DeclaraCodigosYLaListaCerradaDeCampos()
+    {
+        var ruta = Path("/api/v1/tramites/instances/{id}/quote");
+        foreach (var codigo in new[]
+                 {
+                     "tenant_requerido", "actor_requerido", "network_write_forbidden", "tramite_no_encontrado", "cotizacion_no_encontrada",
+                     "cotizacion_solo_borrador", "conflicto_concurrencia", "cotizacion_en_curso", "cotizacion_no_aplica",
+                     "vehiculo_no_consultable", "vehiculo_no_encontrado", "total_fuera_de_rango", "limite_cotizaciones",
+                     "runt_no_disponible", "cotizacion_no_habilitada", "Retry-After", "no-store",
+                 })
+            ruta.Should().Contain(codigo);
+        // ProblemDetails de «Ver por familia», en GET y en POST; cotizar admite no enviar cuerpo.
+        Regex.Matches(ruta, "\"403\":").Should().HaveCount(2);
+        Regex.Matches(ruta, "family_permission_denied").Should().HaveCount(2);
+        Regex.Matches(ruta, "application/problem\\+json: \\{ schema: \\{ \\$ref: \"#/components/schemas/FamilyPermissionProblem\"").Should().HaveCount(2);
+        Schema("FamilyPermissionProblem").Should().Contain("code: { type: string, enum: [family_permission_denied] }");
+        ruta.Should().Contain("requestBody:\n        required: false").And.Contain("currentQuoteId que no es un uuid");
+        Regex.Matches(ruta, "X-Tenant-Id que no es un uuid").Should().HaveCount(2);
+        Schema("QuoteLimitError").Should().Contain("retryAfterSeconds:").And.Contain("required: [error, retryAfterSeconds]");
+
+        Campos(typeof(QuoteDto), "Quote");
+        Campos(typeof(QuoteClassDto), "QuoteClass");
+        Campos(typeof(QuoteLineDto), "QuoteLine");
+        Campos(typeof(QuoteMatrixDto), "QuoteMatrix");
+        Campos(typeof(QuoteAdditionalChargeDto), "QuoteAdditionalCharge");
+        Campos(typeof(QuoteFinesSourceDto), "QuoteFinesSource");
+        Campos(typeof(QuoteFineDto), "QuoteFine");
+        Campos(typeof(QuoteReconciliationDto), "QuoteReconciliation");
+
+        static void Campos(Type dto, string esquema) =>
+            Regex.Matches(Schema(esquema), "^        (\\w+):", RegexOptions.Multiline).Select(m => m.Groups[1].Value).Should()
+                .BeEquivalentTo(dto.GetProperties().Select(p => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(p.Name)), esquema);
+    }
+
+    private const string FechaObligatoria = "updatedAt: { type: string, format: date-time, description:";
 
     private static readonly Lazy<string> Yaml = new(() =>
     {

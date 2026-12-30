@@ -15,7 +15,8 @@ public sealed class ProcedureInstanceQuoteFine
     /// <summary>Null = sin número; se suma igual.</summary>
     public string? FineNumber { get; set; }
 
-    public long AmountCop { get; set; }
+    /// <summary>Null = la fuente no dio un valor válido; nunca 0.</summary>
+    public long? AmountCop { get; set; }
 
     /// <summary><c>vehicle</c>, <c>buyer</c> o <c>seller</c>.</summary>
     public string SourceKind { get; set; } = string.Empty;

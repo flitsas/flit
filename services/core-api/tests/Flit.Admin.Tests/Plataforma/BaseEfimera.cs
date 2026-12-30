@@ -94,16 +94,34 @@ internal sealed class BaseEfimera : IAsyncDisposable
 
     private static string Literal(Guid? id) => id is null ? "NULL" : $"'{id}'";
 
+    /// <summary>Otra sesión en la misma base. Hay que cerrarla antes que esta.</summary>
+    public async Task<NpgsqlConnection> OtraSesionAsync(CancellationToken ct)
+    {
+        var otra = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(_admin) { Database = _nombre }.ConnectionString);
+        await otra.OpenAsync(ct);
+        return otra;
+    }
+
     public Task AplicarAsync(string migracion) => EnTransaccionAsync(CargarMigracion(migracion).UpOperations);
 
     public Task RevertirAsync(string migracion) => EnTransaccionAsync(CargarMigracion(migracion).DownOperations);
 
-    private async Task EnTransaccionAsync(IReadOnlyList<MigrationOperation> operaciones)
+    /// <summary>Lo que devuelve <paramref name="sql"/> al terminar la migración, aún dentro de su transacción.</summary>
+    public async Task<string> ValorTrasAplicarAsync(string migracion, string sql)
+    {
+        var valor = string.Empty;
+        await EnTransaccionAsync(CargarMigracion(migracion).UpOperations, async () => valor = await EscalarAsync<string>(sql));
+        return valor;
+    }
+
+    private async Task EnTransaccionAsync(IReadOnlyList<MigrationOperation> operaciones, Func<Task>? alTerminar = null)
     {
         operaciones.Should().AllBeOfType<SqlOperation>("todo el esquema va en SQL");
         await using var tx = await _conexion.BeginTransactionAsync();
         foreach (var operacion in operaciones.Cast<SqlOperation>())
             await SqlAsync(operacion.Sql);
+        if (alTerminar is not null)
+            await alTerminar();
         await tx.CommitAsync();
     }
 
@@ -211,7 +229,10 @@ internal sealed class BaseEfimera : IAsyncDisposable
         entidad.FindProperty("RowVersion")!.IsConcurrencyToken.Should().BeTrue();
     }
 
-    /// <summary>El snapshot de EF trae la tabla con las mismas columnas e índices que el modelo.</summary>
+    /// <summary>
+    /// El snapshot de EF trae la tabla con las mismas columnas (tipo y nulabilidad) e índices (unicidad y filtro) que
+    /// el modelo.
+    /// </summary>
     public static void SnapshotAlDia(string esquema, string tabla)
     {
         using var db = ContextoDeModelo();
@@ -221,10 +242,13 @@ internal sealed class BaseEfimera : IAsyncDisposable
         var enSnapshot = db.GetService<IMigrationsAssembly>().ModelSnapshot!.Model.FindEntityType(entidad!.Name);
 
         enSnapshot.Should().NotBeNull($"{esquema}.{tabla} debe estar en el snapshot");
-        enSnapshot!.GetProperties().Select(p => p.GetColumnName())
-            .Should().BeEquivalentTo(entidad.GetProperties().Select(p => p.GetColumnName()));
-        enSnapshot.GetIndexes().Select(i => i.GetDatabaseName())
-            .Should().BeEquivalentTo(entidad.GetIndexes().Select(i => i.GetDatabaseName()));
+        Columnas(enSnapshot!).Should().BeEquivalentTo(Columnas(entidad));
+        Indices(enSnapshot!).Should().BeEquivalentTo(Indices(entidad));
+
+        static IEnumerable<string> Columnas(IReadOnlyEntityType e) =>
+            e.GetProperties().Select(p => $"{p.GetColumnName()} {p.GetColumnType()} {(p.IsColumnNullable() ? "null" : "not null")}");
+        static IEnumerable<string> Indices(IReadOnlyEntityType e) =>
+            e.GetIndexes().Select(i => $"{i.GetDatabaseName()} {i.IsUnique} {i.GetFilter()}");
     }
 
     private static FlitDbContext ContextoDeModelo() =>
