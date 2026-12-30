@@ -188,6 +188,26 @@ export const FIRMA_TEXTO: Record<FirmaParteEstado, { label: string; color: strin
   rechazado: { label: 'Rechazado', color: 'var(--destructive)' },
 };
 
+export const IDENTIDAD_VENCIDA_LABEL = 'Identidad vencida';
+
+/** Bug #15279 — ¿la identidad vencida es la de ESTA parte? La marca de la fila no dice de cuál. */
+export function parteConIdentidadVencida(
+  item: { partesIdentidadVencida?: string[] },
+  parte: 'comprador' | 'vendedor',
+): boolean {
+  return item.partesIdentidadVencida?.some((p) => p.toLowerCase() === parte) ?? false;
+}
+
+/**
+ * Bug #15279 — texto y color de la firma de una parte. Si está pendiente porque la identidad venció se
+ * dice «Identidad vencida»: «Sin firma» no le indica al gestor que tiene que reenviar la validación.
+ */
+export function firmaTexto(estado: FirmaParteEstado, identidadVencida?: boolean): { label: string; color: string } {
+  return estado === 'pendiente' && identidadVencida
+    ? { label: IDENTIDAD_VENCIDA_LABEL, color: FIRMA_TEXTO.pendiente.color }
+    : FIRMA_TEXTO[estado];
+}
+
 /** HU #11057 — etiqueta de la columna Fuente. No hay "QX": Quipux es canal de salida, no de entrada. */
 export const FUENTE_LABEL: Record<TramiteFuente, string> = {
   dashboard: 'Dashboard',

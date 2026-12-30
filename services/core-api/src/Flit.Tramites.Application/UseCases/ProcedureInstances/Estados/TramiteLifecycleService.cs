@@ -232,7 +232,7 @@ public sealed class TramiteLifecycleService(
 
                         RegistrarBloqueo(notificadas);
                         return TramiteTransitionOutcome.Fail(
-                                code, $"{detail} Firma pendiente de: {FirmaGate.PartesConNotificacion(notificadas)}.")
+                                code, $"{detail} Firma pendiente de: {FirmaGate.PartesConNotificacion(notificadas)}.{FirmaGate.AvisoVencida(notificadas)}")
                             with { PartesSinFirma = notificadas };
                     }
                 }

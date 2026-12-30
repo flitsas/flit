@@ -8,8 +8,15 @@ const mocks = vi.hoisted(() => ({ listBiometricExpediente: vi.fn() }));
 
 vi.mock('@/lib/api/tramites-client', () => ({ tramitesClient: mocks }));
 vi.mock('@/components/operacion/IdentidadLecturaHumana', () => ({
-  IdentidadLecturaHumana: ({ validation }: { validation: { id: string } }) => (
-    <p data-testid="lectura">{validation.id}</p>
+  // Una tarjeta por persona, con todas sus validaciones.
+  IdentidadLecturaHumana: ({ validations }: { validations: { id: string }[] }) => (
+    <>
+      {validations.map((v) => (
+        <p key={v.id} data-testid="lectura">
+          {v.id}
+        </p>
+      ))}
+    </>
   ),
 }));
 

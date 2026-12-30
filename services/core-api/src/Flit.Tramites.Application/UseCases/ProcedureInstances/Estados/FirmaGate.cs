@@ -146,7 +146,22 @@ public static class FirmaGate
     /// </summary>
     public static string Detalle(IReadOnlyList<ParteSinFirma> partesSinFirma) =>
         "No se permite enviar al organismo de tránsito un trámite sin firmar. Falta la firma "
-        + "(identidad aprobada y vigente) de: " + PartesConNotificacion(partesSinFirma) + ".";
+        + "(identidad aprobada y vigente) de: " + PartesConNotificacion(partesSinFirma) + "."
+        + AvisoVencida(partesSinFirma);
+
+    /// <summary>Bug #15279 — frase adicional cuando alguna parte tiene la identidad vencida; vacía si ninguna.</summary>
+    public static string AvisoVencida(IReadOnlyList<ParteSinFirma> partesSinFirma)
+    {
+        ArgumentNullException.ThrowIfNull(partesSinFirma);
+        var vencidas = partesSinFirma
+            .Where(p => p.Notificacion == FirmaNotificacionEstados.IdentidadVencida)
+            .Select(p => p.Parte)
+            .ToList();
+        return vencidas.Count == 0
+            ? string.Empty
+            : " La identidad de " + string.Join(", ", vencidas)
+                + " está vencida y no se le envió validación automáticamente: usa «Reenviar validación» para enviar una nueva.";
+    }
 
     /// <summary><c>comprador (notificación: enviada), vendedor (notificación: fallida)</c>.</summary>
     public static string PartesConNotificacion(IReadOnlyList<ParteSinFirma> partesSinFirma)
@@ -248,6 +263,9 @@ public sealed class EnsureIdentityFirmaPendienteNotifier(EnsureIdentityAndNotify
     {
         var (result, _) = await handler.HandleAsync(instanceId, tenantId, parte, documento: null, ct)
             .ConfigureAwait(false);
+        // Bug #15279 — el disparo mira al principal; un copropietario vencido también debe informarse.
+        if (await handler.HayActorVencidoAsync(instanceId, tenantId, parte, ct).ConfigureAwait(false))
+            return FirmaNotificacionEstados.IdentidadVencida;
         return result?.Notificacion ?? FirmaNotificacionEstados.Fallida;
     }
 }

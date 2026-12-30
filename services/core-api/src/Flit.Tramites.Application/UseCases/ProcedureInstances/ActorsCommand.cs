@@ -649,6 +649,15 @@ public sealed class PutActorsHandler(
                 continue;
             }
 
+            // Bug #15279 — identidad vencida por tiempo: guardar actores no la renueva, lo decide el gestor.
+            if (await IdentidadVencidaRevalidacion.VencioAsync(
+                    repo, instance, RolToCode(rol), subject.TipoDocumento!.Trim(), subject.NumeroDocumento!.Trim(),
+                    DateTimeOffset.UtcNow, ct))
+            {
+                PutActorsLog.ValidacionNoEnviada(_logger, instance.Id, RolToCode(rol), EnsureIdentityOutcomes.IdentidadVencida);
+                continue;
+            }
+
             // Quién decide si de verdad se envía: el handler, que evalúa la precedencia única
             // (ADR-0039). Si la persona ya está cubierta por el baúl, ya tiene identidad vigente o ya
             // tiene una validación en vuelo, devuelve la decisión y no crea nada. De ESA decisión —no
