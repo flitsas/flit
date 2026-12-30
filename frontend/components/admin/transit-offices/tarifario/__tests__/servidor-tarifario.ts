@@ -1,6 +1,6 @@
 // Servidor simulado del tarifario del organismo (HU #15295): responde a `fetch` según el contrato de core-api.
 import { vi } from "vitest";
-import type { OtTariffImport, OtTariffRow } from "@/lib/api/admin-ot-tarifario";
+import type { OtAdditionalCharge, OtTariffImport, OtTariffRow } from "@/lib/api/admin-ot-tarifario";
 
 export const OT = "ot-1";
 export const RUTA_ANIOS = "/api/v1/admin/plataforma/company-tariff-years";
@@ -63,6 +63,35 @@ export function lote(over: Partial<OtTariffImport> = {}): OtTariffImport {
   };
 }
 
+export function cobro(over: Partial<OtAdditionalCharge> = {}): OtAdditionalCharge {
+  return {
+    id: "c1",
+    transitOfficeId: OT,
+    year: 2026,
+    concept: "Derechos municipales",
+    applies: "SI",
+    proceduresText: "Todos, menos matrícula inicial",
+    vehicleTariffClassId: null,
+    vehicleClassCode: "TODAS",
+    valueType: "FIJO",
+    amountCop: 58600,
+    rate: null,
+    observation: null,
+    isNotice: true,
+    origin: "import",
+    updatedAt: "2026-12-29T15:00:00Z",
+    rowVersion: 1,
+    ...over,
+  };
+}
+
+export const RUTA_CLASES = "/api/v1/admin/plataforma/vehicle-tariff-classes";
+const CLASES = [
+  { id: "k1", code: "CARRO", name: "Automóvil", isActive: true },
+  { id: "k2", code: "MOTO", name: "Motocicleta", isActive: true },
+  { id: "k3", code: "VIEJA", name: "Clase vieja", isActive: false },
+];
+
 export const json = (status: number, body?: unknown) =>
   new Response(body === undefined ? "" : JSON.stringify(body), {
     status,
@@ -82,6 +111,8 @@ export function crearServidor() {
     filas: { 2026: [fila()] } as Record<number, OtTariffRow[]>,
     lotes: {} as Record<number, OtTariffImport[]>,
     cobra: {} as Record<number, boolean>,
+    cobros: {} as Record<number, OtAdditionalCharge[]>,
+    clases: CLASES,
   };
   /** Respuesta fija por «MÉTODO ruta»; gana sobre el comportamiento normal. */
   const fijas = new Map<string, () => Response | Promise<Response>>();
@@ -99,6 +130,43 @@ export function crearServidor() {
       return m[2]
         ? json(200, { items: estado.lotes[anio] ?? [] })
         : json(200, { transitOfficeId: OT, year: anio, chargesTaxOrSemaforizacion: estado.cobra[anio] ?? false, items: estado.filas[anio] ?? [] });
+    }
+    if (metodo === "GET" && url.pathname === RUTA_CLASES) return json(200, estado.clases);
+    const detalle = /\/tariffs\/(\d+)\/imports\/([^/]+)$/.exec(url.pathname);
+    if (metodo === "GET" && detalle) {
+      const encontrado = (estado.lotes[Number(detalle[1])] ?? []).find((l) => l.id === detalle[2]);
+      return encontrado ? json(200, encontrado) : json(404, { error: "importacion_no_encontrada" });
+    }
+    const adicional = /\/tariffs\/(\d+)\/additional-charges(?:\/([^/]+))?$/.exec(url.pathname);
+    if (adicional) {
+      const anio = Number(adicional[1]);
+      const lista = (estado.cobros[anio] ??= []);
+      if (metodo === "GET") return json(200, { transitOfficeId: OT, transitOfficeName: "Funza", transitOfficeCode: "25286", year: anio, items: lista });
+      const enviado = init.body ? (JSON.parse(String(init.body)) as Partial<OtAdditionalCharge>) : {};
+      const guardar = (id: string, rowVersion: number, origin: OtAdditionalCharge["origin"]) =>
+        cobro({
+          ...enviado,
+          id,
+          rowVersion,
+          origin,
+          vehicleClassCode: estado.clases.find((c) => c.id === enviado.vehicleTariffClassId)?.code ?? "TODAS",
+          isNotice: enviado.applies !== "NO_APLICA",
+        });
+      if (metodo === "POST") {
+        const nuevo = guardar(`c${lista.length + 100}`, 1, "manual");
+        lista.push(nuevo);
+        return json(201, nuevo);
+      }
+      const i = lista.findIndex((c) => c.id === adicional[2]);
+      if (i < 0) return json(404, { error: "cobro_no_encontrado" });
+      const version = metodo === "DELETE" ? Number(url.searchParams.get("rowVersion")) : enviado.rowVersion;
+      if (lista[i].rowVersion !== version) return json(409, { error: "conflicto_concurrencia" });
+      if (metodo === "DELETE") {
+        lista.splice(i, 1);
+        return new Response(null, { status: 204 });
+      }
+      lista[i] = guardar(lista[i].id, version + 1, lista[i].origin === "import" ? "import_edited" : lista[i].origin);
+      return json(200, lista[i]);
     }
     const marca = /\/tariffs\/(\d+)\/settings$/.exec(url.pathname);
     if (metodo === "PUT" && marca) {

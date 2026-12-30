@@ -412,3 +412,24 @@ Prevalecen sobre lo anterior.
 3. **Cobros del archivo (#15318 AC3).** Además del recuento, la vista previa lista los cobros que se guardarán (`additionalCharges`), en `TarjetaPlegable` cerrada `Cobros que trae el archivo`, con las columnas de B.3 menos `Origen` y `Acciones` y las mismas reglas de VALOR.
 4. **Formato reconocido (#15318 AC3).** Con `sourceFormat`, el panel muestra `Formato: Excel de una hoja` o `Formato: Excel de varias hojas`.
 5. **Retomar.** `GET /imports/{importId}` se usa desde #15318. Si falla, se muestra el error con `Reintentar` y no se ofrece confirmar.
+
+## Tras el code review y la auditoría de #15318 (2026-12-29)
+
+6. **Porcentaje del avalúo.** Se admite coma o punto, hasta 4 decimales, de 0 a 100. Un entero de 1 o más seguido de punto y exactamente 3 dígitos (`1.000`, `58.600`, `1.125`) parece un importe con separador de miles: se rechaza con `No se reconoce el porcentaje. Escribe un número de 0 a 100, por ejemplo 1,5.` `1,125` y `0.500` son válidos. No se usa `sanitizeDecimalInput`: nada se filtra, recorta ni redondea en silencio.
+7. **Tasa en los cambios manuales (A.5).** En cobros, `Valor actual` y `Valor del archivo` leen `currentRate` y `newRate` cuando llegan: `1 % del avalúo`. Si no hay tasa, el importe; sin ninguno, `—`. Una tasa de 0 es `0 % del avalúo`.
+8. **Fecha en Origen.** `Último cambio: {fecha}` sustituye a `Editada el {fecha}`, solo con origen `manual` o `import_edited`. Vale también para las filas de #15319 (A.2).
+9. **Recuentos sin ceros (A.5).** La parte que está en 0 no se dice.
+
+   | Caso | Aviso de la vista previa | Modal de confirmar |
+   |---|---|---|
+   | Solo cambios | `Este archivo cambia {n} registros creados o editados a mano. Si confirmas, manda el archivo.` | `Incluye {n} cambios de registros hechos a mano.` |
+   | Solo retiros | `Este archivo retira {n} registros creados o editados a mano. Si confirmas, manda el archivo.` | `Incluye {n} retiros de registros hechos a mano.` |
+
+   Con 1: `1 registro creado o editado a mano`, `1 cambio`, `1 retiro`. Con las dos partes mayores que 0, los textos de A.5.
+10. **Marca de impuesto en el Excel de una hoja (AC3).** Con `taxFlag.fileValue` en `null`: `El archivo no trae la marca de impuesto o semaforización. La actual se conserva.` Sustituye «Nada aquí» de B.6 para ese caso.
+11. **403.** En cualquier lectura de la pestaña, también al retomar una carga, la pestaña entera pasa a `No tienes permiso para administrar el tarifario de este organismo.` Al guardar o retirar un cobro, el texto sale en el modal y se conserva lo escrito; la pestaña pasa a acceso denegado al cerrarlo.
+12. **Vista previa abierta.** Crear, editar o retirar un cobro la bloquea al momento con el texto de `lote_obsoleto`, sin esperar `isStale`.
+13. **Conflicto al crear un cobro.** `conflicto_concurrencia` se lee `El tarifario cambió mientras guardabas. Inténtalo de nuevo.` y se puede reintentar.
+14. **Retomar una carga que ya no existe.** Con `importacion_no_encontrada` no se ofrece `Reintentar`. Matiza el punto 5.
+15. **Retirar un cobro que no es aviso.** `El cobro «{concepto}» se quitará de la lista. El TOTAL del tarifario no cambia.`
+16. **Clases en el formulario.** Mientras cargan: `Cargando clases…`. Su error se desplaza a la vista, sin mover el foco al selector.

@@ -10,7 +10,7 @@ const MOTIVOS = new Map<string, string>([
   ["no_numerico", "No es un número."],
   ["con_centavos", "Tiene centavos. Escribe pesos enteros."],
   ["negativo", "Es un valor negativo."],
-  ["fuera_de_rango", "El valor es demasiado grande."],
+  ["fuera_de_rango", "El valor supera el máximo permitido."],
   ["error_excel", "La celda tiene un error de Excel."],
   ["formula_sin_valor", "La fórmula no tiene resultado. Abre el archivo en Excel, guárdalo y súbelo otra vez."],
   ["obligatorio", "Falta un dato obligatorio."],

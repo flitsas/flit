@@ -1,6 +1,6 @@
 // HU #15296 — filtros por columna, corregir TOTAL y marca de impuesto, contra un servidor simulado (spec §4 a §8).
 // Uso de ejemplo: <ToastProvider><OtTarifarioSection transitOfficeId="ot-1" /></ToastProvider>
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ToastProvider } from "@/components/admin/Toast";
@@ -10,6 +10,7 @@ import { crearServidor, fila, json, lote, OT, rutaTarifas } from "./servidor-tar
 
 // Flujos completos sobre una tabla ancha: con el equipo o el CI cargados superan los 5 s por defecto.
 vi.setConfig({ testTimeout: 15_000 });
+configure({ asyncUtilTimeout: 5_000 });
 
 const nav = vi.hoisted(() => ({ search: "", router: { replace: vi.fn(), push: vi.fn() } }));
 vi.mock("next/navigation", () => ({
