@@ -14054,7 +14054,7 @@ namespace Flit.Infrastructure.Migrations
                         .HasColumnName("id")
                         .HasDefaultValueSql("uuidv7()");
 
-                    b.Property<long>("AmountCop")
+                    b.Property<long?>("AmountCop")
                         .HasColumnType("bigint")
                         .HasColumnName("amount_cop");
 

@@ -5,6 +5,7 @@ using Flit.Admin.Domain.Plataforma.Soat;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 using Xunit;
@@ -15,7 +16,8 @@ namespace Flit.Admin.Tests.Plataforma;
 /// <summary>
 /// HU #15298 — Super Admin mantiene tramos de cilindraje y primas SOAT por clase, tramo y año. Uso de ejemplo:
 /// <c>POST /api/v1/admin/plataforma/soat-displacement-bands { "code": "T1", "name": "Tramo 1", "minCc": 0, "maxCc": 1 }</c>.
-/// Los tramos son globales y no se pueden traslapar: esta clase usa solo cilindrajes desde 90 000.
+/// Los tramos son globales y no se pueden traslapar: esta clase usa solo cilindrajes desde 90 000 y exige que ningún
+/// tramo activo ajeno llegue hasta ahí. No la corras contra la base del E2E.
 /// </summary>
 public sealed class SoatTariffTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
 {
@@ -47,11 +49,14 @@ public sealed class SoatTariffTests(WebApplicationFactory<Program> factory) : IC
         abierto.GetProperty("hasTariffs").GetBoolean().Should().BeFalse();
         abierto.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
             "id", "code", "name", "minCc", "maxCc", "isActive", "rowVersion", "updatedAt", "hasTariffs");
+        (await e.Sql.EscalarAsync<DateTime>($"SELECT created_at FROM {TablaTramos} WHERE id = '{id}'", Ct))
+            .Should().Be(Fecha(abierto), "la creación también es un cambio");
         await TramoAsync(client, e, "A", 90_000, 90_100);
 
         var lista = (await OkAsync(await client.GetAsync(Tramos, Ct), Ct)).GetProperty("items").EnumerateArray()
             .Where(t => e.EsPropio(t)).ToList();
         lista.Select(t => t.GetProperty("code").GetString()).Should().Equal(e.Codigo("A"), e.Codigo("B"));
+        lista.Single(t => Id(t) == id).GetRawText().Should().Be(abierto.GetRawText(), "el alta y la lectura dicen lo mismo");
         (await e.Sql.EscalarAsync<int>($"SELECT min_cc FROM {TablaTramos} WHERE id = '{id}'", Ct)).Should().Be(90_101);
 
         var editado = await OkAsync(await EditarAsync(client, abierto, name: "Otro", maxCc: 99_999, isActive: false), Ct);
@@ -59,6 +64,7 @@ public sealed class SoatTariffTests(WebApplicationFactory<Program> factory) : IC
         editado.GetProperty("maxCc").GetInt32().Should().Be(99_999);
         editado.GetProperty("isActive").GetBoolean().Should().BeFalse();
         editado.GetProperty("rowVersion").GetInt64().Should().Be(1, "la versión posterior al trigger");
+        Fecha(editado).Should().BeAfter(Fecha(abierto));
         await OkAsync(await EditarAsync(client, editado, isActive: true), Ct);
     }
 
@@ -81,7 +87,14 @@ public sealed class SoatTariffTests(WebApplicationFactory<Program> factory) : IC
         Celda(guardado, e.Clase, tramo)!.Value.GetProperty("amountCop").GetInt64().Should().Be(1);
         Celda(guardado, e.OtraClase, tramo)!.Value.GetProperty("amountCop").GetInt64().Should().Be(Maximo);
         guardado.GetProperty("bands").EnumerateArray().Single(t => Id(t) == tramo).GetProperty("hasTariffs").GetBoolean().Should().BeTrue();
-        (await OkAsync(await client.GetAsync(Ruta(), Ct), Ct)).GetRawText().Should().Be(guardado.GetRawText());
+        var releido = await OkAsync(await client.GetAsync(Ruta(), Ct), Ct);
+        foreach (var clase in new[] { e.Clase, e.OtraClase })
+        {
+            Celda(releido, clase, tramo)!.Value.GetRawText().Should().Be(Celda(guardado, clase, tramo)!.Value.GetRawText());
+            Fecha(Celda(guardado, clase, tramo)!.Value).Should().Be(await e.Sql.EscalarAsync<DateTime>(
+                $"SELECT created_at FROM {Tabla} WHERE tariff_year = {Anio} AND vehicle_tariff_class_id = '{clase}'", Ct));
+        }
+
         (await FilasAsync(e)).Should().Be(2);
 
         var corregido = await PutOkAsync(client, (e.Clase, tramo, 5, 0));
@@ -132,14 +145,19 @@ public sealed class SoatTariffTests(WebApplicationFactory<Program> factory) : IC
         using var scope = factory.Services.CreateScope();
         var motor = scope.ServiceProvider.GetRequiredService<ISoatTariffRepository>();
 
-        foreach (var (cc, monto) in new[] { (90_000, 10L), (90_100, 10), (90_400, 30), (99_999, 30) })
+        foreach (var (cc, monto, tramo) in new[] { (90_000, 10L, bajo), (90_100, 10, bajo), (90_400, 30, abierto), (99_999, 30, abierto) })
+        {
+            var fila = await e.Sql.EscalarAsync<Guid>(
+                $"SELECT id FROM {Tabla} WHERE tariff_year = {Anio} AND soat_displacement_band_id = '{tramo}'", Ct);
             (await motor.FindTariffAsync(Anio, e.Clase, cc, Ct))
-                .Should().Be(new SoatTariffLookup(SoatTariffLookupStatus.Disponible, monto), $"{cc} cc: los límites están incluidos");
-        (await motor.FindTariffAsync(Anio, e.Clase, null, Ct)).Should().Be(new SoatTariffLookup(SoatTariffLookupStatus.SinCilindraje, null));
+                .Should().Be(new SoatTariffLookup(SoatTariffLookupStatus.Disponible, monto, fila), $"{cc} cc: los límites están incluidos");
+        }
+
+        (await motor.FindTariffAsync(Anio, e.Clase, null, Ct)).Should().Be(new SoatTariffLookup(SoatTariffLookupStatus.SinCilindraje, null, null));
         foreach (var cc in new[] { -1, 90_101, 90_250 })
             (await motor.FindTariffAsync(Anio, e.Clase, cc, Ct))
-                .Should().Be(new SoatTariffLookup(SoatTariffLookupStatus.SinTramo, null), $"{cc} cc: hueco o tramo inactivo");
-        var sinTarifa = new SoatTariffLookup(SoatTariffLookupStatus.SinTarifa, null);
+                .Should().Be(new SoatTariffLookup(SoatTariffLookupStatus.SinTramo, null, null), $"{cc} cc: hueco o tramo inactivo");
+        var sinTarifa = new SoatTariffLookup(SoatTariffLookupStatus.SinTarifa, null, null);
         (await motor.FindTariffAsync(AnioSinCabecera, e.Clase, 90_000, Ct)).Should().Be(sinTarifa);
         (await motor.FindTariffAsync(Anio, e.OtraClase, 90_000, Ct)).Should().Be(sinTarifa);
         await PutOkAsync(client, (e.Clase, bajo, null, 0));
@@ -289,6 +307,66 @@ public sealed class SoatTariffTests(WebApplicationFactory<Program> factory) : IC
 
         await ErrorAsync(await alta, HttpStatusCode.Conflict, "conflicto_concurrencia", 0, Ct);
         (await FilasAsync(e)).Should().Be(0);
+    }
+
+    // ── Carreras y cortes en los tramos ─────────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task Tramos_DosAltasSimultaneasQueSeCruzan_UnaEntraYOtraSeRechaza()
+    {
+        await using var e = await Escenario.CrearAsync(factory);
+        var (uno, dos) = ALaVez(EntityState.Added);
+        await using var f1 = CotizacionTestSupport.ConInterceptores(factory, uno);
+        await using var f2 = CotizacionTestSupport.ConInterceptores(factory, dos);
+        using var c1 = ClienteAdmin(f1);
+        using var c2 = ClienteAdmin(f2);
+
+        await UnaEntraYOtraSeTraslapaAsync(
+            HttpStatusCode.Created,
+            AltaAsync(c1, e.Codigo("A"), 90_000, 90_100),
+            AltaAsync(c2, e.Codigo("B"), 90_050, 90_200));
+
+        (uno.Disparos + dos.Disparos).Should().Be(2);
+        (await e.Sql.EscalarAsync<long>($"SELECT count(*) FROM {TablaTramos} WHERE code LIKE '{e.Prefijo}%'", Ct)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Tramos_DosEdicionesSimultaneasQueSeCruzan_UnaEntraYOtraSeRechaza()
+    {
+        await using var e = await Escenario.CrearAsync(factory);
+        using var previo = ClienteAdmin(factory);
+        var a = await TramoAsync(previo, e, "A", 90_000, 90_100);
+        a = await OkAsync(await EditarAsync(previo, a, isActive: false), Ct);
+        var b = await TramoAsync(previo, e, "B", 90_050, 90_200);
+        b = await OkAsync(await EditarAsync(previo, b, isActive: false), Ct);
+        var (uno, dos) = ALaVez(EntityState.Modified);
+        await using var f1 = CotizacionTestSupport.ConInterceptores(factory, uno);
+        await using var f2 = CotizacionTestSupport.ConInterceptores(factory, dos);
+        using var c1 = ClienteAdmin(f1);
+        using var c2 = ClienteAdmin(f2);
+
+        await UnaEntraYOtraSeTraslapaAsync(
+            HttpStatusCode.OK, EditarAsync(c1, a, isActive: true), EditarAsync(c2, b, isActive: true));
+
+        (uno.Disparos + dos.Disparos).Should().Be(2);
+        (await e.Sql.EscalarAsync<long>(
+                $"SELECT count(*) FROM {TablaTramos} WHERE code LIKE '{e.Prefijo}%' AND is_active", Ct))
+            .Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Tramos_CorteDespuesDeGuardarElAlta_201YUnaFila()
+    {
+        await using var e = await Escenario.CrearAsync(factory);
+        var corte = new CorteTrasGuardar();
+        await using var conCorte = CotizacionTestSupport.ConInterceptores(factory, corte);
+        using var client = ClienteAdmin(conCorte);
+
+        var alta = await TramoAsync(client, e, "A", 90_000, 90_100);
+
+        corte.Disparos.Should().Be(1);
+        (await e.Sql.EscalarAsync<long>($"SELECT count(*) FROM {TablaTramos} WHERE code LIKE '{e.Prefijo}%'", Ct)).Should().Be(1);
+        (await e.Sql.EscalarAsync<DateTime>($"SELECT created_at FROM {TablaTramos} WHERE id = '{Id(alta)}'", Ct)).Should().Be(Fecha(alta));
     }
 
     // ── Seguridad común ─────────────────────────────────────────────────────────────────────────
@@ -444,6 +522,44 @@ public sealed class SoatTariffTests(WebApplicationFactory<Program> factory) : IC
 
     private static string Ruta(int anio = Anio) => $"/api/v1/admin/plataforma/soat-renewal-tariffs/{anio}";
 
+    private static DateTime Fecha(JsonElement e) => e.GetProperty("updatedAt").GetDateTimeOffset().UtcDateTime;
+
+    /// <summary>Dos interceptores que se esperan: ninguno guarda su tramo hasta que el otro también está listo.</summary>
+    private static (AccionAntesDeGuardar Uno, AccionAntesDeGuardar Dos) ALaVez(EntityState estado)
+    {
+        var llegaron = 0;
+        var listos = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Func<DbContext, Task> esperar = _ =>
+        {
+            if (Interlocked.Increment(ref llegaron) == 2)
+                listos.SetResult();
+            return listos.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+        };
+        return (new AccionAntesDeGuardar("soat_displacement_bands", estado, esperar),
+            new AccionAntesDeGuardar("soat_displacement_bands", estado, esperar));
+    }
+
+    private static async Task UnaEntraYOtraSeTraslapaAsync(HttpStatusCode exito, params Task<HttpResponseMessage>[] peticiones)
+    {
+        var respuestas = (await Task.WhenAll(peticiones)).OrderBy(r => r.StatusCode).ToList();
+        await OkAsync(respuestas[0], Ct, exito);
+        await ErrorAsync(respuestas[1], HttpStatusCode.UnprocessableEntity, "tramo_traslapado", null, Ct);
+    }
+
+    /// <summary>La base guardó, pero la respuesta se perdió: EF lo ve como un corte transitorio y reintenta.</summary>
+    private sealed class CorteTrasGuardar : SaveChangesInterceptor
+    {
+        private int _disparos;
+
+        public int Disparos => _disparos;
+
+        public override ValueTask<int> SavedChangesAsync(
+            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default) =>
+            eventData.Context!.ChangeTracker.Entries<SoatDisplacementBand>().Any() && Interlocked.Exchange(ref _disparos, 1) == 0
+                ? throw new NpgsqlException("corte simulado tras guardar", new TimeoutException())
+                : ValueTask.FromResult(result);
+    }
+
     private static Guid Id(JsonElement e) => e.GetProperty("id").GetGuid();
 
     private static string Prima(Guid clase, Guid tramo, long monto = 5) =>
@@ -514,11 +630,13 @@ public sealed class SoatTariffTests(WebApplicationFactory<Program> factory) : IC
     /// <summary>Clases propias de la prueba y prefijo de sus tramos; todo se borra al terminar.</summary>
     private sealed class Escenario(SqlDirecto sql) : IAsyncDisposable
     {
+        private const string PrefijoFijo = "P15298_";
+
         public SqlDirecto Sql { get; } = sql;
         public Guid Clase { get; } = Guid.NewGuid();
         public Guid OtraClase { get; } = Guid.NewGuid();
         public Guid ClaseInactiva { get; } = Guid.NewGuid();
-        public string Prefijo { get; } = "P" + Guid.NewGuid().ToString("N")[..10].ToUpperInvariant();
+        public string Prefijo { get; } = PrefijoFijo + Guid.NewGuid().ToString("N")[..10].ToUpperInvariant();
 
         public string Codigo(string letra) => Prefijo + letra;
 
@@ -528,6 +646,11 @@ public sealed class SoatTariffTests(WebApplicationFactory<Program> factory) : IC
         public static async Task<Escenario> CrearAsync(WebApplicationFactory<Program> factory)
         {
             var e = new Escenario(SqlDirecto.De(factory));
+            // Una corrida interrumpida deja sus filas: se borran por el prefijo fijo de esta clase, nunca las ajenas.
+            await e.Sql.EjecutarAsync(Limpieza(PrefijoFijo), Ct);
+            var ajenos = await e.Sql.EscalarAsync<string>(
+                $"SELECT string_agg(code, ', ') FROM {TablaTramos} WHERE is_active AND deleted_at IS NULL AND (max_cc IS NULL OR max_cc >= 90000)", Ct);
+            ajenos.Should().BeNull("estas pruebas necesitan libre el rango desde 90 000 cc: retira esos tramos o usa otra base");
             await e.Sql.EjecutarAsync(
                 $"""
                 INSERT INTO admin.company_tariff_years (year) VALUES ({Anio}) ON CONFLICT (year) DO NOTHING;
@@ -542,12 +665,14 @@ public sealed class SoatTariffTests(WebApplicationFactory<Program> factory) : IC
 
         public async ValueTask DisposeAsync() =>
             await Sql.EjecutarAsync(
-                $"""
-                DELETE FROM {Tabla} WHERE vehicle_tariff_class_id IN ('{Clase}', '{OtraClase}', '{ClaseInactiva}');
-                DELETE FROM {TablaTramos} WHERE code LIKE '{Prefijo}%';
-                DELETE FROM catalogs.vehicle_tariff_classes WHERE id IN ('{Clase}', '{OtraClase}', '{ClaseInactiva}');
-                DELETE FROM admin.company_tariff_years WHERE year = {Anio};
-                """,
-                CancellationToken.None);
+                $"{Limpieza(Prefijo)} DELETE FROM admin.company_tariff_years WHERE year = {Anio};", CancellationToken.None);
+
+        private static string Limpieza(string prefijo) =>
+            $"""
+            DELETE FROM {Tabla} WHERE vehicle_tariff_class_id IN
+                (SELECT id FROM catalogs.vehicle_tariff_classes WHERE starts_with(code, '{prefijo}'));
+            DELETE FROM {TablaTramos} WHERE starts_with(code, '{prefijo}');
+            DELETE FROM catalogs.vehicle_tariff_classes WHERE starts_with(code, '{prefijo}');
+            """;
     }
 }

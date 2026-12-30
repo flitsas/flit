@@ -10,7 +10,7 @@ public sealed record SoatBandResponse(
     int? MaxCc,
     bool IsActive,
     long RowVersion,
-    DateTimeOffset? UpdatedAt,
+    DateTimeOffset UpdatedAt,
     bool HasTariffs);
 
 public sealed record SoatBandListResponse(IReadOnlyList<SoatBandResponse> Items);
@@ -32,7 +32,7 @@ public sealed record SoatTariffItemResponse(
     Guid SoatDisplacementBandId,
     long AmountCop,
     long RowVersion,
-    DateTimeOffset? UpdatedAt);
+    DateTimeOffset UpdatedAt);
 
 public sealed record SoatTariffYearResponse(
     int Year,

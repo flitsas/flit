@@ -180,6 +180,7 @@ internal static class ApiEndpoints
         app.MapAdminTramiteReasignarGestorEndpoints(); // HU #12162 — reasignar gestor (AssignedToUserId) + selector de disponibles
         app.MapConsultationEndpoints();
         app.MapTramitesCommercialEndpoints();
+        app.MapCotizacionTramiteEndpoints(); // HU #15304 a #15306 (Épica #15203) — cotización del trámite
         app.MapTramitesPreflightEndpoints();
         app.MapTramitesRnmcEndpoints();
         app.MapTramitesWizardEndpoints();

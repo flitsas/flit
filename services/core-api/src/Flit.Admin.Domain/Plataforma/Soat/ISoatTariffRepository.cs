@@ -8,7 +8,7 @@ public sealed record SoatBandItem(
     int? MaxCc,
     bool IsActive,
     long RowVersion,
-    DateTimeOffset? UpdatedAt,
+    DateTimeOffset UpdatedAt,
     bool HasTariffs);
 
 public sealed record SoatBandUpdate(string Name, int MinCc, int? MaxCc, bool IsActive, long? RowVersion);
@@ -20,7 +20,7 @@ public sealed record SoatTariffItem(
     Guid SoatDisplacementBandId,
     long AmountCop,
     long RowVersion,
-    DateTimeOffset? UpdatedAt);
+    DateTimeOffset UpdatedAt);
 
 /// <summary><paramref name="AmountCop"/> null retira la prima.</summary>
 public sealed record SoatTariffChange(
@@ -37,8 +37,10 @@ public enum SoatTariffLookupStatus
     SinTarifa,
 }
 
-/// <summary>Prima para el motor F4a. <see cref="AmountCop"/> solo trae valor si está disponible.</summary>
-public sealed record SoatTariffLookup(SoatTariffLookupStatus Status, long? AmountCop);
+/// <summary>
+/// Prima para el motor F4a. El monto y la fila usada solo vienen si está disponible; el id es interno y no sale por la API.
+/// </summary>
+public sealed record SoatTariffLookup(SoatTariffLookupStatus Status, long? AmountCop, Guid? TariffId);
 
 /// <summary>Tramos de cilindraje y primas de renovación SOAT (HU #15298). Tablas globales, sin compañía.</summary>
 public interface ISoatTariffRepository
