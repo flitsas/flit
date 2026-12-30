@@ -2764,7 +2764,7 @@ function ValidacionRow({
         icon: iconoComo("radicacion"),
         onSelect: () => onAdminReenviarClick(r),
       });
-    } else if (esTerminalRecuperable(r)) {
+    } else if (!isApproved && esTerminalRecuperable(r)) {
       const sinParte = !r.partyRole;
       actionItems.push({
         key: 'reintentar',

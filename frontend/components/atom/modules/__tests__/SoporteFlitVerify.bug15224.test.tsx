@@ -12,12 +12,12 @@ const mocks = vi.hoisted(() => ({
   reconcileBiometricValidation: vi.fn(),
   getPrevalidacionDetail: vi.fn(),
   isSuperAdmin: vi.fn(),
-  isAdminCompany: () => false,
 }));
 
 vi.mock("@/lib/api/tramites-client", () => ({ tramitesClient: mocks }));
 vi.mock("@/lib/api/client", () => ({ getToken: () => "token" }));
 vi.mock("@/lib/auth/jwt", async (original) => ({
+  isAdminCompany: () => false,
   ...(await original<typeof import("@/lib/auth/jwt")>()),
   decodeJwtPayload: () => ({}),
   isSuperAdmin: () => mocks.isSuperAdmin(),
