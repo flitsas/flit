@@ -37,6 +37,10 @@ public sealed class CotizacionInsumosResolver(
 
     private const string Plantilla = "cotizacion";
 
+    private const string SoatVencido = "vencido";
+
+    private const string FuenteAvaluo = "fasecolda";
+
     /// <summary>
     /// Código de <see cref="CotizacionErrores"/> si la solicitud no se puede cotizar, sin consultar a nadie; null si se
     /// puede. Permite rechazarla antes de tomar cupo.
@@ -75,6 +79,7 @@ public sealed class CotizacionInsumosResolver(
                 new ConsultationContext(solicitud.TramiteId ?? Guid.Empty, solicitud.TenantId, Plantilla, pedido.Datos),
                 empresa,
                 plazo),
+            v => ErrorDelVehiculo(v) ?? "ok",
             total.Token, ct).ConfigureAwait(false);
         if (ErrorDelVehiculo(vehiculo) is { } error)
             return CotizacionInsumosResultado.Sin(error);
@@ -84,7 +89,10 @@ public sealed class CotizacionInsumosResolver(
         var placa = datos[CotizacionCampos.Placa] ?? Limpio(solicitud.Placa);
         var cilindraje = CilindrajeSoat.Leer(datos[CotizacionCampos.Cilindraje]);
         var organismo = await ResolverOrganismoAsync(solicitud, datos[CotizacionCampos.NombreOrganismo], ct).ConfigureAwait(false);
-        var restriccion = await restricciones.GetAsync(solicitud.TenantId, organismo, ct).ConfigureAwait(false);
+        // Sin organismo se consultan: no se aplica la restricción de otro (enmienda 12).
+        var restriccion = organismo is null
+            ? ConsultationRestrictions.None
+            : await restricciones.GetAsync(solicitud.TenantId, organismo, ct).ConfigureAwait(false);
         var anio = CotizadorCompaniaCalculator.AnioTarifario(quotedAt);
         var leidas = await tarifas.LeerAsync(
             new CotizacionTarifasConsulta(
@@ -99,6 +107,7 @@ public sealed class CotizacionInsumosResolver(
                 solicitud, "avaluo", opciones.Tiempos.Avaluo,
                 plazo => avaluos.SugerirAsync(
                     solicitud.TramiteId ?? Guid.Empty, solicitud.TenantId, DatosParaAvaluo(datos, placa, Limpio(solicitud.Vin), cilindraje), plazo),
+                a => a.Sources.FirstOrDefault(f => f.Source == FuenteAvaluo)?.Status ?? "sin_datos",
                 total.Token, ct)
             : Task.FromResult<SuggestedCommercialValue?>(null);
         var consultaComparendos = restriccion.IsDisabled(ConsultationRestrictionKinds.Fines)
@@ -210,9 +219,10 @@ public sealed class CotizacionInsumosResolver(
     }
 
     /// <summary>Null si falló o venció su tope. Si quien llama canceló, propaga la cancelación.</summary>
+    /// <param name="estado">Código para el registro. Sin datos de la respuesta.</param>
     private async Task<T?> ConsultarAsync<T>(
         CotizacionSolicitud solicitud, string nombre, TimeSpan tope, Func<CancellationToken, Task<T>> consultar,
-        CancellationToken total, CancellationToken cliente)
+        Func<T, string> estado, CancellationToken total, CancellationToken cliente)
         where T : class
     {
         using var plazo = CancellationTokenSource.CreateLinkedTokenSource(total);
@@ -222,7 +232,8 @@ public sealed class CotizacionInsumosResolver(
         {
             var resultado = await consultar(plazo.Token).ConfigureAwait(false);
             cliente.ThrowIfCancellationRequested();
-            CotizacionLog.Consulta(logger, solicitud.TramiteId, solicitud.TenantId, nombre, "ok", reloj.ElapsedMilliseconds);
+            var respondio = estado(resultado);
+            CotizacionLog.Consulta(logger, solicitud.TramiteId, solicitud.TenantId, nombre, respondio, reloj.ElapsedMilliseconds);
             return resultado;
         }
 #pragma warning disable CA1031 // El fallo de un proveedor se informa como código o rubro no disponible.
@@ -243,7 +254,18 @@ public sealed class CotizacionInsumosResolver(
     {
         public string? this[string clave] => Limpio(vehiculo.HydratedFields.FirstOrDefault(f => f.FieldKey == clave)?.ValueText);
 
-        public string? EstadoSoat => vehiculo.Checks.FirstOrDefault(c => c.Key == "soat")?.Status;
+        /// <summary>Null si el proveedor responde «fail» sin decir que está vencido: solo eso se cobra (enmienda 12).</summary>
+        public string? EstadoSoat
+        {
+            get
+            {
+                var estado = vehiculo.Checks.FirstOrDefault(c => c.Key == "soat")?.Status;
+                return string.Equals(estado, "fail", StringComparison.OrdinalIgnoreCase)
+                    && !string.Equals(this[CotizacionCampos.EstadoSoat], SoatVencido, StringComparison.OrdinalIgnoreCase)
+                        ? null
+                        : estado;
+            }
+        }
 
         /// <summary>Un proveedor responde «fail» también cuando no hay ningún SOAT: lo distingue que no trae datos de póliza.</summary>
         public bool TieneSoat =>
