@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Flit.Tramites.Application.UseCases.Cotizacion;
 using FluentAssertions;
 using Xunit;
 
@@ -116,6 +117,34 @@ public sealed class CotizacionContratoOpenApiTests
         Schema("UpdateSoatBandRequest").Should().Contain("required: [name, minCc, maxCc, isActive, rowVersion]");
         Schema("SoatBand").Should().Contain("hasTariffs:").And.Contain(FechaObligatoria);
         Schema("SoatTariffYear").Should().Contain("classes:").And.Contain("bands:").And.Contain("items:").And.Contain(FechaObligatoria);
+    }
+
+    [Fact]
+    public void HU15304_15305_15306_CotizacionDelTramite_DeclaraCodigosYLaListaCerradaDeCampos()
+    {
+        var ruta = Path("/api/v1/tramites/instances/{id}/quote");
+        foreach (var codigo in new[]
+                 {
+                     "tenant_requerido", "actor_requerido", "network_write_forbidden", "tramite_no_encontrado", "cotizacion_no_encontrada",
+                     "cotizacion_solo_borrador", "conflicto_concurrencia", "cotizacion_en_curso", "cotizacion_no_aplica",
+                     "vehiculo_no_consultable", "vehiculo_no_encontrado", "total_fuera_de_rango", "limite_cotizaciones",
+                     "runt_no_disponible", "cotizacion_no_habilitada", "Retry-After", "no-store",
+                 })
+            ruta.Should().Contain(codigo);
+        Schema("QuoteLimitError").Should().Contain("retryAfterSeconds:").And.Contain("required: [error, retryAfterSeconds]");
+
+        Campos(typeof(QuoteDto), "Quote");
+        Campos(typeof(QuoteClassDto), "QuoteClass");
+        Campos(typeof(QuoteLineDto), "QuoteLine");
+        Campos(typeof(QuoteMatrixDto), "QuoteMatrix");
+        Campos(typeof(QuoteAdditionalChargeDto), "QuoteAdditionalCharge");
+        Campos(typeof(QuoteFinesSourceDto), "QuoteFinesSource");
+        Campos(typeof(QuoteFineDto), "QuoteFine");
+        Campos(typeof(QuoteReconciliationDto), "QuoteReconciliation");
+
+        static void Campos(Type dto, string esquema) =>
+            Regex.Matches(Schema(esquema), "^        (\\w+):", RegexOptions.Multiline).Select(m => m.Groups[1].Value).Should()
+                .BeEquivalentTo(dto.GetProperties().Select(p => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(p.Name)), esquema);
     }
 
     private const string FechaObligatoria = "updatedAt: { type: string, format: date-time, description:";
