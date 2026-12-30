@@ -131,7 +131,10 @@ public static class CotizacionSnapshot
                 .ThenBy(f => f.FineNumber, StringComparer.Ordinal)
                 .ThenBy(f => f.Id)
                 .Select(f => new QuoteFineDto(f.FineNumber, f.AmountCop, f.SourceKind))],
-            Reconciliation = null,
+            Reconciliation = leida.Conciliacion is { } c
+                ? new QuoteReconciliationDto(
+                    c.Id, c.InvoiceAmountCop, c.QuotedOrganismAmountCop, c.DifferenceCop, c.ReconciledAt, c.QuoteId == vigente.Id)
+                : null,
         };
     }
 

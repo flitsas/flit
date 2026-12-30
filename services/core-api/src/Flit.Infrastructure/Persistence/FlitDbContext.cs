@@ -253,6 +253,10 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     public DbSet<ProcedureInstanceQuoteFine> ProcedureInstanceQuoteFines =>
         Set<ProcedureInstanceQuoteFine>();
 
+    /// <summary>HU #15312 — conciliaciones con la factura del organismo (<c>tramites.procedure_instance_quote_reconciliations</c>).</summary>
+    public DbSet<ProcedureInstanceQuoteReconciliation> ProcedureInstanceQuoteReconciliations =>
+        Set<ProcedureInstanceQuoteReconciliation>();
+
     /// <summary>
     /// Catálogo global de causales de rechazo (SuperAdmin). Sustituye al motivo escrito a mano
     /// como dato agregable del reporte de motivos.

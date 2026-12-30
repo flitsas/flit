@@ -485,6 +485,7 @@ public static class AdminInfrastructureExtensions
         // HU #15301 (Épica #15203) — tarifas y opciones del motor de cotización de compañía.
         services.AddScoped<ICotizacionTarifas, Flit.Infrastructure.Cotizacion.CotizacionTarifas>();
         services.AddScoped<Flit.Tramites.Domain.Repositories.IProcedureInstanceQuoteRepository, ProcedureInstanceQuoteRepository>(); // HU #15304
+        services.AddScoped<Flit.Tramites.Domain.Repositories.IProcedureInstanceQuoteReconciliationRepository, ProcedureInstanceQuoteReconciliationRepository>(); // HU #15312
         var opcionesCotizacion = services.AddOptions<Flit.Tramites.Application.UseCases.Cotizacion.CotizacionOpciones>()
             .Validate(o => o.Tiempos.Validos, "Cotizacion:Tiempos: cada tiempo debe ser mayor que 0 y menor que un minuto.")
             .Validate(o => o.Limites.Validos, "Cotizacion:Limites: cada tope debe ser mayor que 0.")

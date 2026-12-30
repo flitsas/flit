@@ -43,8 +43,10 @@ public enum CotizacionGuardado
 /// <param name="Vigente">Null si nunca se cotizó.</param>
 /// <param name="Organismo">Nombre actual del catálogo; no se guarda con la cotización.</param>
 /// <param name="Clase">Igual que <paramref name="Organismo"/>.</param>
+/// <param name="Conciliacion">La vigente, sea o no de esta cotización (HU #15312); null si no hay.</param>
 public sealed record CotizacionDelTramite(
     string Estado,
     ProcedureInstanceQuote? Vigente,
     string? Organismo,
-    CotizacionMatrizClase? Clase);
+    CotizacionMatrizClase? Clase,
+    ProcedureInstanceQuoteReconciliation? Conciliacion = null);
