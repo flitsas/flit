@@ -14,4 +14,5 @@ internal static class CotizacionCampos
     public const string Pasajeros = "vehicle_passengers";
     public const string NombreOrganismo = "transit_office_name";
     public const string PrefijoSoat = "soat_";
+    public const string EstadoSoat = "soat_estado";
 }

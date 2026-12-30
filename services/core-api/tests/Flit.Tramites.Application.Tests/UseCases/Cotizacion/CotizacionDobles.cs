@@ -77,6 +77,7 @@ internal sealed class CotizacionDobles :
             ["vehicle_fuel"] = "GASOLINA",
             ["vehicle_passengers"] = "5",
             ["transit_office_name"] = "SABANETA",
+            ["soat_estado"] = "vencido",
             ["soat_vencimiento"] = "2026-01-01",
         };
         foreach (var (clave, valor) in cambios)
@@ -129,10 +130,12 @@ internal sealed class CotizacionDobles :
     Task<ConsultationTenantOverride?> IConsultationTenantOverrideProvider.GetAsync(Guid tenantId, CancellationToken ct) =>
         Task.FromResult<ConsultationTenantOverride?>(new ConsultationTenantOverride(null, null, FinesQuerySource: FuenteMultas));
 
-    Task<ConsultationRestrictions> IConsultationRestrictionPolicy.GetAsync(Guid tenantId, Guid? transitOfficeId, CancellationToken cancellationToken)
+    // Las lecturas de la base terminan después de devolver el control, como las reales.
+    async Task<ConsultationRestrictions> IConsultationRestrictionPolicy.GetAsync(Guid tenantId, Guid? transitOfficeId, CancellationToken cancellationToken)
     {
+        await Task.Yield();
         Politicas.Add(transitOfficeId);
-        return Task.FromResult(MultasInhabilitadas ? ConsultationRestrictions.From(["fines"]) : ConsultationRestrictions.None);
+        return MultasInhabilitadas ? ConsultationRestrictions.From(["fines"]) : ConsultationRestrictions.None;
     }
 
     Task<ResolvedTransitOffice?> ITransitOfficeResolver.ResolveEnabledByNameAsync(Guid tenantId, string transitOfficeName, CancellationToken cancellationToken) =>
@@ -141,10 +144,11 @@ internal sealed class CotizacionDobles :
     Task<ResolvedTransitOffice?> ITransitOfficeResolver.ResolveEnabledByIdAsync(Guid tenantId, Guid transitOfficeId, CancellationToken cancellationToken) =>
         Task.FromResult(Habilitados.ContainsValue(transitOfficeId) ? new ResolvedTransitOffice(transitOfficeId, "1", "x", null) : null);
 
-    Task<CotizacionTarifasLeidas> ICotizacionTarifas.LeerAsync(CotizacionTarifasConsulta consulta, CancellationToken ct)
+    async Task<CotizacionTarifasLeidas> ICotizacionTarifas.LeerAsync(CotizacionTarifasConsulta consulta, CancellationToken ct)
     {
+        await Task.Yield();
         Tarifas.Add(consulta);
-        return Task.FromResult(new CotizacionTarifasLeidas
+        return new CotizacionTarifasLeidas
         {
             ClaseCanonicaId = consulta.ClaseRunt is null ? null : Clase,
             Organismo = new CotizacionOrganismo
@@ -156,7 +160,7 @@ internal sealed class CotizacionDobles :
             ServicioFlit = new CotizacionTarifa(80_000),
             EstadoSoat = CotizacionSoatTarifaEstado.Disponible,
             Soat = new CotizacionTarifa(300_000),
-        });
+        };
     }
 
     Task<SuggestedCommercialValue> IAvaluoSugeridor.SugerirAsync(

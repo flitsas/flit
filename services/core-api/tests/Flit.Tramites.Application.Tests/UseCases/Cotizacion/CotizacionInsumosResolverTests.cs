@@ -110,7 +110,20 @@ public sealed class CotizacionInsumosResolverTests
         });
 
         insumos.Organismo.Id.Should().Be(esperado is null ? null : Envigado);
-        _d.Politicas.Should().Equal(insumos.Organismo.Id);
+        _d.Politicas.Should().Equal(esperado is null ? [] : [Envigado]);
+    }
+
+    [Fact]
+    public async Task Enmienda12_SinOrganismo_NoSeAplicaLaRestriccionDeOtro_YSeConsultanLosComparendos()
+    {
+        _d.MultasInhabilitadas = true;
+        _d.AlConsultarVehiculo = _ => Task.FromResult(Vehiculo(("transit_office_name", "ORGANISMO NO HABILITADO")));
+
+        var insumos = await _d.InsumosAsync(Traspaso());
+
+        insumos.Comparendos.Inhabilitados.Should().BeFalse();
+        _d.Multas.Should().NotBeEmpty();
+        _d.Politicas.Should().BeEmpty();
     }
 
     [Fact]
@@ -158,21 +171,25 @@ public sealed class CotizacionInsumosResolverTests
     }
 
     [Theory]
-    [InlineData("ok", null, "ok", false)]
-    [InlineData("fail", null, "fail", false)]
-    [InlineData("fail", "2025-01-01", "fail", true)]
-    public async Task Soat_SinNingunDatoDePoliza_NoTieneRegistro(string estado, string? vencimiento, string esperado, bool registro)
+    [InlineData("ok", null, null, "ok", false, "soat_vigente")]
+    [InlineData("fail", "vencido", "2025-01-01", "fail", true, null)]
+    [InlineData("fail", "unknown", "2025-01-01", null, true, "soat_sin_vigencia")]
+    [InlineData("fail", null, "2025-01-01", null, true, "soat_sin_vigencia")]
+    [InlineData("fail", null, null, null, false, "soat_sin_vigencia")]
+    public async Task Soat_SoloSeCobraSiElRuntDiceVencido(
+        string check, string? estado, string? vencimiento, string? esperado, bool registro, string? motivo)
     {
-        // Intempo responde «fail» también cuando el vehículo no tiene ningún SOAT.
-        _d.AlConsultarVehiculo = _ => Task.FromResult(Vehiculo(("soat_vencimiento", vencimiento)) with
+        // Un proveedor responde «fail» también cuando no hay ningún SOAT o no conoce su estado (enmienda 12).
+        _d.AlConsultarVehiculo = _ => Task.FromResult(Vehiculo(("soat_estado", estado), ("soat_vencimiento", vencimiento)) with
         {
-            Checks = [new ConsultationCheck("soat", "SOAT", estado, "intempo", null)],
+            Checks = [new ConsultationCheck("soat", "SOAT", check, "intempo", null)],
         });
 
-        var soat = (await _d.InsumosAsync(Traspaso())).Soat;
+        var insumos = await _d.InsumosAsync(Traspaso());
 
-        soat.EstadoCheck.Should().Be(esperado);
-        soat.TieneRegistro.Should().Be(registro);
+        insumos.Soat.EstadoCheck.Should().Be(esperado);
+        insumos.Soat.TieneRegistro.Should().Be(registro);
+        CotizadorCompaniaCalculator.Calcular(insumos).Rubros.Single(r => r.Concepto == "soat").Motivo.Should().Be(motivo);
     }
 
     [Fact]
@@ -285,6 +302,54 @@ public sealed class CotizacionInsumosResolverTests
         await DebeRechazar(Traspaso(), "runt_no_disponible");
     }
 
+    [Fact]
+    public async Task TopeTotal_AgotadoTrasElRunt_DejaSinAvaluoNiComparendos_PeroCotiza()
+    {
+        _d.Opciones.Tiempos.Total = TimeSpan.FromMilliseconds(200);
+        _d.AlConsultarAvaluo = TardarAsync<SuggestedCommercialValue>;
+        _d.AlConsultarMultas = (_, _, ct) => TardarAsync<ConsultationResult>(ct);
+
+        var rubros = CotizadorCompaniaCalculator.Calcular(await _d.InsumosAsync(Traspaso())).Rubros;
+
+        rubros.Single(r => r.Concepto == "retention").Motivo.Should().Be("avaluo_no_disponible");
+        rubros.Single(r => r.Concepto == "fines").Motivo.Should().Be("comparendos_consulta_fallida");
+        rubros.Single(r => r.Concepto == "organism").Estado.Should().Be("calculated");
+    }
+
+    [Theory]
+    [InlineData("provider", "error", "runt_no_disponible")]
+    [InlineData("vehiculo", "fail", "vehiculo_no_encontrado")]
+    [InlineData("input", "unknown", "vehiculo_no_consultable")]
+    [InlineData("soat", "ok", "ok")]
+    public async Task ElRegistro_DiceQueRespondioElRunt(string check, string estado, string esperado)
+    {
+        _d.AlConsultarVehiculo = _ => Task.FromResult(SoloCheck(check, estado));
+
+        await _d.ResolverAsync(Traspaso());
+
+        _d.Log.Texto.Should().Contain($"consulta vehiculo respondió {esperado} en").And.NotContain("CENTINELA");
+    }
+
+    public static TheoryData<AvaluoResult?, string> RespuestasDelAvaluo => new()
+    {
+        { AvaluoResult.Ok("fasecolda", 1), "ok" },
+        { AvaluoResult.Error("fasecolda", "CENTINELA"), "error" },
+        { AvaluoResult.NoData("fasecolda", "CENTINELA"), "no_data" },
+        { AvaluoResult.Ok("mercado_libre", 1), "sin_datos" },
+        { null, "sin_datos" },
+    };
+
+    [Theory]
+    [MemberData(nameof(RespuestasDelAvaluo), DisableDiscoveryEnumeration = true)]
+    public async Task ElRegistro_DiceQueRespondioFasecolda(AvaluoResult? fuente, string esperado)
+    {
+        _d.AlConsultarAvaluo = _ => Task.FromResult(new SuggestedCommercialValue(null, null, fuente is null ? [] : [fuente]));
+
+        await _d.InsumosAsync(Traspaso());
+
+        _d.Log.Texto.Should().Contain($"consulta avaluo respondió {esperado} en").And.NotContain("CENTINELA");
+    }
+
     [Theory]
     [InlineData("runt")]
     [InlineData("avaluo")]
@@ -314,14 +379,17 @@ public sealed class CotizacionInsumosResolverTests
     public async Task AvaluoYComparendos_VanEnParalelo()
     {
         var avaluoEmpezo = new TaskCompletionSource();
+        var lecturasAlConsultar = new System.Collections.Concurrent.ConcurrentQueue<(int Tarifas, int Politicas)>();
         _d.AlConsultarMultas = async (proveedor, _, ct) =>
         {
+            lecturasAlConsultar.Enqueue((_d.Tarifas.Count, _d.Politicas.Count));
             await avaluoEmpezo.Task.WaitAsync(ct);
             return SinMultas(proveedor);
         };
         var multasEmpezaron = () => !_d.Multas.IsEmpty;
         _d.AlConsultarAvaluo = async ct =>
         {
+            lecturasAlConsultar.Enqueue((_d.Tarifas.Count, _d.Politicas.Count));
             while (!multasEmpezaron())
                 await Task.Delay(5, ct);
             avaluoEmpezo.SetResult();
@@ -332,6 +400,7 @@ public sealed class CotizacionInsumosResolverTests
 
         resultado.AvaluoCop.Should().Be(50_000_000);
         resultado.Rubros.Single(r => r.Concepto == "fines").Motivo.Should().Be("sin_comparendos");
+        lecturasAlConsultar.Should().HaveCountGreaterThan(1).And.OnlyContain(l => l.Tarifas == 1 && l.Politicas == 1, "la base ya no se usa");
     }
 
     [Fact]

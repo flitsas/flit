@@ -116,7 +116,7 @@ public sealed record CotizacionTarifa(long ValorCop, Guid? Id = null);
 
 public sealed record CotizacionSoat
 {
-    /// <summary><c>Status</c> del check <c>soat</c> del RUNT, tal cual; null si no vino.</summary>
+    /// <summary><c>Status</c> del check <c>soat</c> del RUNT; null si no vino o si es «fail» sin decir que está vencido.</summary>
     public required string? EstadoCheck { get; init; }
 
     /// <summary>El RUNT trae al menos un SOAT. Un proveedor responde <c>fail</c> también cuando no hay ninguno.</summary>
