@@ -18328,7 +18328,7 @@ paths:
         "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "404": { description: organismo_no_encontrado | anio_no_encontrado. }
-        "409": { description: grano_duplicado (mismo código, variante y clase) | tipo_flit_duplicado (otra fila base con el mismo tipo y clase) | conflicto_concurrencia. }
+        "409": { description: "grano_duplicado (mismo código, variante y clase) | tipo_flit_duplicado (otra fila base con el mismo tipo y clase) | conflicto_concurrencia." }
         "422":
           description: >
             anio_invalido | codigo_tramite_obligatorio | codigo_tramite_desconocido | clase_obligatoria |
@@ -18394,7 +18394,7 @@ paths:
         "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "404": { description: organismo_no_encontrado | anio_no_encontrado | fila_no_encontrada. }
-        "409": { description: conflicto_concurrencia (row_version) | grano_duplicado (mismo código, variante y clase) | tipo_flit_duplicado (otra fila base con el mismo tipo y clase). }
+        "409": { description: "conflicto_concurrencia (row_version) | grano_duplicado (mismo código, variante y clase) | tipo_flit_duplicado (otra fila base con el mismo tipo y clase)." }
         "422":
           description: >
             anio_invalido | codigo_tramite_obligatorio | codigo_tramite_desconocido | clase_obligatoria |
@@ -18466,7 +18466,7 @@ paths:
         "401": { description: Sin sesión o actor_requerido (el token no identifica a la persona). }
         "403": { description: No es Super Admin. }
         "404": { description: organismo_no_encontrado | anio_no_encontrado. }
-        "409": { description: cobro_duplicado (mismo concepto, trámites y clase). }
+        "409": { description: "cobro_duplicado (mismo concepto, trámites y clase)." }
         "422":
           description: >
             anio_invalido | concepto_obligatorio | concepto_reservado (retención en la fuente) | aplica_invalido |
@@ -30580,8 +30580,8 @@ components:
         companyTenantId: { type: string, format: uuid, description: Gestora con cuya configuración se calcula. }
         saleCop: { type: integer, format: int64, minimum: 0, maximum: 999999999999, nullable: true }
         sellerIsNaturalPerson: { type: boolean, nullable: true, description: Solo en Traspaso. Null es que no se sabe. }
-        buyerDocument: { allOf: [{ $ref: "#/components/schemas/SimulateQuoteDocument" }], nullable: true, description: "Comprador; en los trámites que no son Traspaso, el propietario." }
-        sellerDocument: { allOf: [{ $ref: "#/components/schemas/SimulateQuoteDocument" }], nullable: true, description: Solo en Traspaso. }
+        buyerDocument: { type: object, allOf: [{ $ref: "#/components/schemas/SimulateQuoteDocument" }], nullable: true, description: "Comprador; en los trámites que no son Traspaso, el propietario." }
+        sellerDocument: { type: object, allOf: [{ $ref: "#/components/schemas/SimulateQuoteDocument" }], nullable: true, description: Solo en Traspaso. }
       required: [plate, procedureTypeId, companyTenantId]
     SimulateQuoteDocument:
       type: object
@@ -30610,9 +30610,9 @@ components:
         company: { $ref: "#/components/schemas/QuoteSimulationRef" }
         tariffYear: { type: integer }
         totalCop: { type: integer, format: int64, description: Suma de los rubros calculated. }
-        transitOffice: { allOf: [{ $ref: "#/components/schemas/QuoteSimulationRef" }], nullable: true }
+        transitOffice: { type: object, allOf: [{ $ref: "#/components/schemas/QuoteSimulationRef" }], nullable: true }
         runtClass: { type: string, nullable: true }
-        canonicalClass: { allOf: [{ $ref: "#/components/schemas/QuoteClass" }], nullable: true }
+        canonicalClass: { type: object, allOf: [{ $ref: "#/components/schemas/QuoteClass" }], nullable: true }
         saleCop: { type: integer, format: int64, nullable: true }
         appraisalCop: { type: integer, format: int64, nullable: true, description: Avalúo de Fasecolda. }
         saleBelowAppraisal: { type: boolean }
@@ -30627,7 +30627,7 @@ components:
               concept: { type: string }
               amountCop: { type: integer, format: int64, nullable: true }
             required: [concept, amountCop]
-        matrix: { allOf: [{ $ref: "#/components/schemas/QuoteMatrix" }], nullable: true }
+        matrix: { type: object, allOf: [{ $ref: "#/components/schemas/QuoteMatrix" }], nullable: true }
         additionalCharges: { type: array, maxItems: 200, description: Avisos; no suman., items: { $ref: "#/components/schemas/QuoteAdditionalCharge" } }
         finesSources: { type: array, items: { $ref: "#/components/schemas/QuoteFinesSource" } }
       required: [simulatedAt, procedureType, company, tariffYear, totalCop, transitOffice, runtClass, canonicalClass, saleCop, appraisalCop, saleBelowAppraisal, taxOrSemaforizacionNotice, hasFines, lines, organismBreakdown, matrix, additionalCharges, finesSources]
@@ -30650,7 +30650,7 @@ components:
             name: { type: string }
           required: [id, name]
         runtClass: { type: string, nullable: true }
-        canonicalClass: { allOf: [{ $ref: "#/components/schemas/QuoteClass" }], nullable: true }
+        canonicalClass: { type: object, allOf: [{ $ref: "#/components/schemas/QuoteClass" }], nullable: true }
         saleCop: { type: integer, format: int64, nullable: true }
         appraisalCop: { type: integer, format: int64, nullable: true, description: Avalúo de Fasecolda. }
         saleBelowAppraisal: { type: boolean }
@@ -30665,11 +30665,11 @@ components:
               concept: { type: string }
               amountCop: { type: integer, format: int64, nullable: true }
             required: [concept, amountCop]
-        matrix: { allOf: [{ $ref: "#/components/schemas/QuoteMatrix" }], nullable: true }
+        matrix: { type: object, allOf: [{ $ref: "#/components/schemas/QuoteMatrix" }], nullable: true }
         additionalCharges: { type: array, maxItems: 200, description: Avisos; no suman., items: { $ref: "#/components/schemas/QuoteAdditionalCharge" } }
         finesSources: { type: array, items: { $ref: "#/components/schemas/QuoteFinesSource" } }
         fines: { type: array, maxItems: 200, items: { $ref: "#/components/schemas/QuoteFine" } }
-        reconciliation: { allOf: [{ $ref: "#/components/schemas/QuoteReconciliation" }], nullable: true }
+        reconciliation: { type: object, allOf: [{ $ref: "#/components/schemas/QuoteReconciliation" }], nullable: true }
       required: [id, procedureInstanceId, quotedAt, tariffYear, frozenAt, canRequote, totalCop, transitOffice, runtClass, canonicalClass, saleCop, appraisalCop, saleBelowAppraisal, taxOrSemaforizacionNotice, hasFines, lines, organismBreakdown, matrix, additionalCharges, finesSources, fines, reconciliation]
     QuoteClass:
       type: object
@@ -30761,7 +30761,7 @@ components:
         procedureInstanceId: { type: string, format: uuid }
         canReconcile: { type: boolean }
         blockedReason: { type: string, nullable: true, enum: [conciliacion_solo_aprobado, cotizacion_ausente, organismo_no_disponible, null], description: Null si canReconcile es true. }
-        quote: { allOf: [{ $ref: "#/components/schemas/ReconciliationQuote" }], nullable: true, description: Cotización vigente; null si no hay. }
+        quote: { type: object, allOf: [{ $ref: "#/components/schemas/ReconciliationQuote" }], nullable: true, description: Cotización vigente; null si no hay. }
         items: { type: array, maxItems: 100, items: { $ref: "#/components/schemas/ReconciliationItem" } }
       required: [procedureInstanceId, canReconcile, blockedReason, quote, items]
     ReconciliationQuote:
@@ -30815,7 +30815,7 @@ components:
               isActive: { type: boolean }
               amountCop: { type: integer, format: int64, nullable: true, description: Null = sin valor. 0 = sin costo. }
               rowVersion: { type: integer, format: int64, nullable: true }
-              updatedAt: { type: string, format: date-time, nullable: true, description: Último cambio; sin correcciones, el momento del alta. Null = sin valor. }
+              updatedAt: { type: string, format: date-time, nullable: true, description: "Último cambio; sin correcciones, el momento del alta. Null = sin valor." }
             required: [procedureTypeId, code, name, family, isActive, amountCop, rowVersion, updatedAt]
       required: [tenantId, companyName, year, items]
     UpdateFlitServiceTariffsRequest:
@@ -30843,7 +30843,7 @@ components:
         maxCc: { type: integer, nullable: true, minimum: 0, maximum: 99999, description: Null = sin tope. }
         isActive: { type: boolean }
         rowVersion: { type: integer, format: int64 }
-        updatedAt: { type: string, format: date-time, description: Último cambio; sin correcciones, el momento del alta. }
+        updatedAt: { type: string, format: date-time, description: "Último cambio; sin correcciones, el momento del alta." }
         hasTariffs: { type: boolean, description: Tiene primas en algún año; sus límites no se pueden cambiar. }
       required: [id, code, name, minCc, maxCc, isActive, rowVersion, updatedAt, hasTariffs]
     SoatBandList:
@@ -30898,7 +30898,7 @@ components:
               soatDisplacementBandId: { type: string, format: uuid }
               amountCop: { type: integer, format: int64, minimum: 1 }
               rowVersion: { type: integer, format: int64 }
-              updatedAt: { type: string, format: date-time, description: Último cambio; sin correcciones, el momento del alta. }
+              updatedAt: { type: string, format: date-time, description: "Último cambio; sin correcciones, el momento del alta." }
             required: [vehicleTariffClassId, soatDisplacementBandId, amountCop, rowVersion, updatedAt]
       required: [year, classes, bands, items]
     UpdateSoatTariffsRequest:
@@ -31039,7 +31039,7 @@ components:
         origin: { type: string, enum: [manual, import_edited] }
         label: { type: string, example: TRASPASO · Fila base · CARRO }
         changedFields: { type: array, items: { type: string }, description: Vacío si se retira. }
-        currentTotalCop: { type: integer, format: int64, nullable: true, description: En un cobro, su importe. }
+        currentTotalCop: { type: integer, format: int64, nullable: true, description: "En un cobro, su importe." }
         newTotalCop: { type: integer, format: int64, nullable: true }
         currentRate: { type: number, nullable: true, description: Solo en cobros por porcentaje. }
         newRate: { type: number, nullable: true }
