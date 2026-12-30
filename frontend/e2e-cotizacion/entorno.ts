@@ -22,6 +22,8 @@ if (!/^flit_e2e_[a-z0-9_]+$/.test(PG.db)) throw new Error(`Base no permitida par
 export const USUARIOS = {
   superA: { email: "e2e.super.a@flit.local", nombre: "E2E Super A", rol: "SuperAdmin" },
   superB: { email: "e2e.super.b@flit.local", nombre: "E2E Super B", rol: "SuperAdmin" },
+  /** Solo para agotar el límite de simulaciones por hora. */
+  superC: { email: "e2e.super.c@flit.local", nombre: "E2E Super C", rol: "SuperAdmin" },
   sinPermiso: { email: "e2e.radicador@empresa.local", nombre: "E2E Radicador", rol: "Radicador" },
   gestor: { email: "e2e.gestor@empresa.local", nombre: "E2E Gestor", rol: "Radicador" },
   consulta: { email: "e2e.consulta@empresa.local", nombre: "E2E Solo Consulta", rol: "E2E_Consulta" },
