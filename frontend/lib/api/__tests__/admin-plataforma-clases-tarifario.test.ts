@@ -33,6 +33,11 @@ describe("cliente de clases de tarifario — errores", () => {
     [422, "clase_inactiva", "La clase canónica está inactiva. Elige una clase activa o reactívala en «Clases canónicas»."],
     [404, "mapa_no_encontrado", "Este mapeo ya no existe. Recarga la página para ver la lista vigente."],
     [422, "estado_obligatorio", "Indica si el mapeo queda activo o inactivo."],
+    [422, "nombre_invalido", "Usa máximo 80 caracteres, sin tabulaciones ni saltos de línea."],
+    [422, "clase_runt_invalida", "La clase RUNT admite máximo 80 caracteres, sin tabulaciones ni saltos de línea."],
+    [422, "clase_ot_invalida", "La etiqueta del organismo admite máximo 80 caracteres, sin tabulaciones ni saltos de línea."],
+    [422, "limite_mapeos", "Puedes guardar hasta 500 equivalencias por vez."],
+    [422, "mapa_vacio", "No hay equivalencias para guardar."],
     [401, "actor_requerido", "No pudimos identificar tu usuario. Cierra sesión, vuelve a entrar e inténtalo de nuevo."],
   ])("traduce el %i %s en los dos PUT de mapeos", async (status, codigo, copy) => {
     responder(status, { error: codigo });
