@@ -9,7 +9,9 @@ import { INPUT_CLS, LABEL_CLS } from "@/components/admin/plataforma/clases-tarif
 import { CreateButton } from "@/components/atom/CreateButton";
 import { InlineAlert } from "@/components/atom/InlineAlert";
 import {
+  codigoError,
   detallesError,
+  esSinPermiso,
   listarAniosTarifario,
   listarCargasTarifario,
   listarCobrosAdicionales,
@@ -190,8 +192,10 @@ function TarifarioDelAnio({
   const [archivo, setArchivo] = useState<File | null>(null);
   const [error, setError] = useState<ErrorArchivo | null>(null);
   const [preview, setPreview] = useState<OtTariffImport | null>(null);
-  /** Carga del historial cuyo detalle se está pidiendo o no se pudo leer; `error` es el motivo. */
-  const [retomada, setRetomada] = useState<{ lote: OtTariffImport; error: string | null } | null>(null);
+  /** Carga del historial cuyo detalle se está pidiendo o no se pudo leer; `error` es el motivo y `noExiste`, que reintentar no sirve. */
+  const [retomada, setRetomada] = useState<{ lote: OtTariffImport; error: string | null; noExiste?: boolean } | null>(
+    null,
+  );
   /** Motivo que dio el servidor al rechazar la confirmación. */
   const [bloqueo, setBloqueo] = useState<string | null>(null);
   const [confirmando, setConfirmando] = useState(false);
@@ -286,7 +290,12 @@ function TarifarioDelAnio({
       historial.recargar();
     } catch (err) {
       if (control.signal.aborted) return;
-      setRetomada({ lote, error: mensajeErrorTarifario(err, "No se pudo cargar la vista previa. Inténtalo de nuevo.") });
+      if (esSinPermiso(err)) return onSinAcceso();
+      setRetomada({
+        lote,
+        error: mensajeErrorTarifario(err, "No se pudo cargar la vista previa. Inténtalo de nuevo."),
+        noExiste: codigoError(err) === "importacion_no_encontrada",
+      });
     }
   }
 
@@ -355,9 +364,11 @@ function TarifarioDelAnio({
                 <InlineAlert
                   tone="error"
                   action={
-                    <Button size="sm" variant="secondary" onClick={() => void retomar(retomada.lote)}>
-                      Reintentar
-                    </Button>
+                    !retomada.noExiste && (
+                      <Button size="sm" variant="secondary" onClick={() => void retomar(retomada.lote)}>
+                        Reintentar
+                      </Button>
+                    )
                   }
                 >
                   {retomada.error}
@@ -412,12 +423,15 @@ function TarifarioDelAnio({
         onReintentar={cobros.recargar}
         onCambio={(vigentes) => {
           cobros.actualizar((d) => ({ ...d, items: vigentes }));
+          // La vista previa se calculó con los cobros anteriores: no se espera a que el servidor lo diga con `isStale`.
+          if (preview || retomada) setBloqueo(TEXTO_PREVIEW_DESACTUALIZADA);
           historial.recargar();
         }}
         onRecargar={() => {
           cobros.recargar();
           enfocarCobros();
         }}
+        onSinAcceso={onSinAcceso}
         onEnfocarTitulo={enfocarCobros}
         tituloRef={cobrosRef}
       />

@@ -8,12 +8,12 @@ const FORMATO = "No se reconoce el porcentaje. Escribe un número de 0 a 100, po
 describe("interpretarPorcentaje", () => {
   it.each([
     ["1", 0.01], ["0,5", 0.005], ["0.5", 0.005], ["1 %", 0.01], ["1,5%", 0.015], [" 2 ", 0.02], ["\u00a03", 0.03],
-    ["0", 0], ["100", 1], ["100,0000", 1], ["0,0001", 0.000001], ["1.2345", 0.012345], ["7,07", 0.0707], ["33,3333", 0.333333],
+    ["0", 0], ["100", 1], ["100,0000", 1], ["0,0001", 0.000001], ["1.2345", 0.012345], ["1,125", 0.01125], ["0.500", 0.005], ["1.25", 0.0125], ["7,07", 0.0707], ["33,3333", 0.333333],
   ])("«%s» se envía como %d", (texto, valor) => {
     expect(interpretarPorcentaje(texto)).toEqual({ tipo: "valido", valor });
   });
 
-  it.each(["1,", ",5", "-1", "1.000,5", "1,5,5", "uno", "1 2", "1e2", "01", "1 por ciento", "1\t2"])(
+  it.each(["1,", ",5", "-1", "1.000,5", "1,5,5", "uno", "1 2", "1e2", "01", "1 por ciento", "1\t2", "1.000", "58.600", "100.000", "1.125", "1.000 %"])(
     "«%s» no se reconoce",
     (texto) => expect(interpretarPorcentaje(texto)).toEqual({ tipo: "error", mensaje: FORMATO }),
   );

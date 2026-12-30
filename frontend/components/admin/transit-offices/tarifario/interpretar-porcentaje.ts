@@ -4,6 +4,8 @@ const ERROR_DECIMALES = "Usa hasta 4 decimales.";
 
 /** `1`, `1,5` o `1.5`, con `%` opcional. Sin separador de miles: el máximo es 100. */
 const PORCENTAJE = /^(0|[1-9]\d*)(?:[.,](\d+))?\s*%?$/;
+/** `58.600` parece un importe con separador de miles: leerlo como 58,6 % cambiaría la magnitud. `1,125` y `0.500` no. */
+const PARECE_IMPORTE = /^[1-9]\d*\.\d{3}\s*%?$/;
 /** Un porcentaje con 4 decimales y su fracción se cuentan en millonésimas para no arrastrar error de coma flotante. */
 const MILLONESIMAS = 1_000_000;
 
@@ -17,7 +19,7 @@ export function interpretarPorcentaje(texto: string): Porcentaje {
   const limpio = texto.replace(/[\u00a0\u202f]/g, " ").trim();
   if (limpio === "") return { tipo: "vacio" };
   const partes = PORCENTAJE.exec(limpio);
-  if (!partes) return { tipo: "error", mensaje: ERROR_PORCENTAJE };
+  if (!partes || PARECE_IMPORTE.test(limpio)) return { tipo: "error", mensaje: ERROR_PORCENTAJE };
   const [, enteros, decimales = ""] = partes;
   if (Number(`${enteros}.${decimales || 0}`) > 100) return { tipo: "error", mensaje: ERROR_RANGO };
   if (decimales.length > 4) return { tipo: "error", mensaje: ERROR_DECIMALES };

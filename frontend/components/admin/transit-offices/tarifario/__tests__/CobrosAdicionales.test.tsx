@@ -111,8 +111,8 @@ describe("B.3 — bloque y estados", () => {
     ];
     montar();
     expect(await filasCobros()).toEqual([
-      ["Derechos municipales", "Sí", "Todos, menos matrícula inicial", "CARRO", "Fijo", "$ 58.600", "Acuerdo 12", "ManualEditada el 29/12/2026 10:00", ""],
-      ["Derechos municipales", "Por confirmar", "—", "Todas", "Por año", "$ 38.800 por año", "—", "Importada y editadaEditada el 29/12/2026 10:00", ""],
+      ["Derechos municipales", "Sí", "Todos, menos matrícula inicial", "CARRO", "Fijo", "$ 58.600", "Acuerdo 12", "ManualÚltimo cambio: 29/12/2026 10:00", ""],
+      ["Derechos municipales", "Por confirmar", "—", "Todas", "Por año", "$ 38.800 por año", "—", "Importada y editadaÚltimo cambio: 29/12/2026 10:00", ""],
       ["Derechos municipales", "Sí", "Todos, menos matrícula inicial", "Todas", "Porcentaje del avalúo", "1 % del avalúo", "—", "Importada", ""],
       ["Derechos municipales", "Sí", "Todos, menos matrícula inicial", "Todas", "Según liquidación", "Valor por confirmar", "—", "Importada", ""],
     ]);
@@ -379,6 +379,64 @@ describe("B.4 — crear y editar", () => {
     expect(cuerpos("PUT")[0]).toMatchObject({ vehicleTariffClassId: null });
   });
 
+  it("D-7: mientras cargan las clases lo dice", async () => {
+    let soltar: (r: Response) => void = () => undefined;
+    servidor.fijas.set(`GET ${RUTA_CLASES}`, () => new Promise<Response>((r) => (soltar = r)));
+    montar();
+    await tabla();
+    await nuevo();
+    expect(dialogo().getByText("Cargando clases…")).toHaveAttribute("role", "status");
+    soltar(json(200, []));
+    await waitFor(() => expect(dialogo().queryByText("Cargando clases…")).not.toBeInTheDocument());
+  });
+
+  it("CR-5: un conflicto al crear se puede reintentar sin perder lo escrito", async () => {
+    servidor.fijas.set(`POST ${COBROS}`, () => json(409, { error: "conflicto_concurrencia" }));
+    montar();
+    await tabla();
+    await nuevo();
+    await escribir("Concepto", "Nuevo");
+    await pulsar("Crear cobro");
+    expect(await dialogo().findByRole("alert")).toHaveTextContent("El tarifario cambió mientras guardabas. Inténtalo de nuevo.");
+    expect(dialogo().queryByRole("button", { name: "Cerrar y recargar" })).not.toBeInTheDocument();
+    expect(campo("Concepto")).toHaveValue("Nuevo");
+    servidor.fijas.clear();
+    await pulsar("Crear cobro");
+    await sinDialogo();
+    expect((await filasCobros()).map((f) => f[0])).toContain("Nuevo");
+  });
+
+  it("CR-4: tras un 403 al guardar conserva lo escrito y la pestaña pasa a acceso denegado al cerrar", async () => {
+    servidor.fijas.set(`PUT ${COBROS}/c1`, () => json(403));
+    montar();
+    await editar();
+    await escribir("Observación", "mía");
+    await pulsar("Guardar");
+    expect(await dialogo().findByRole("alert")).toHaveTextContent(SIN_PERMISO);
+    expect(campo("Observación")).toHaveValue("mía");
+    expect(await tabla()).toBeInTheDocument();
+    await pulsar("Cancelar");
+    await pulsar("Descartar cambios");
+    await sinDialogo();
+    expect(screen.getByText(SIN_PERMISO)).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByText("Derechos municipales")).not.toBeInTheDocument();
+  });
+
+  it("CR-4: si el reintento tras un 403 se guarda, la pestaña sigue disponible", async () => {
+    servidor.fijas.set(`POST ${COBROS}`, () => json(403));
+    montar();
+    await tabla();
+    await nuevo();
+    await escribir("Concepto", "Nuevo");
+    await pulsar("Crear cobro");
+    await dialogo().findByRole("alert");
+    servidor.fijas.clear();
+    await pulsar("Crear cobro");
+    await sinDialogo();
+    expect(await filasCobros()).toHaveLength(2);
+  });
+
   it("si las clases no cargan se reintenta sin perder lo escrito", async () => {
     servidor.fijas.set(`GET ${RUTA_CLASES}`, () => json(500));
     montar();
@@ -397,6 +455,7 @@ describe("B.4 — crear y editar", () => {
     ["Fijo", "Valor (pesos)", "1234567890123", "El valor máximo es 999.999.999.999."],
     ["Porcentaje del avalúo", "Porcentaje del avalúo (%)", "0,12345", "Usa hasta 4 decimales."],
     ["Porcentaje del avalúo", "Porcentaje del avalúo (%)", "150", "El porcentaje debe estar entre 0 y 100."],
+    ["Porcentaje del avalúo", "Porcentaje del avalúo (%)", "58.600", "No se reconoce el porcentaje. Escribe un número de 0 a 100, por ejemplo 1,5."],
   ])("%s · %s: «%s» se rechaza con su texto, al enviar sin salir del campo y al salir, sin enviarse", async (tipo, etiqueta, texto, mensaje) => {
     montar();
     await tabla();
@@ -405,7 +464,7 @@ describe("B.4 — crear y editar", () => {
     await user.selectOptions(campo("Tipo de valor"), tipo);
     await escribir(etiqueta, texto);
     enviarSinSalir();
-    expect(campo(etiqueta)).toHaveAccessibleDescription(new RegExp(mensaje.replace(/\./g, "\\.")));
+    expect(campo(etiqueta)).toHaveAccessibleDescription(new RegExp(mensaje.replace(/[.()]/g, "\\$&")));
     expect(campo(etiqueta)).toBeInvalid();
     expect(campo(etiqueta)).toHaveValue(texto);
     await user.type(campo(etiqueta), "x{Backspace}");
@@ -449,7 +508,10 @@ describe("B.4 — crear y editar", () => {
   it.each([
     ["aplica_invalido", "Indica si el cobro aplica."],
     ["clase_desconocida", "Esa clase ya no está disponible. Elige otra."],
-  ])("%s se explica en el cuerpo del formulario", async (error, texto) => {
+  ])("%s se explica en el cuerpo del formulario, a la vista", async (error, texto) => {
+    const aLaVista = vi.fn();
+    // jsdom no implementa scrollIntoView.
+    Element.prototype.scrollIntoView = aLaVista;
     servidor.fijas.set(`POST ${COBROS}`, () => json(422, { error }));
     montar();
     await tabla();
@@ -458,6 +520,10 @@ describe("B.4 — crear y editar", () => {
     await pulsar("Crear cobro");
     expect((await dialogo().findByRole("alert")).closest("form")).not.toBeNull();
     expect(dialogo().getByRole("alert")).toHaveTextContent(texto);
+    if (error === "clase_desconocida") {
+      expect(aLaVista).toHaveBeenCalledTimes(1);
+      expect(aLaVista.mock.contexts[0]).toHaveTextContent(texto);
+    } else expect(aLaVista).not.toHaveBeenCalled();
     // La lista de clases taparía su error al abrirse con el foco.
     expect(dialogo().queryByRole("listbox")).not.toBeInTheDocument();
     if (error === "aplica_invalido") {
@@ -565,6 +631,26 @@ describe("B.5 — retirar", () => {
     expect(screen.getByRole("heading", { name: "Cobros adicionales" })).toHaveFocus();
   });
 
+  it("D-9: si el cobro no es un aviso, no dice que dejará de mostrarse como tal", async () => {
+    servidor.estado.cobros[2026] = [cobro({ applies: "NO_APLICA", amountCop: null, isNotice: false })];
+    montar();
+    const m = await abrirRetiro();
+    expect(m.getByText("El cobro «Derechos municipales» se quitará de la lista. El TOTAL del tarifario no cambia.")).toBeInTheDocument();
+    expect(m.queryByText(/como aviso/)).not.toBeInTheDocument();
+  });
+
+  it("CR-4: tras un 403 al retirar, cerrar deja la pestaña en acceso denegado", async () => {
+    servidor.fijas.set(`DELETE ${COBROS}/c1`, () => json(403));
+    montar();
+    await abrirRetiro();
+    await pulsar("Retirar cobro");
+    expect(await dialogo().findByRole("alert")).toHaveTextContent(SIN_PERMISO);
+    await user.keyboard("{Escape}");
+    await sinDialogo();
+    expect(screen.getByText(SIN_PERMISO)).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  });
+
   it("cancelar no retira y devuelve el foco", async () => {
     montar();
     await abrirRetiro();
@@ -603,6 +689,19 @@ describe("la carga en curso", () => {
     await user.upload(screen.getByLabelText("Archivo Excel del tarifario"), new File(["x"], "elegido.xlsx"));
     await user.click(screen.getByRole("button", { name: "Previsualizar carga" }));
   };
+
+  it("CR-3: cambiar un cobro bloquea la vista previa al momento, aunque el servidor no informe isStale", async () => {
+    await conPreview();
+    expect(await screen.findByRole("button", { name: "Confirmar carga" })).toBeEnabled();
+    servidor.fijas.set(`GET ${rutaTarifas(2026, "/imports")}`, () => new Promise<Response>(() => undefined));
+    await abrirRetiro();
+    await pulsar("Retirar cobro");
+    await sinDialogo();
+    const vista = within(screen.getByRole("region", { name: "Vista previa" }));
+    expect(vista.getByText(/El tarifario cambió después de esta vista previa/)).toBeInTheDocument();
+    expect(vista.queryByRole("button", { name: "Confirmar carga" })).not.toBeInTheDocument();
+    expect(screen.getByText("elegido.xlsx")).toBeInTheDocument();
+  });
 
   it.each([
     ["crear", async () => { await nuevo(); await escribir("Concepto", "X"); await pulsar("Crear cobro"); }],
