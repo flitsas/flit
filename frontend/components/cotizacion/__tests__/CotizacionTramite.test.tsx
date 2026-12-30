@@ -636,3 +636,60 @@ describe("Respuesta perdida (A-22)", () => {
     expect(posts()).toBe(1);
   });
 });
+
+// HU #15313: la conciliación pide releer después de registrar una factura.
+describe("Recarga pedida desde fuera", () => {
+  it("relee sin quitar lo que se ve ni mover el foco, y solo cuando la señal cambia", async () => {
+    conVigente();
+    const { rerender } = montar({ recarga: 0 });
+    const titulo = await total();
+    const { responder } = enEspera(GET);
+    rerender(elemento({ recarga: 1 }));
+    expect(titulo).toBeInTheDocument();
+    expect(screen.queryByRole("status", { name: "Cargando la cotización" })).toBeNull();
+    await responder(json(200, cotizacion({ totalCop: 888_888 })));
+    expect(texto()).toContain("$ 888.888");
+    expect(titulo).toBeInTheDocument();
+    expect(titulo).not.toHaveFocus();
+    rerender(elemento({ recarga: 1 }));
+    expect([gets(), posts()]).toEqual([2, 0]);
+  });
+
+  it("si falla conserva lo que se ve y ofrece reintentar", async () => {
+    conVigente();
+    const { rerender } = montar({ recarga: 0 });
+    await total();
+    falla(GET, 500);
+    rerender(elemento({ recarga: 1 }));
+    expect((await screen.findByText("No pudimos actualizar la cotización.")).closest('[role="status"]')).not.toBeNull();
+    expect(await total()).toBeInTheDocument();
+    servidor.fijas.clear();
+    await userEvent.click(await boton("Reintentar"));
+    await total();
+    expect(screen.queryByText("No pudimos actualizar la cotización.")).toBeNull();
+  });
+
+  it("una lectura anterior que llega tarde no pisa la recarga", async () => {
+    const vieja = enEspera(GET);
+    const { rerender } = montar({ recarga: 0 });
+    const nueva = enEspera(GET);
+    rerender(elemento({ recarga: 1 }));
+    await vieja.responder(json(200, cotizacion({ totalCop: 111_111 })));
+    expect(texto()).not.toContain("$ 111.111");
+    await nueva.responder(json(200, cotizacion({ totalCop: 888_888 })));
+    expect(texto()).toContain("$ 888.888");
+  });
+
+  it("con una cotización en curso no lee: manda su resultado", async () => {
+    conVigente();
+    const { rerender } = montar({ recarga: 0 });
+    const { responder } = enEspera(POST);
+    await userEvent.click(await boton("Recotizar"));
+    rerender(elemento({ recarga: 1 }));
+    expect(await boton("Cotizando…")).toBeInTheDocument();
+    await responder(json(200, cotizacion({ id: "q2", totalCop: 888_888 })));
+    expect(await screen.findByText(LISTO)).toBeInTheDocument();
+    expect(texto()).toContain("$ 888.888");
+    expect([gets(), posts()]).toEqual([1, 1]);
+  });
+});

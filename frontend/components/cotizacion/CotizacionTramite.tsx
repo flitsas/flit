@@ -24,13 +24,15 @@ export interface CotizacionTramiteProps {
   readOnly: boolean;
   procedureTypeId?: string;
   nivelTitulo: 4 | 5;
+  /** Señal para volver a leer: cada valor distinto lo pide una vez. */
+  recarga?: number;
 }
 
-const ACCION_CLS = "self-start max-lg:min-h-11 max-sm:w-full";
-const BLOQUEADO_CLS =
+export const ACCION_CLS = "self-start max-lg:min-h-11 max-sm:w-full";
+export const BLOQUEADO_CLS =
   "aria-disabled:cursor-not-allowed aria-disabled:bg-[color:var(--kit-gris)] aria-disabled:hover:brightness-100 aria-disabled:active:translate-y-0";
 
-function desplazarAlAviso(aviso: HTMLElement) {
+export function desplazarAlAviso(aviso: HTMLElement) {
   const reducido = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   aviso.scrollIntoView?.({ block: "nearest", behavior: reducido ? "auto" : "smooth" });
 }
@@ -48,7 +50,16 @@ function Aviso({ aviso, leyendo, onPulsar }: { aviso: AvisoCotizacion; leyendo: 
   );
 }
 
-function Cotizacion({ instanceId, tenantId, estado, familia, readOnly, procedureTypeId, nivelTitulo }: CotizacionTramiteProps) {
+function Cotizacion({
+  instanceId,
+  tenantId,
+  estado,
+  familia,
+  readOnly,
+  procedureTypeId,
+  nivelTitulo,
+  recarga,
+}: CotizacionTramiteProps) {
   const { canCreate } = useFamilyAccess();
   const raiz = useRef<HTMLDivElement>(null);
   const boton = useRef<HTMLDivElement>(null);
@@ -65,7 +76,13 @@ function Cotizacion({ instanceId, tenantId, estado, familia, readOnly, procedure
       pedidoPorUsuario,
     };
   }, []);
-  const { vista, cotizar, pulsarAviso } = useCotizacionTramite({ instanceId, tenantId, estado, antesDeCambiar });
+  const { vista, cotizar, pulsarAviso } = useCotizacionTramite({
+    instanceId,
+    tenantId,
+    estado,
+    recarga,
+    antesDeCambiar,
+  });
   const { cotizacion, aviso, espera, exito, leyendo, retirado } = vista;
 
   useEffect(() => {

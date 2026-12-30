@@ -11,11 +11,14 @@ export function TramiteDetalleCotizacion({
   estado,
   procedureTypeId,
   readOnly,
+  recarga,
 }: SeccionDetalleProps & {
   /** Estado del detalle, más reciente que el de la fila. */
   estado: string | null;
   procedureTypeId?: string;
   readOnly: boolean;
+  /** Señal para volver a leer la cotización, sin desmontarla. */
+  recarga?: number;
 }) {
   return (
     // Comparte columna con la conciliación: cada tarjeta conserva su altura.
@@ -28,6 +31,7 @@ export function TramiteDetalleCotizacion({
         readOnly={readOnly}
         procedureTypeId={procedureTypeId}
         nivelTitulo={5}
+        recarga={recarga}
       />
     </TarjetaDetalle>
   );

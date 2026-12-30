@@ -79,7 +79,7 @@ const SIN_TRAMITE = "No encontramos este trámite.";
 const CONSERVAN_ANTERIOR = [422, 429, 503];
 
 /** Por forma y no por clase, como los demás detectores de `tramites-client`. */
-function leerError(err: unknown): { status: number; codigo: string; problema: Record<string, unknown> } {
+export function leerError(err: unknown): { status: number; codigo: string; problema: Record<string, unknown> } {
   const { status, problem } = (err ?? {}) as { status?: unknown; problem?: unknown };
   const problema = (problem && typeof problem === "object" ? problem : {}) as Record<string, unknown>;
   return {
@@ -89,8 +89,8 @@ function leerError(err: unknown): { status: number; codigo: string; problema: Re
   };
 }
 
-/** Sesión y empresa: el mismo texto al leer y al cotizar. */
-function errorDeSesion(status: number, codigo: string): string | null {
+/** Sesión y empresa: el mismo texto al leer, al cotizar y al conciliar. */
+export function errorDeSesion(status: number, codigo: string): string | null {
   if (codigo === "actor_requerido") {
     return "No pudimos identificar tu usuario. Cierra sesión, vuelve a entrar e inténtalo de nuevo.";
   }
