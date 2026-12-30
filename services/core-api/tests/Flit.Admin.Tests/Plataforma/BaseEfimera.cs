@@ -94,6 +94,14 @@ internal sealed class BaseEfimera : IAsyncDisposable
 
     private static string Literal(Guid? id) => id is null ? "NULL" : $"'{id}'";
 
+    /// <summary>Otra sesión en la misma base. Hay que cerrarla antes que esta.</summary>
+    public async Task<NpgsqlConnection> OtraSesionAsync(CancellationToken ct)
+    {
+        var otra = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(_admin) { Database = _nombre }.ConnectionString);
+        await otra.OpenAsync(ct);
+        return otra;
+    }
+
     public Task AplicarAsync(string migracion) => EnTransaccionAsync(CargarMigracion(migracion).UpOperations);
 
     public Task RevertirAsync(string migracion) => EnTransaccionAsync(CargarMigracion(migracion).DownOperations);
