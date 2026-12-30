@@ -104,6 +104,9 @@ export function crearServidorSoat() {
       if (i.amountCop !== null && !estado.tramos.find((t) => t.id === i.soatDisplacementBandId)?.isActive) {
         return json(422, { error: "tramo_inactivo", itemIndex });
       }
+      if (i.amountCop !== null && !estado.clases.find((c) => c.id === i.vehicleTariffClassId)?.isActive) {
+        return json(422, { error: "clase_inactiva", itemIndex });
+      }
     }
     estado.tarifas[anio] = [
       ...actuales.filter((t) => !items.some((i) => misma(i)(t))),

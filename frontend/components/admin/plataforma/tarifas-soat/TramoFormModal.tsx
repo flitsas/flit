@@ -25,6 +25,7 @@ const CODIGO = /^[A-Z0-9_]{1,40}$/;
 const CODIGO_INVALIDO = "Usa solo mayúsculas, números y guion bajo, máximo 40.";
 const NOMBRE_VACIO = "Escribe el nombre.";
 const NOMBRE_LARGO = "El nombre admite máximo 80 caracteres.";
+const NOMBRE_INVALIDO = "Usa máximo 80 caracteres, sin tabulaciones ni saltos de línea.";
 const LIMITE_INVALIDO = "Escribe un número entero de 0 a 99.999, sin puntos ni comas.";
 const RANGO_INVERTIDO = "Debe ser igual o mayor que Desde.";
 
@@ -33,7 +34,7 @@ const ERRORES_CAMPO = new Map<string, [Campo, string]>([
   ["tramo_duplicado", ["codigo", "Ya existe un tramo con ese código, activo o inactivo."]],
   ["codigo_invalido", ["codigo", CODIGO_INVALIDO]],
   ["nombre_obligatorio", ["nombre", NOMBRE_VACIO]],
-  ["nombre_invalido", ["nombre", NOMBRE_LARGO]],
+  ["nombre_invalido", ["nombre", NOMBRE_INVALIDO]],
   ["rango_invalido", ["hasta", RANGO_INVERTIDO]],
 ]);
 
@@ -66,6 +67,7 @@ function validar(v: Valores, edita: boolean, limitesFijos: boolean): Textos {
   else if (!edita && !CODIGO.test(code)) errores.codigo = CODIGO_INVALIDO;
   if (!name) errores.nombre = NOMBRE_VACIO;
   else if (name.length > 80) errores.nombre = NOMBRE_LARGO;
+  else if (/\p{Cc}/u.test(name)) errores.nombre = NOMBRE_INVALIDO;
   if (limitesFijos) return errores;
   if (minCc === null) errores.desde = "Escribe desde qué cilindraje aplica.";
   else if (minCc === "invalido") errores.desde = LIMITE_INVALIDO;
@@ -109,7 +111,10 @@ export function TramoFormModal({
   const origenRef = useRef<Element | null>(null);
 
   useEffect(() => {
-    if (foco) document.getElementById(foco.id)?.focus();
+    const el = foco && document.getElementById(foco.id);
+    el?.focus();
+    // `focus` solo asegura el campo: su etiqueta y su mensaje también deben verse.
+    el?.parentElement?.scrollIntoView?.({ block: "nearest" });
   }, [foco]);
 
   const enfocar = (parte: Campo | "principal" | "cancelar" | "seguir") => setFoco({ id: `${id}-${parte}` });

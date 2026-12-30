@@ -81,7 +81,7 @@ const COLUMNAS: readonly (ColumnaMontos<Fila> | "valor")[] = [
     filtro: "seleccion",
     texto: (f) => f.tramo.name,
     celda: (f) => (
-      <div className="min-w-0 [overflow-wrap:anywhere]">
+      <div className="min-w-0 max-lg:[overflow-wrap:anywhere] lg:[overflow-wrap:break-word]">
         {conEstado(f.tramo.name, f.tramo.isActive, "Inactivo")}
         <p className={HINT_CLS}>{describirRango(f.tramo)}</p>
       </div>
@@ -149,11 +149,14 @@ export function TarifasTab({
   const tituloRef = useRef<HTMLHeadingElement>(null);
   const enfocarTitulo = () => tituloRef.current?.focus();
 
-  function llevarALaUrl(anio: number) {
-    const url = new URL(window.location.href);
-    url.searchParams.set("year", String(anio));
-    router.replace(`${url.pathname}${url.search}`, { scroll: false });
-  }
+  const llevarALaUrl = useCallback(
+    (anio: number) => {
+      const url = new URL(window.location.href);
+      url.searchParams.set("year", String(anio));
+      router.replace(`${url.pathname}${url.search}`, { scroll: false });
+    },
+    [router],
+  );
 
   return (
     <section aria-labelledby={idTitulo} className="flex min-w-0 flex-col gap-4">
@@ -258,8 +261,9 @@ function TarifasDelAnio({
         const falta = faltante(datos);
         if (!falta && datos.items.length > 0) return null;
         return (
-          <InlineAlert tone="info" vivo={false} action={falta?.accion}>
-            {falta?.mensaje ?? `Aún no hay tarifas SOAT para ${anio}. La renovación saldrá como No disponible.`}
+          <InlineAlert tone="info" vivo={false}>
+            <p>{falta?.mensaje ?? `Aún no hay tarifas SOAT para ${anio}. La renovación saldrá como No disponible.`}</p>
+            {falta && <div className="mt-2">{falta.accion}</div>}
           </InlineAlert>
         );
       }}

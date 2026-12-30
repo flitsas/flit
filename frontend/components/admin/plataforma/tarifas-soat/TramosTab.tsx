@@ -150,7 +150,7 @@ export function TramosTab({
           {id === "estado" ? (
             <StatusBadge label={estadoDe(t)} tone={t.isActive ? "success" : "neutral"} />
           ) : (
-            <span className="min-w-0 [overflow-wrap:anywhere]">{TEXTO.get(id)?.(t)}</span>
+            <span className="min-w-0 max-lg:[overflow-wrap:anywhere] lg:[overflow-wrap:break-word]">{TEXTO.get(id)?.(t)}</span>
           )}
         </>
       ),
