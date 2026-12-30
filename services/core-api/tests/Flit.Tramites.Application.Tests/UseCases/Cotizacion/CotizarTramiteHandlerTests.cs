@@ -239,8 +239,22 @@ public sealed class CotizarTramiteHandlerTests
         await ((Func<Task>)(() => _e.CotizarAsync(ct: corte.Token))).Should().ThrowAsync<OperationCanceledException>();
 
         _e.Guardadas.Todas.Should().BeEmpty();
+        _e.Dobles.Log.Texto.Should().Contain("no se guardó, cancelada:OperationCanceledException").And.Contain($"por {EscenarioCotizacion.Usuario}");
         _e.Dobles.AlConsultarVehiculo = _ => Task.FromResult(CotizacionDobles.Vehiculo());
         (await _e.CotizarAsync()).Error.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SF12_SiFallaAlGuardar_QuedaRegistradoQuienYQue_SinElMensaje()
+    {
+        _e.Guardadas.AlGuardar = new InvalidOperationException("ABC123 CENTINELANOMBRE");
+
+        await ((Func<Task>)(() => _e.CotizarAsync())).Should().ThrowAsync<InvalidOperationException>();
+
+        _e.Dobles.Log.Texto.Should().Contain("no se guardó, error_inesperado:InvalidOperationException")
+            .And.Contain($"por {EscenarioCotizacion.Usuario}").And.NotContain("ABC123").And.NotContain("CENTINELANOMBRE");
+        _e.Guardadas.AlGuardar = null;
+        (await _e.CotizarAsync()).Error.Should().BeNull("el cupo se liberó");
     }
 
     [Theory]
@@ -305,6 +319,8 @@ public sealed class CotizarTramiteHandlerTests
 
         var log = _e.Dobles.Log.Texto;
         log.Should().Contain(CotizacionDobles.Tramite.ToString()).And.Contain("runt_no_disponible").And.Contain("organism=calculated");
+        log.Split('\n').Where(l => l.Contains("guardada en", StringComparison.Ordinal) || l.Contains("no se guardó", StringComparison.Ordinal))
+            .Should().HaveCount(2).And.OnlyContain(l => l.Contains($"por {EscenarioCotizacion.Usuario}", StringComparison.Ordinal));
         foreach (var centinela in new[] { "ABC123", "VINGUARDADO0000001", "VINDELRUNT00000001", "CENTINELANOMBRE", "CENTINELANUMERO", "CENTINELA-MENSAJE" })
             log.Should().NotContain(centinela);
     }
