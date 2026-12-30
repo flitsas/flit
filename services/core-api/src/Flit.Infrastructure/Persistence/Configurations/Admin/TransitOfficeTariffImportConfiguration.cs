@@ -28,6 +28,25 @@ internal sealed class TransitOfficeTariffImportConfiguration : IEntityTypeConfig
         builder.Property(x => x.InsertedCount).HasColumnName("inserted_count").IsRequired().HasDefaultValue(0);
         builder.Property(x => x.UpdatedCount).HasColumnName("updated_count").IsRequired().HasDefaultValue(0);
         builder.Property(x => x.RetiredCount).HasColumnName("retired_count").IsRequired().HasDefaultValue(0);
+        builder.Property(x => x.SourceFormat)
+            .HasColumnName("source_format")
+            .HasMaxLength(20)
+            .IsRequired()
+            .HasDefaultValue("single_sheet");
+        builder.Property(x => x.SinTipoActivoCount).HasColumnName("sin_tipo_activo_count").IsRequired().HasDefaultValue(0);
+        builder.Property(x => x.VarianteCount).HasColumnName("variante_count").IsRequired().HasDefaultValue(0);
+        builder.Property(x => x.ControlNoOkCount).HasColumnName("control_no_ok_count").IsRequired().HasDefaultValue(0);
+        builder.Property(x => x.TipoNoReconocidoCount).HasColumnName("tipo_no_reconocido_count").IsRequired().HasDefaultValue(0);
+        builder.Property(x => x.ManualUpdatedCount).HasColumnName("manual_updated_count").IsRequired().HasDefaultValue(0);
+        builder.Property(x => x.ManualRetiredCount).HasColumnName("manual_retired_count").IsRequired().HasDefaultValue(0);
+        builder.Property(x => x.AdditionalChargeCount).HasColumnName("additional_charge_count");
+        builder.Property(x => x.FileTaxFlag).HasColumnName("file_tax_flag").HasMaxLength(20);
+        builder.Property(x => x.BaseFingerprint).HasColumnName("base_fingerprint").HasMaxLength(64);
+        builder.Property(x => x.PreviewNotices)
+            .HasColumnName("preview_notices")
+            .HasColumnType("jsonb")
+            .IsRequired()
+            .HasDefaultValueSql("'{}'::jsonb");
         builder.Property(x => x.ConfirmedAt).HasColumnName("confirmed_at");
         builder.Property(x => x.ConfirmedBy).HasColumnName("confirmed_by");
         builder.Property(x => x.RowVersion).HasColumnName("row_version").HasDefaultValue(0L).IsConcurrencyToken();
