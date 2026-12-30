@@ -3,6 +3,8 @@ using Flit.Infrastructure.Persistence;
 using Flit.Infrastructure.Persistence.Entities.Admin;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Flit.Infrastructure.Auditing;
 
@@ -12,14 +14,16 @@ namespace Flit.Infrastructure.Auditing;
 /// que <see cref="AuditFailureWriter"/>: usa un <b>scope y DbContext propios</b> (vía
 /// <see cref="IServiceScopeFactory"/>) con su propia transacción, de modo que la traza
 /// sobreviva aunque la unidad de trabajo del cambio principal haga rollback. Registra tanto
-/// éxito como fallo. Nunca propaga excepciones al llamante (best-effort).
+/// éxito como fallo. Nunca propaga excepciones al llamante (best-effort): si no puede escribir, deja un error en el log.
 /// </summary>
-internal sealed class AdminAuditWriter : IAdminAuditWriter
+internal sealed partial class AdminAuditWriter : IAdminAuditWriter
 {
     private readonly IServiceScopeFactory _scopeFactory;
+    private readonly ILogger<AdminAuditWriter> _logger;
 
-    public AdminAuditWriter(IServiceScopeFactory scopeFactory)
+    public AdminAuditWriter(IServiceScopeFactory scopeFactory, ILogger<AdminAuditWriter>? logger = null)
     {
+        _logger = logger ?? NullLogger<AdminAuditWriter>.Instance;
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
     }
 
@@ -102,7 +106,15 @@ internal sealed class AdminAuditWriter : IAdminAuditWriter
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // Auditar es best-effort: si la propia escritura falla no debe romper la
-            // respuesta al cliente ni ocultar el desenlace original. Se traga deliberadamente.
+            // respuesta al cliente ni ocultar el desenlace original. Se traga deliberadamente, pero queda en el log:
+            // sin él, una operación sin rastro pasaría inadvertida (HU #15310, SG-4).
+            EscrituraFallida(_logger, entry.Module, entry.EntityName, entry.Operation, entry.ActorUserId, entry.TenantId, ex.GetType().Name);
         }
     }
+
+    /// <summary>Sin los valores ni el texto de la excepción: pueden traer datos de la operación.</summary>
+    [LoggerMessage(EventId = 10678, Level = LogLevel.Error,
+        Message = "No se guardó la auditoría {Module}/{EntityName}/{Operation} de {ActorUserId} sobre la compañía {TenantId}: {TipoExcepcion}")]
+    private static partial void EscrituraFallida(
+        ILogger logger, string module, string entityName, string operation, Guid? actorUserId, Guid? tenantId, string tipoExcepcion);
 }

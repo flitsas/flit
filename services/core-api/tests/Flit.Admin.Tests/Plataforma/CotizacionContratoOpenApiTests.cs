@@ -239,6 +239,37 @@ public sealed class CotizacionContratoOpenApiTests
                 .BeEquivalentTo(dto.GetProperties().Select(p => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(p.Name)), esquema);
     }
 
+    [Fact]
+    public void HU15310_Simulador_DeclaraCodigosYLaListaCerradaDeCampos()
+    {
+        var ruta = Path(Plataforma + "/quote-simulations");
+        foreach (var codigo in new[]
+                 {
+                     "actor_requerido", "\"403\"", "simulacion_requiere_placa", "placa_invalida", "tipo_no_encontrado", "tipo_inactivo",
+                     "compania_no_encontrada", "compania_no_aplica", "documento_invalido", "vendedor_no_aplica", "vendedor_inconsistente",
+                     "monto_invalido", "cotizacion_en_curso", "limite_cotizaciones", "documento_propietario_requerido", "vehiculo_no_encontrado",
+                     "total_fuera_de_rango", "runt_no_disponible", "cotizacion_no_habilitada", "Retry-After", "no-store",
+                     "#/components/schemas/QuoteSimulationError", "#/components/schemas/QuoteLimitError",
+                 })
+            ruta.Should().Contain(codigo);
+        Regex.Match(ruta, "\"400\":[^\\n]*(\\n {10,}[^\\n]*)*").Value.Should()
+            .Contain("un número que no se puede representar").And.Contain("no un código").And.Contain("#/components/schemas/QuoteError");
+        Schema("QuoteSimulationError").Should().Contain("field: { type: string, enum: [buyerDocument, sellerDocument]");
+        Schema("SimulateQuoteRequest").Should().Contain("required: [plate, procedureTypeId, companyTenantId]").And.Contain("maximum: 999999999999");
+        Schema("QuoteFinesSource").Should().Contain("enum: [answered, failed, not_applicable, not_requested]");
+
+        CamposDe("QuoteSimulation").Should().BeEquivalentTo(Propiedades(typeof(QuoteSimulationDto)));
+        CamposDe("QuoteSimulationRef").Should().BeEquivalentTo(Propiedades(typeof(QuoteSimulationRefDto)));
+        CamposDe("SimulateQuoteRequest").Should().BeEquivalentTo(Propiedades(typeof(SimularCotizacionRequest)).Where(p => p != "vin"), "el VIN no se ofrece");
+        CamposDe("SimulateQuoteDocument").Should().BeEquivalentTo(Propiedades(typeof(SimulacionDocumentoRequest)));
+
+        static IEnumerable<string> CamposDe(string esquema) =>
+            Regex.Matches(Schema(esquema), "^        (\\w+):", RegexOptions.Multiline).Select(m => m.Groups[1].Value);
+
+        static IEnumerable<string> Propiedades(Type dto) =>
+            dto.GetProperties().Select(p => System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(p.Name));
+    }
+
     private const string FechaObligatoria = "updatedAt: { type: string, format: date-time, description:";
 
     private static readonly Lazy<string> Yaml = new(() =>

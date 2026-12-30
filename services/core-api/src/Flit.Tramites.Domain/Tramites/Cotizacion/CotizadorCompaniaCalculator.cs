@@ -91,7 +91,7 @@ public static class CotizadorCompaniaCalculator
     {
         var organismo = insumos.Organismo;
         var motivo = MotivoSinClase(insumos)
-            ?? (organismo.Id is null ? CotizacionMotivos.OrganismoNoIdentificado
+            ?? (organismo.Id is null ? (organismo.NoHabilitado ? CotizacionMotivos.OrganismoNoHabilitado : CotizacionMotivos.OrganismoNoIdentificado)
                 : !organismo.AnioExiste ? CotizacionMotivos.AnioSinTarifario
                 : organismo.Fila?.TotalCop is not > 0 ? CotizacionMotivos.TarifaOrganismoNoEncontrada
                 : null);
@@ -112,7 +112,12 @@ public static class CotizadorCompaniaCalculator
         if (insumos.Familia != ProcedureFamily.Traspaso)
             return NoAplica(rubro, CotizacionMotivos.NoEsTraspaso);
         if (insumos.VendedorNatural is null)
-            return NoAplica(rubro, CotizacionMotivos.SinVendedor);
+        {
+            return insumos.EsSimulacion
+                ? NoDisponible(rubro, CotizacionMotivos.VendedorNoInformado)
+                : NoAplica(rubro, CotizacionMotivos.SinVendedor);
+        }
+
         if (insumos.VendedorNatural == false)
             return NoAplica(rubro, CotizacionMotivos.VendedorJuridico);
         if (avaluo is null)
@@ -163,7 +168,7 @@ public static class CotizadorCompaniaCalculator
             return NoDisponible(rubro, motivo);
 
         rubro = comparendos.Motivo is null
-            ? Calculado(rubro, comparendos.SumaCop)
+            ? Calculado(rubro, comparendos.SumaCop, aviso: CotizacionTextos.AvisoSinDocumento(comparendos.SinDocumento, insumos.Familia))
             : NoAplica(rubro, CotizacionMotivos.SinComparendos);
         return comparendos.Simulado ? Simulado(rubro, insumos.PermitirSimulado) : rubro;
     }

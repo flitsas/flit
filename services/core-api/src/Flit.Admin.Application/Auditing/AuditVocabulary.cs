@@ -69,6 +69,9 @@ public static class AuditVocabulary
 
         /// <summary>Regreso automático al proveedor IA principal (<c>auto_return_to_primary</c>).</summary>
         public const string AutoReturn = "auto_return";
+
+        // Épica #15203 (HU #15310) — simulación de una cotización: queda antes de consultar a los proveedores.
+        public const string Simulate = "simulate";
     }
 
     /// <summary>Categoría transversal de la operación auditada (HU #10678).</summary>

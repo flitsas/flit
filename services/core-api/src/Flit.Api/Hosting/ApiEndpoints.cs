@@ -112,6 +112,7 @@ internal static class ApiEndpoints
         app.MapAdminPlataformaOtAdditionalChargeEndpoints(); // HU #15316 (Épica #15203) — cobros adicionales del organismo
         app.MapAdminCompanyFlitServiceTariffEndpoints(); // HU #15297 (Épica #15203) — servicio FLIT por compañía, tipo y año
         app.MapAdminPlataformaSoatTariffEndpoints(); // HU #15298 (Épica #15203) — tramos de cilindraje y primas SOAT
+        app.MapAdminPlataformaSimuladorCotizacionEndpoints(); // HU #15310 (Épica #15203) — simulador de cotización
         app.MapAdminOtPortalTarifasEndpoints(); // Épica #14297 (Feature #14387) — precios del portal Persona Natural desde el dashboard del OT
         app.MapAdminPortalCobroEndpoints(); // HU#14393 (Feature #14392, Épica #14297) — medios de pago y switches de cobro del portal
         app.MapAdminPortalCajaUsuariosEndpoints(); // HU#14454/#14455 (Épica #14210) — usuarios de caja del organismo (rol ot_caja)

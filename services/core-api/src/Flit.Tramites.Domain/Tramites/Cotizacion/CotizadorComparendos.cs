@@ -1,16 +1,19 @@
 using System.Globalization;
+using Flit.Tramites.Domain.Enums;
 
 namespace Flit.Tramites.Domain.Tramites.Cotizacion;
 
 /// <param name="Motivo">Null si la suma cuenta.</param>
 /// <param name="Simulado">Alguna consulta que aplica trajo datos de prueba.</param>
+/// <param name="SinDocumento">Solo en una simulación: a quién no se consultó porque no se indicó su documento.</param>
 internal sealed record ComparendosEvaluados(
     long SumaCop,
     string? Motivo,
     bool Simulado,
     bool TieneComparendos,
     IReadOnlyList<CotizacionFuenteComparendos> Fuentes,
-    IReadOnlyList<CotizacionComparendo> Comparendos);
+    IReadOnlyList<CotizacionComparendo> Comparendos,
+    IReadOnlyList<ComparendosRol> SinDocumento);
 
 /// <summary>
 /// Une los comparendos de todas las consultas. Falla cerrado: solo dice «sin comparendos» si cada fuente que aplica
@@ -30,15 +33,23 @@ internal static class CotizadorComparendos
         if (entrada.Inhabilitados)
         {
             return new ComparendosEvaluados(0, CotizacionMotivos.ComparendosInhabilitados, false, false,
-                [.. OrdenRoles.Select(r => FuenteQueNoAplica(r, CotizacionMotivos.ComparendosInhabilitados))], []);
+                [.. OrdenRoles.Select(r => FuenteQueNoAplica(r, CotizacionMotivos.ComparendosInhabilitados))], [], []);
         }
 
         bool Aplica(ComparendosRol rol) => rol switch
         {
             ComparendosRol.Vehiculo => entrada.TienePlaca,
-            ComparendosRol.Vendedor => entrada.Vendedores > 0,
+            ComparendosRol.Vendedor => entrada.Vendedores > 0 || (insumos.EsSimulacion && insumos.Familia == ProcedureFamily.Traspaso),
             _ => true,
         };
+
+        List<ComparendosRol> sinDocumento = !insumos.EsSimulacion ? []
+            : [.. OrdenRoles.Where(rol => Aplica(rol) && rol switch
+            {
+                ComparendosRol.Comprador => entrada.Compradores == 0,
+                ComparendosRol.Vendedor => entrada.Vendedores == 0,
+                _ => false,
+            })];
 
         var consultas = entrada.Consultas
             .Select(c => new ConsultaAplicable([.. c.Roles.Where(Aplica).Order()], c, MotivoDeFallo(c, insumos.PermitirSimulado)))
@@ -54,7 +65,10 @@ internal static class CotizadorComparendos
         }
 
         var fuentes = OrdenRoles
-            .Select(rol => Aplica(rol)
+            .Select(rol => sinDocumento.Contains(rol)
+                ? new CotizacionFuenteComparendos(
+                    Tipo(rol), CotizacionFuentesComparendos.NoConsultado, CotizacionMotivos.DocumentoNoInformado, null, null)
+                : Aplica(rol)
                 ? Fuente(rol, consultas, Esperadas(entrada, rol))
                 : FuenteQueNoAplica(rol, rol == ComparendosRol.Vehiculo ? CotizacionMotivos.SinPlaca : CotizacionMotivos.SinVendedor))
             .ToList();
@@ -65,7 +79,7 @@ internal static class CotizadorComparendos
             : Alguna(fuentes, CotizacionMotivos.ComparendosConsultaFallida) ? CotizacionMotivos.ComparendosConsultaFallida
             : Alguna(fuentes, CotizacionMotivos.ConsultaSimulada) ? CotizacionMotivos.ConsultaSimulada
             : union.SumaCop is null ? CotizacionMotivos.ComparendoSinValor
-            : !hay ? CotizacionMotivos.SinComparendos
+            : !hay ? (sinDocumento.Count > 0 ? CotizacionMotivos.DocumentoNoInformado : CotizacionMotivos.SinComparendos)
             : null;
 
         return new ComparendosEvaluados(
@@ -74,7 +88,8 @@ internal static class CotizadorComparendos
             consultas.Any(c => c.Consulta.Simulada),
             hay,
             fuentes,
-            union.Comparendos);
+            union.Comparendos,
+            sinDocumento);
     }
 
     /// <summary>Quita los repetidos antes de mirar el valor: basta con que una consulta lo traiga.</summary>
