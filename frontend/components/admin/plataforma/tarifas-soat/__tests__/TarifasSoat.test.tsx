@@ -1,6 +1,6 @@
 // HU #15300 — tarifas SOAT por clase, tramo y año, y sus tramos, contra un servidor simulado (spec-ui-hu-15300).
 // Uso de ejemplo: <AdminTarifasSoatPage /> en /admin/plataforma/tarifas-soat
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import AdminTarifasSoatPage from "@/app/admin/plataforma/tarifas-soat/page";
@@ -21,6 +21,7 @@ const CARRO_ALTO = "CARRO · Carro, Tramo alto";
 const MOTO_BAJO = "MOTO · Moto, Tramo bajo";
 const MINIMO = "El valor mínimo es 1. Si no hay tarifa, deja el campo vacío.";
 const CON_TARIFAS = "Este tramo tiene tarifas y sus límites no se pueden cambiar. Inactívalo y crea otro.";
+const NOMBRE_INVALIDO = "Usa máximo 80 caracteres, sin tabulaciones ni saltos de línea.";
 const ACTOR = "No pudimos identificar tu usuario. Cierra sesión, vuelve a entrar e inténtalo de nuevo.";
 
 let servidor: ReturnType<typeof crearServidorSoat>;
@@ -218,6 +219,30 @@ describe("Pestaña Tarifas", () => {
     expect(nav.router.push).toHaveBeenCalledWith("/");
   });
 
+  it.each([
+    ["con lo escrito sin guardar", false],
+    ["con un guardado en curso", true],
+  ])("CR-1: si la URL pierde el año, %s, el año y lo escrito siguen y la URL lo recupera", async (_, guardando) => {
+    const espera = pendiente<Response>();
+    servidor.fijas.set(`PUT ${rutaTarifas(2025)}`, () => espera.promesa);
+    nav.search = "year=2025";
+    const { rerender } = montar();
+    await escribir(await esperarCampo(), "222");
+    if (guardando) await user.click(boton("Guardar"));
+    nav.router.replace.mockClear();
+    nav.search = "";
+    rerender(<AdminTarifasSoatPage />);
+    expect(screen.getByLabelText("Año tarifario")).toHaveValue("2025");
+    expect(campo(CARRO_BAJO)).toHaveValue("222");
+    expect(servidor.contar("GET", rutaTarifas(2026))).toBe(0);
+    expect(nav.router.replace).toHaveBeenCalledTimes(1);
+    expect(nav.router.replace).toHaveBeenCalledWith(expect.stringContaining("year=2025"), { scroll: false });
+    if (!guardando) return;
+    await act(async () => espera.resolver(json(500)));
+    await waitFor(() => expect(barra()).toHaveTextContent("No se pudieron guardar las tarifas. Inténtalo de nuevo."));
+    expect(campo(CARRO_BAJO)).toHaveValue("222");
+  });
+
   it("A-12: sin años enlaza a Organismos y Tramos sigue usable", async () => {
     servidor.estado.anios = [];
     montar();
@@ -256,13 +281,17 @@ describe("Pestaña Tarifas", () => {
     );
   });
 
-  it("A-14: un valor con tramo o clase inactivos se ve y solo se puede retirar", async () => {
-    servidor.estado.tramos[0].isActive = false;
+  it.each([
+    ["el tramo", "Inactivo", CARRO_ALTO],
+    ["la clase", "Inactiva", MOTO_BAJO],
+  ])("A-14: un valor con %s en estado %s se ve y solo se puede retirar", async (que, estado, editable) => {
+    if (que === "el tramo") servidor.estado.tramos[0].isActive = false;
+    else servidor.estado.clases[0].isActive = false;
     montar();
-    await esperarCampo(CARRO_ALTO);
+    await esperarCampo(editable);
     expect(screen.queryByLabelText(`Valor de ${CARRO_BAJO}, en pesos`)).not.toBeInTheDocument();
     const fila = boton(`Retirar el valor de ${CARRO_BAJO}`).closest("tr")!;
-    expect(fila).toHaveTextContent("Inactivo");
+    expect(within(fila).getByText(estado)).toBeInTheDocument();
     await user.click(boton(`Retirar el valor de ${CARRO_BAJO}`));
     await user.click(boton("Guardar"));
     await waitFor(() => expect(servidor.estado.tarifas[2026]).toEqual([]));
@@ -397,6 +426,36 @@ describe("Pestaña Tramos", () => {
     expect(servidor.contar("POST", RUTA_TRAMOS)).toBe(0);
   });
 
+  it("V-4: un nombre con un tabulador interno se rechaza antes de enviar, sin alterar lo escrito", async () => {
+    montar();
+    await abrirTramos();
+    await user.click(boton("Nuevo tramo"));
+    await rellenar({ "Código": "X", "Desde (cc)": "1", "Hasta (cc)": "2" });
+    fireEvent.change(enModal().getByLabelText(/^Nombre/), { target: { value: "Uno\tdos" } });
+    await enviar();
+    expect(enModal().getByLabelText(/^Nombre/)).toHaveAccessibleDescription(NOMBRE_INVALIDO);
+    expect(enModal().getByLabelText(/^Nombre/)).toHaveValue("Uno\tdos");
+    expect(servidor.contar("POST", RUTA_TRAMOS)).toBe(0);
+  });
+
+  it("V-6: el campo con error se lleva a la vista con su etiqueta y su mensaje", async () => {
+    const llevar = vi.fn();
+    Element.prototype.scrollIntoView = llevar;
+    try {
+      montar();
+      await abrirTramos();
+      await user.click(boton("Nuevo tramo"));
+      await rellenar({ "Código": "X", Nombre: "X", "Desde (cc)": "1" });
+      await enviar();
+      const hasta = enModal().getByLabelText(/^Hasta/);
+      expect(hasta).toHaveFocus();
+      expect(llevar.mock.contexts).toContain(hasta.parentElement);
+      expect(llevar).toHaveBeenCalledWith({ block: "nearest" });
+    } finally {
+      delete (Element.prototype as Partial<Element>).scrollIntoView;
+    }
+  });
+
   it.each(["1.200", "1,5", "-1", "12cc", "123456"])("A-17: el límite %s se rechaza sin alterar lo escrito", async (escrito) => {
     montar();
     await abrirTramos();
@@ -517,7 +576,7 @@ describe("Pestaña Tramos", () => {
   it.each([
     [422, "codigo_invalido", "Usa solo mayúsculas, números y guion bajo, máximo 40."],
     [422, "nombre_obligatorio", "Escribe el nombre."],
-    [422, "nombre_invalido", "El nombre admite máximo 80 caracteres."],
+    [422, "nombre_invalido", NOMBRE_INVALIDO],
     [422, "rango_invalido", "Debe ser igual o mayor que Desde."],
     [401, "actor_requerido", ACTOR],
     [401, "", "Tu sesión expiró. Vuelve a iniciar sesión."],
@@ -656,6 +715,23 @@ describe("Pestaña Tramos", () => {
     await waitFor(() => expect(screen.queryByText(/No se pudieron recargar/)).not.toBeInTheDocument());
     expect(campo(CARRO_ALTO)).toHaveValue("6");
     expect(document.body).not.toHaveFocus();
+  });
+
+  it("§5.6: si la relectura falla con Tarifas aún vacía, también avisa y deja reintentar", async () => {
+    servidor.estado.tramos = [];
+    servidor.estado.tarifas = {};
+    montar();
+    await user.click(await screen.findByRole("button", { name: "Ir a Tramos" }));
+    servidor.fijas.set(`GET ${rutaTarifas()}`, () => json(500));
+    await user.click(await screen.findByRole("button", { name: "Nuevo tramo" }));
+    await rellenar({ "Código": "UNO", Nombre: "Uno", "Desde (cc)": "0", "Hasta (cc)": "3" });
+    await enviar();
+    await waitFor(() => expect(servidor.contar("GET", rutaTarifas())).toBe(2));
+    await user.click(pestana(/^Tarifas/));
+    expect(await screen.findByText("No se pudieron recargar los valores. Inténtalo de nuevo.")).toBeInTheDocument();
+    servidor.fijas.clear();
+    await user.click(boton("Reintentar"));
+    expect(await esperarCampo("CARRO · Carro, Uno")).toHaveValue("");
   });
 
   it("los años solo se piden una vez al cambiar de pestaña", async () => {

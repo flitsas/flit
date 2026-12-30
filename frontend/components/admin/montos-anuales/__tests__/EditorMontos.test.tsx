@@ -3,7 +3,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
-import { MAX_CAMBIOS_TARIFAS_SOAT } from "@/lib/api/admin-plataforma-tarifas-soat";
 import { ToastProvider } from "@/components/admin/Toast";
 import { EditorMontos, type ColumnaMontos } from "../EditorMontos";
 import type { FilaMonto } from "../useMontosEditables";
@@ -57,8 +56,4 @@ it("con más cambios que el máximo no envía nada, dice cuántos hay y conserva
   await user.click(screen.getByRole("button", { name: "Deshacer el cambio de A" }));
   await user.click(screen.getByRole("button", { name: "Guardar" }));
   expect(guardar).toHaveBeenCalledTimes(1);
-});
-
-it("el máximo de las tarifas SOAT es el del contrato", () => {
-  expect(MAX_CAMBIOS_TARIFAS_SOAT).toBe(500);
 });

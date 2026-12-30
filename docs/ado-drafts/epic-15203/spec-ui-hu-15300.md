@@ -68,7 +68,7 @@ SectionTabs «Secciones de tarifas SOAT»
 |---|---|
 | `h2` | `Tarifas` |
 | Ayuda | `Prima de renovación en pesos. Si una clase no usa un tramo, déjalo vacío.` |
-| Selector | `Año tarifario`, con el año en la URL (`?year=`), como el tarifario del organismo |
+| Selector | `Año tarifario`, con el año en la URL (`?year=`). La URL solo decide el año al entrar; si después lo pierde, el año y lo escrito siguen y la URL lo recupera |
 | Leyenda | `Vacío: la renovación sale No disponible. El valor mínimo es 1.` |
 | Éxito | `Tarifas SOAT guardadas.` |
 
@@ -192,6 +192,7 @@ Tamaño `md`. Títulos `Nuevo tramo` y `Editar tramo`; botones `Cancelar` y `Gua
 | Código no válido o `codigo_invalido` | `Usa solo mayúsculas, números y guion bajo, máximo 40.` |
 | Nombre vacío o `nombre_obligatorio` | `Escribe el nombre.` |
 | Nombre largo | `El nombre admite máximo 80 caracteres.` |
+| Nombre con tabulador, salto de línea u otro carácter de control, o `nombre_invalido` | `Usa máximo 80 caracteres, sin tabulaciones ni saltos de línea.` |
 | Desde vacío | `Escribe desde qué cilindraje aplica.` |
 | Hasta vacío sin la casilla | `Escribe hasta qué cilindraje aplica o marca Sin tope.` |
 | Límite no entero o fuera de rango | `Escribe un número entero de 0 a 99.999, sin puntos ni comas.` |
