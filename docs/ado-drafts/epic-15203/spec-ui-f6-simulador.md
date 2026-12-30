@@ -135,7 +135,7 @@ El último texto va bajo el vendedor en Traspaso y bajo el propietario en las de
 | **Vacío** | `Aún no hay simulación.` y `Completa los datos y pulsa Simular.` |
 | **Simulando / Error / Lleno** | §6, §8 y abajo |
 
-**Lleno:** título `Resultado de la simulación`; línea `{tipo} · {gestora} · {fecha y hora}`; nota `Simulación. No crea trámite ni guarda la cotización.`; y `CotizacionResultado` con `contexto="simulacion"` y `nivelTitulo=3`. Muestra comparendos por fuente con cantidad y valor, sin números ni botón para verlos. No hay línea de conciliación ni `Recotizar`. Si llega `warning`, se lee tal cual.
+**Lleno:** título `Resultado de la simulación`; línea `{tipo} · {gestora} · {fecha y hora}`; nota `Simulación. No crea trámite ni guarda la cotización.`; y `CotizacionResultado` con `contexto="simulacion"` y `nivelTitulo=3`. Muestra comparendos por fuente con cantidad y valor, sin números ni botón para verlos. Fuera de Traspaso, la fuente `buyer` se llama `Propietario`, como en el formulario; el rótulo es el del trámite simulado aunque después se elija otro. No hay línea de conciliación ni `Recotizar`. Si llega `warning`, se lee tal cual.
 
 ---
 

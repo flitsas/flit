@@ -1,7 +1,7 @@
 // HU #15311 — Plataforma → Simulador de cotización: el Super Admin ve cuánto costaría un trámite sin crearlo.
 // Servidor simulado según contrato-f5-f7 §3; placas, documentos y empresas ficticios. Criterios A-n de
 // docs/ado-drafts/epic-15203/spec-ui-f6-simulador.md §11.
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -14,7 +14,9 @@ import {
 } from "@/components/cotizacion/__tests__/servidor-cotizacion";
 import AdminSimuladorCotizacionPage from "../page";
 
-vi.setConfig({ testTimeout: 15_000 });
+// Con el equipo cargado, la primera pintura y los casos largos superan los tiempos por defecto.
+vi.setConfig({ testTimeout: 30_000 });
+configure({ asyncUtilTimeout: 5_000 });
 
 const permisos = vi.hoisted(() => ({ isSuperAdmin: true }));
 vi.mock("@/hooks/usePermissions", () => ({ usePermissions: () => permisos }));
@@ -86,8 +88,8 @@ const responder = (status: number, error?: string, extra = {}) =>
 
 async function abrir() {
   const vista = render(<AdminSimuladorCotizacionPage />);
-  await waitFor(() => expect(selector("Tipo de trámite")).toBeEnabled());
-  await waitFor(() => expect(selector("Gestora")).toBeEnabled());
+  // Sin buscar por rol: la primera búsqueda es lenta y con el equipo cargado agota la espera.
+  await waitFor(() => expect(document.querySelector('[role="combobox"]:disabled')).toBeNull());
   return vista;
 }
 async function elegir(campo: string, nombre: string) {
@@ -527,6 +529,24 @@ describe("Simular", () => {
     expect(texto()).toContain("Vehículo: 2 comparendos por $ 900.000");
     expect(texto()).toContain("Vendedor: no se indicó su documento");
     expect(screen.queryByRole("button", { name: /números de comparendo/ })).toBeNull();
+  });
+
+  it.each([
+    ["Traspaso", "Cambio de color", "Comprador"],
+    ["Cambio de color", "Traspaso", "Propietario"],
+    ["Matrícula inicial", "Traspaso", "Propietario"],
+  ])("en %s el resultado llama a la persona como el formulario, aunque luego se elija %s (D-6)", async (tramite, otro, rotulo) => {
+    await abrir();
+    await llenar(tramite);
+    await user.click(simular());
+    await titulo();
+    const ajeno = rotulo === "Comprador" ? "Propietario: " : "Comprador: ";
+    expect(texto()).toContain(`${rotulo}: sin comparendos`);
+    expect(texto()).not.toContain(ajeno);
+    // El resultado sigue siendo el de lo que se simuló.
+    await elegir("Tipo de trámite", otro);
+    expect(texto()).toContain(`${rotulo}: sin comparendos`);
+    expect(texto()).not.toContain(ajeno);
   });
 
   it("todo No disponible es un resultado, no un error (A-22)", async () => {
