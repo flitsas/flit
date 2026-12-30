@@ -18662,7 +18662,11 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/QuoteSimulation" }
-        "400": { description: JSON mal formado o un id que no es un uuid., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+        "400":
+          description: >
+            JSON mal formado, un id que no es un uuid o un número que no se puede representar. `error` es un texto
+            general, no un código, y no repite lo recibido.
+          content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } }
         "401": { description: Sin sesión (sin cuerpo) o actor_requerido (el token no identifica a la persona)., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
         "403": { description: No es Super Admin. Se responde antes de validar y de mirar si el simulador está encendido. }
         "409": { description: cotizacion_en_curso (este usuario ya simula esta placa)., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
