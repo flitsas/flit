@@ -129,7 +129,7 @@ public sealed class SimularCotizacionHandlerTests : ISimulacionCotizacionCatalog
     }
 
     public static TheoryData<string> Escenarios() =>
-        ["base", "multas", "multa repetida sin número", "vendedor jurídico", "sin avalúo", "sin venta", "SOAT vigente", "sin clase", "comparendos caídos", "comparendos inhabilitados", "de prueba"];
+        ["base", "multas", "multa repetida sin número", "vendedor jurídico", "sin avalúo", "sin venta", "SOAT vigente", "sin clase", "comparendos caídos", "comparendos inhabilitados", "de prueba", "vendedor declarado", "otros"];
 
     [Theory]
     [MemberData(nameof(Escenarios))]
@@ -141,6 +141,13 @@ public sealed class SimularCotizacionHandlerTests : ISimulacionCotizacionCatalog
         tramite.Tramite.Actors = [Actor("comprador", "CC", "20000"), Actor("vendedor", tipoVendedor, "10000")];
         tramite.Tramite.FieldValues = [EscenarioCotizacion.Campo("plate", "ABC123")];
         tramite.Tramite.Commercial = new ProcedureInstanceCommercial { ValorVenta = venta };
+        if (escenario == "otros")
+        {
+            _familia = ProcedureFamily.Otros;
+            tramite.Tramite.ProcedureType = ProcedureTypeFixture.Blindaje;
+            tramite.Tramite.Actors = [Actor("comprador", "CC", "20000")];
+        }
+
         tramite.Guardadas.Releido = tramite.Tramite;
         _tipo = new(CotizacionDobles.Tipo, "Traspaso", ProcedureFamily.Traspaso, Activo: true);
         foreach (var dobles in new[] { tramite.Dobles, _d })
@@ -148,7 +155,9 @@ public sealed class SimularCotizacionHandlerTests : ISimulacionCotizacionCatalog
 
         var (cotizada, error, _) = await tramite.CotizarAsync();
         error.Should().BeNull();
-        var simulada = await SimuladaAsync(Pedido(venta: venta, comprador: Doc("20000"), vendedor: Doc("10000", tipoVendedor)));
+        var simulada = await SimuladaAsync(Pedido(
+            venta: venta, natural: escenario == "vendedor declarado" ? true : null, comprador: Doc("20000"),
+            vendedor: escenario == "otros" ? null : Doc("10000", tipoVendedor)));
 
         var esperado = JsonSerializer.SerializeToNode(cotizada, Web)!.AsObject();
         foreach (var campo in NoSonDeLaSimulacion)
@@ -342,6 +351,34 @@ public sealed class SimularCotizacionHandlerTests : ISimulacionCotizacionCatalog
     }
 
     // ── Validación, en el orden del contrato ────────────────────────────────────────────────────
+
+    [Fact]
+    public async Task VariosErroresALaVez_SeInformaElPrimeroDelContrato()
+    {
+        _familia = ProcedureFamily.Otros;
+        _tipo = _tipo! with { Activo = false };
+        _compania = _compania! with { Gestiona = false };
+        var (malo, nit, bueno) = (Doc("x"), Doc("900123456", "NIT"), Doc("20000"));
+        var vin = JsonSerializer.SerializeToElement("1HGCM82633A004352");
+        var (otroTipo, otraCompania) = (Guid.NewGuid(), Guid.NewGuid());
+
+        // Cada paso corrige solo el error que se acaba de informar.
+        await DebeRechazarSinConsultarAsync(Pedido("A", -1, true, malo, malo, otroTipo, otraCompania, vin), "simulacion_requiere_placa");
+        await DebeRechazarSinConsultarAsync(Pedido("A", -1, true, malo, malo, otroTipo, otraCompania), "placa_invalida");
+        await DebeRechazarSinConsultarAsync(Pedido("ABC123", -1, true, malo, malo, otroTipo, otraCompania), "tipo_no_encontrado");
+        await DebeRechazarSinConsultarAsync(Pedido("ABC123", -1, true, malo, malo, null, otraCompania), "tipo_inactivo");
+        _tipo = _tipo with { Activo = true };
+        await DebeRechazarSinConsultarAsync(Pedido("ABC123", -1, true, malo, malo, null, otraCompania), "compania_no_encontrada");
+        await DebeRechazarSinConsultarAsync(Pedido("ABC123", -1, true, malo, malo), "compania_no_aplica");
+        _compania = _compania with { Gestiona = true };
+        await DebeRechazarSinConsultarAsync(Pedido("ABC123", -1, true, malo, malo), "documento_invalido", "buyerDocument");
+        await DebeRechazarSinConsultarAsync(Pedido("ABC123", -1, true, bueno, malo), "documento_invalido", "sellerDocument");
+        await DebeRechazarSinConsultarAsync(Pedido("ABC123", -1, true, bueno, nit), "vendedor_no_aplica");
+        _familia = ProcedureFamily.Traspaso;
+        await DebeRechazarSinConsultarAsync(Pedido("ABC123", -1, true, bueno, nit), "vendedor_inconsistente");
+        await DebeRechazarSinConsultarAsync(Pedido("ABC123", -1, false, bueno, nit), "monto_invalido");
+        await SimuladaAsync(Pedido("ABC123", 0, false, bueno, nit));
+    }
 
     [Fact]
     public async Task Catalogos_TipoYCompania()
