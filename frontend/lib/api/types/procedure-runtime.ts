@@ -2133,6 +2133,8 @@ export interface TenantBiometricValidation {
   provider: string;
   expired: boolean;
   rejectionReason?: string | null;
+  /** Bug #15314 — motivo de la revisión manual; la vista de listado no lo envía. */
+  rejectionReasonCode?: string | null;
   /** Fecha de registro (creación) de la validación. */
   createdAt: string;
   /** Fecha de aprobación (null si aún no se aprobó). */
@@ -2821,6 +2823,11 @@ export interface EditarPrevalidacionResult {
   validation: BiometricValidation;
   captureUrl: string | null;
   resent: boolean;
+  /**
+   * Bug #15314 — solo validación manual con enlace nuevo emitido: `true` si el correo salió. En ese caso
+   * `captureUrl` es null. `false` = no salió y el enlace anterior ya no vale.
+   */
+  enlaceManualEnviado?: boolean | null;
 }
 
 /**
@@ -2832,6 +2839,22 @@ export interface ReenviarPrevalidacionResult {
   validation: BiometricValidation;
   captureUrl: string;
   queued?: boolean;
+  /** Bug #15314 — solo validación manual (`captureUrl` viene vacío): `true` si el correo con el enlace nuevo salió. */
+  enlaceManualEnviado?: boolean | null;
+}
+
+/** Bug #15314 — parte cuyo enlace manual se reemplazó al corregir su correo desde el trámite. */
+export interface EnlaceManualActualizado {
+  rol: 'comprador' | 'vendedor' | 'locatario';
+  ordinal: number;
+  validationId: string;
+  /** `false` = el correo no salió y el enlace anterior ya no vale. */
+  enviado: boolean;
+}
+
+/** Respuesta de `PUT .../actors` (solo se consume lo aditivo del Bug #15314). */
+export interface GuardarActoresResult {
+  enlacesManuales?: EnlaceManualActualizado[] | null;
 }
 
 // ── HU-2 (N03, RF05) — historial de transiciones de estado ─────────────────
