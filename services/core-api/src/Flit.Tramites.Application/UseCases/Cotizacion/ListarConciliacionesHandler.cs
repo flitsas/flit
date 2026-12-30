@@ -10,16 +10,18 @@ public sealed class ListarConciliacionesHandler(IProcedureInstanceQuoteReconcili
     public async Task<(ReconciliationHistoryDto? Historial, string? Error)> HandleAsync(Guid tramiteId, Guid tenantId, CancellationToken ct)
     {
         var leidas = await conciliaciones.GetHistoryAsync(tramiteId, tenantId, ct).ConfigureAwait(false);
-        if (leidas is null)
-            return (null, CotizacionErrores.TramiteNoEncontrado);
+        return leidas is null ? (null, CotizacionErrores.TramiteNoEncontrado) : (Proyectar(tramiteId, leidas), null);
+    }
 
+    internal static ReconciliationHistoryDto Proyectar(Guid tramiteId, ConciliacionesDelTramite leidas)
+    {
         var motivo = MotivoDeBloqueo(leidas);
-        return (new ReconciliationHistoryDto(
+        return new ReconciliationHistoryDto(
             tramiteId,
             motivo is null,
             motivo,
             leidas.Cotizacion is { } c ? new ReconciliationQuoteDto(c.Id, c.CotizadaEn, c.OrganismoCop) : null,
-            [.. leidas.Historial.Select(r => Item(r, leidas.Cotizacion?.Id))]), null);
+            [.. leidas.Historial.Select(r => Item(r, leidas.Cotizacion?.Id))]);
     }
 
     /// <summary>En el mismo orden en que se rechaza el registro.</summary>
