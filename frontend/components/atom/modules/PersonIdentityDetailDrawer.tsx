@@ -464,6 +464,14 @@ export function PersonIdentityDetailDrawer({
   );
 }
 
+/** Bug #15279 — aprobada, ya vencida (por tiempo o por un administrador) y sin trámite. */
+export function identidadVencidaSinTramite(v: BiometricValidation): boolean {
+  if (v.status !== 'aprobado' || v.procedureInstanceId) return false;
+  return Boolean(
+    v.vencidaPorAdminAt || v.identidadVencida || (v.vigenciaHasta && Date.parse(v.vigenciaHasta) < Date.now()),
+  );
+}
+
 /**
  * «Reenviar» de la sesión más reciente. Mismo criterio que el menú de Acciones de la lista (`modoReenvio`): no
  * aplica si ya está aprobada, si es del flujo manual (tiene su propio «Regenerar enlace») ni a un trámite
@@ -478,9 +486,9 @@ function reenvioDeLaSesion(
   if (v.puedeRevalidar && v.procedureInstanceId && reenvio.canAdminReenviar) {
     return { onClick: () => reenvio.onReenviar(v), disabledReason: null, etiqueta: 'Reenviar validación' };
   }
-  // Vencida por un administrador y sin trámite: no hay reenvío sobre una aprobada; se crea una validación nueva.
-  if (v.status === 'aprobado' && v.vencidaPorAdminAt && !v.procedureInstanceId) {
-    return { onClick: () => reenvio.onReenviar(v), disabledReason: null };
+  // Vencida y sin trámite: se reenvía (por dentro nace una validación nueva con los mismos datos).
+  if (identidadVencidaSinTramite(v)) {
+    return { onClick: () => reenvio.onReenviar(v), disabledReason: null, etiqueta: 'Reenviar validación' };
   }
   if (v.provider === 'manual') return undefined;
   const modo = modoReenvio(
@@ -529,7 +537,7 @@ function SesionDeIdentidad({
   /** HU #13288 — recarga el detalle tras activar el flujo manual o regenerar el enlace. */
   onManualChanged: () => void;
   onVerEnManuales?: (validationId: string) => void;
-  /** «Enviar enlace nuevo» (solo la sesión más reciente lo recibe). */
+  /** «Reenviar validación» (solo la sesión más reciente lo recibe). */
   reenviar?: { onClick: () => void; disabledReason?: string | null; etiqueta?: string };
   /** Solo en una sesión anterior: lleva a la más reciente. */
   onVerLaMasReciente?: () => void;

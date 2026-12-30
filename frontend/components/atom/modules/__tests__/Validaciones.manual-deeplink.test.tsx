@@ -8,6 +8,7 @@ import userEvent from '@testing-library/user-event';
 
 const mocks = vi.hoisted(() => ({
   isSuperAdmin: true,
+  isAdminCompany: () => false,
   search: '',
   listTenantBiometricPersons: vi.fn(),
   listStuckIdentityValidations: vi.fn(),

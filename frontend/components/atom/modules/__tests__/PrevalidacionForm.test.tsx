@@ -41,6 +41,7 @@ vi.mock('@/lib/api/client', () => ({ getToken: () => null }));
 vi.mock('@/lib/auth/jwt', () => ({
   decodeJwtPayload: () => null,
   isSuperAdmin: () => false,
+  isAdminCompany: () => false,
   // HU #12164 — permiso `AdminTramiteReenviarValidacion`; sin token no hay permisos.
   hasPermission: () => false,
 }));

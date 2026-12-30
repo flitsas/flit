@@ -56,7 +56,7 @@ import {
   isNetworkReadOnly,
   isScopeRejection,
 } from '@/lib/tramites/network-scope';
-import { PersonIdentityDetailDrawer } from './PersonIdentityDetailDrawer';
+import { identidadVencidaSinTramite, PersonIdentityDetailDrawer } from './PersonIdentityDetailDrawer';
 import { DatosDesdeTramiteDialog } from './DatosDesdeTramiteDialog';
 import { MANUAL_ESTADO_META, admiteEdicionDeDatos, enlaceDetalleManual } from '@/lib/identity/manual-flow';
 import { FranjaEstados, type FranjaItem } from '@/components/operacion/FranjaEstados';
@@ -82,7 +82,7 @@ import {
 } from '@/lib/api/tramites-client';
 import { superadminClient, type CompanyItem } from '@/lib/api/superadmin-client';
 import { getToken } from '@/lib/api/client';
-import { decodeJwtPayload, hasPermission, isSuperAdmin } from '@/lib/auth/jwt';
+import { decodeJwtPayload, hasPermission, isAdminCompany, isSuperAdmin } from '@/lib/auth/jwt';
 import { useToast } from '@/components/admin/Toast';
 import { ADMIN_TRAMITE_PERMISSIONS } from '@/lib/tramites/admin-tramite-permissions';
 import { VencerIdentidadModal } from '@/components/operacion/VencerIdentidadModal';
@@ -435,6 +435,11 @@ function ValidacionesLista({
   const [puedeReenviarValidacionAdmin] = useState(() => {
     const payload = decodeJwtPayload(getToken());
     return isSuperAdmin(payload) || hasPermission(payload, ADMIN_TRAMITE_PERMISSIONS.reenviarValidacion);
+  });
+  // Bug #15279 — reenviar la validación propia de un mandatario: los mismos roles que en su administración.
+  const [puedeReenviarMandatario] = useState(() => {
+    const payload = decodeJwtPayload(getToken());
+    return isSuperAdmin(payload) || isAdminCompany(payload);
   });
   // D1 (plan «Actualizar estado» con Verify) — solo quien GESTIONA el módulo consulta al proveedor desde el
   // detalle de persona; con solo lectura el botón recarga. Misma regla que `RequireIdentityModuleManage`.
@@ -1032,13 +1037,30 @@ function ValidacionesLista({
 
   /** Reenvío de una prevalidación standalone: mismo registro, enlace nuevo. */
   const confirmarReenvio = async (row: TenantBiometricValidation) => {
+    // Bug #15279 — una aprobada no se reenvía por id: si venció y no es de un trámite, se crea la nueva
+    // con los mismos datos, sin volver a llenar el formulario.
+    if (row.status === 'aprobado') {
+      const creada = await tramitesClient.createPrevalidacion(
+        {
+          documentType: row.documentType,
+          documentNumber: row.documentNumber,
+          name: row.name,
+          email: row.email ?? '',
+        },
+        rowTenant(row),
+      );
+      const destino = row.email ?? '';
+      setResendResult({ email: destino, queued: creada.enqueued });
+      setLiveMessage(`Validación reenviada a ${destino}.`);
+      return;
+    }
     const result = await tramitesClient.resendPrevalidacion(row.id, rowTenant(row));
     const intentos = intentosTrasReenvio(row.id, row);
     bumpResendMeta(row.id);
     setResendResult({
       email: result.validation.email,
       queued: result.queued,
-      ...(row.provider === 'manual' ? {} : intentos),
+      ...(row.provider === 'manual' || row.esMandatario ? {} : intentos),
       enlaceManualEnviado: result.enlaceManualEnviado,
     });
     setLiveMessage(
@@ -1124,6 +1146,7 @@ function ValidacionesLista({
     referenceNumber: v.referenceNumber ?? null,
     modalidad: v.modalidad ?? null,
     partyRole: v.partyRole,
+    esMandatario: personDetail?.mandatario,
     name: v.name,
     documentType: v.documentType,
     documentNumber: v.documentNumber,
@@ -1148,10 +1171,9 @@ function ValidacionesLista({
       setAdminReenviarRow(row);
       return;
     }
-    if (v.status === 'aprobado' && v.vencidaPorAdminAt && !row.instanceId) {
-      setPersonDetail(null);
-      closeTenantScope();
-      handleNewFor(row);
+    if (identidadVencidaSinTramite(v)) {
+      setResendConfirmError(null);
+      setConfirmAction({ row, mode: 'resend' });
       return;
     }
     const modo = modoReenvio(
@@ -1463,6 +1485,7 @@ function ValidacionesLista({
             }}
             onNewFor={handleNewFor}
             canAdminReenviar={puedeReenviarValidacionAdmin}
+            canReenviarMandatario={puedeReenviarMandatario}
             onAdminReenviarClick={(row) => {
               openForTenant(row.tenantId);
               setAdminReenviarRow(row);
@@ -1608,6 +1631,11 @@ function ValidacionesLista({
                   <strong>{confirmAction.row.name}</strong> en el trámite{' '}
                   <strong>{confirmAction.row.referenceNumber ?? '—'}</strong>, con el correo registrado
                   en el trámite. La anterior queda en el historial.
+                </>
+              ) : confirmAction.row.status === 'aprobado' ? (
+                <>
+                  La identidad de <strong>{confirmAction.row.name}</strong> venció. Se enviará un enlace
+                  nuevo a <strong>{confirmAction.row.email ?? 'el correo registrado'}</strong>.
                 </>
               ) : (
                 <>
@@ -2342,6 +2370,7 @@ function PersonasTable({
   onRetryClick,
   onNewFor,
   canAdminReenviar,
+  canReenviarMandatario,
   onAdminReenviarClick,
   canVencer,
   onVencerClick,
@@ -2368,6 +2397,8 @@ function PersonasTable({
   onNewFor: (row: TenantBiometricValidation) => void;
   /** HU #12164 (AC1) — permiso `AdminTramiteReenviarValidacion`: gatea "Reenviar" en filas de trámite. */
   canAdminReenviar: boolean;
+  /** Bug #15279 — reenviar la validación propia de un mandatario. */
+  canReenviarMandatario?: boolean;
   onAdminReenviarClick: (row: TenantBiometricValidation) => void;
   /** HU #13825 — «Vencer»: solo Super Admin. */
   canVencer: boolean;
@@ -2430,6 +2461,7 @@ function PersonasTable({
       onRetryClick={onRetryClick}
       onNewFor={onNewFor}
       canAdminReenviar={canAdminReenviar}
+      canReenviarMandatario={canReenviarMandatario}
       onAdminReenviarClick={onAdminReenviarClick}
       canVencer={canVencer}
       onVencerClick={onVencerClick}
@@ -2453,6 +2485,7 @@ function ValidacionesTable({
   onRetryClick,
   onNewFor,
   canAdminReenviar,
+  canReenviarMandatario,
   onAdminReenviarClick,
   canVencer,
   onVencerClick,
@@ -2471,6 +2504,8 @@ function ValidacionesTable({
   onRetryClick: (row: TenantBiometricValidation) => void;
   onNewFor: (row: TenantBiometricValidation) => void;
   canAdminReenviar: boolean;
+  /** Bug #15279 — reenviar la validación propia de un mandatario. */
+  canReenviarMandatario?: boolean;
   onAdminReenviarClick: (row: TenantBiometricValidation) => void;
   /** HU #13825 — «Vencer»: solo Super Admin. */
   canVencer: boolean;
@@ -2545,6 +2580,7 @@ function ValidacionesTable({
               onRetryClick={onRetryClick}
               onNewFor={onNewFor}
               canAdminReenviar={canAdminReenviar}
+              canReenviarMandatario={canReenviarMandatario}
               onAdminReenviarClick={onAdminReenviarClick}
               canVencer={canVencer}
               onVencerClick={onVencerClick}
@@ -2570,6 +2606,7 @@ function ValidacionRow({
   onRetryClick,
   onNewFor,
   canAdminReenviar,
+  canReenviarMandatario,
   onAdminReenviarClick,
   canVencer,
   onVencerClick,
@@ -2588,6 +2625,8 @@ function ValidacionRow({
   onRetryClick: (row: TenantBiometricValidation) => void;
   onNewFor: (row: TenantBiometricValidation) => void;
   canAdminReenviar: boolean;
+  /** Bug #15279 — reenviar la validación propia de un mandatario. */
+  canReenviarMandatario?: boolean;
   onAdminReenviarClick: (row: TenantBiometricValidation) => void;
   /** HU #13825 — «Vencer»: solo Super Admin. */
   canVencer: boolean;
@@ -2688,7 +2727,15 @@ function ValidacionRow({
     });
   }
 
-  if (!isTramite && isApproved) {
+  if (!isTramite && isApproved && !esMandatario && vigencia?.label === 'Vencida') {
+    // Bug #15279 — vencida: se reenvía, igual que la de un trámite.
+    actionItems.push({
+      key: 'reenviar',
+      label: 'Reenviar validación',
+      icon: iconoComo("radicacion"),
+      onSelect: () => onResendClick(r),
+    });
+  } else if (!isTramite && isApproved) {
     actionItems.push({
       key: 'nueva',
       label: 'Nueva prevalidación',
@@ -2723,7 +2770,7 @@ function ValidacionRow({
         key: 'reintentar',
         // Mismo rótulo que en las prevalidaciones: para el gestor la acción es "reenviar", aunque
         // por dentro sean endpoints distintos (aquí nace una validación nueva para la parte).
-        label: 'Reenviar',
+        label: 'Reenviar validación',
         icon: sinParte ? iconoComo("reloj") : iconoComo("radicacion"),
         onSelect: () => onRetryClick(r),
         disabled: sinParte,
@@ -2744,7 +2791,7 @@ function ValidacionRow({
       // validación que sigue en curso).
       actionItems.push({
         key: 'admin-reenviar',
-        label: 'Reenviar',
+        label: 'Reenviar validación',
         icon: iconoComo("radicacion"),
         onSelect: () => onAdminReenviarClick(r),
       });
@@ -2754,7 +2801,7 @@ function ValidacionRow({
     // deshabilitada con el motivo, en vez de desaparecer sin explicación.
     actionItems.push({
       key: 'reenviar',
-      label: 'Reenviar',
+      label: 'Reenviar validación',
       icon: resendDisabledReason ? iconoComo("reloj") : iconoComo("radicacion"),
       onSelect: () => onResendClick(r),
       disabled: resendDisabledReason !== null,
@@ -2879,8 +2926,15 @@ function ValidacionRow({
   };
 
   // AC3 — fila de una hija: ni reenviar, ni editar, ni simular, ni iniciar, ni reintentar. Solo verla.
-  // La fila del mandatario tampoco: reenviar o editar su validación se hace desde la ficha del mandatario.
-  const menuItems = soloConsulta || esMandatario ? actionItems.filter((i) => i.key === 'proceso') : actionItems;
+  // La del mandatario solo suma «Reenviar validación» (Bug #15279); editar se hace desde su ficha. El tope de
+  // envíos de la prevalidación no le aplica.
+  const menuItems = soloConsulta
+    ? actionItems.filter((i) => i.key === 'proceso')
+    : esMandatario
+      ? actionItems
+          .filter((i) => i.key === 'proceso' || (i.key === 'reenviar' && canReenviarMandatario))
+          .map((i) => ({ ...i, disabled: false, disabledReason: undefined, icon: i.key === 'proceso' ? i.icon : iconoComo("radicacion") }))
+      : actionItems;
 
   const celdaCls = 'border-y px-4 py-3 align-middle';
   const celdaStyle = { borderColor: 'var(--table-row-border)' };

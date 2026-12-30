@@ -530,6 +530,27 @@ public sealed class ReenviarPrevalidacionHandler(
 {
     private readonly PrevalidacionResendService _resend = new(kyverum, providerOptions, secretProtector, events, rounds, repo);
 
+    /// <summary>
+    /// Bug #15279 — mandatario dueño de la validación, si es su validación propia (sin trámite ni persona). Su
+    /// reenvío lo hace el mismo servicio de la administración de mandatarios.
+    /// </summary>
+    public async Task<Guid?> MandatarioDeAsync(Guid tenantId, Guid validationId, CancellationToken ct = default)
+    {
+        var validation = await repo.GetBiometricByIdWithPersonAsync(validationId, tenantId, ct);
+        return validation is { ProcedureInstanceId: null } ? validation.MandateSignerId : null;
+    }
+
+    /// <summary>Respuesta del reenvío a partir de la validación que quedó enviada.</summary>
+    public async Task<ReenviarPrevalidacionResult?> ResultadoDeAsync(
+        Guid tenantId, Guid validationId, bool queued, CancellationToken ct = default)
+    {
+        var validation = await repo.GetBiometricByIdWithPersonAsync(validationId, tenantId, ct);
+        return validation is null
+            ? null
+            : new ReenviarPrevalidacionResult(
+                IniciarBiometriaHandler.ToDto(validation, DateTimeOffset.UtcNow), string.Empty, queued);
+    }
+
     public Task<(ReenviarPrevalidacionResult? Result, string? Error, int? CooldownMinutos)> HandleAsync(
         Guid tenantId,
         Guid validationId,
