@@ -220,6 +220,14 @@ describe("HU #13655 — las pestañas del organismo siguen el permiso OT de cada
     }
   });
 
+  it("HU #15295 AC2 — Tarifario es solo del SuperAdmin: ni el ot_admin ni quien consulta trámites entran por URL", () => {
+    const path = "/admin/transit-offices/x/tarifario";
+    expect(resolveRouteAccess(superAdmin, path)).toEqual({ allowed: true, moduleId: "admin-transit-offices-config" });
+    expect(resolveRouteAccess(otUser(Object.values(OT_PERMISSIONS)), path).allowed).toBe(false);
+    expect(resolveRouteAccess(otUser([], [{ code: "ot_admin" }]), path).allowed).toBe(false);
+    expect(resolveRouteAccess(claims({ permissions: ["tramites.read"] }), path).allowed).toBe(false);
+  });
+
   it("el Inicio y el listado del organismo siguen abiertos a cualquier rol OT", () => {
     expect(resolveRouteAccess(otUser([]), "/admin/transit-offices/x").allowed).toBe(true);
     expect(resolveRouteAccess(otUser([]), "/admin/transit-offices").allowed).toBe(true);

@@ -202,6 +202,61 @@ public sealed class FlitDbContext(DbContextOptions<FlitDbContext> options)
     /// <summary>Catálogo global de tipos de servicio del vehículo (sección 18 del FUR, ADR-0019).</summary>
     public DbSet<VehicleServiceType> VehicleServiceTypes => Set<VehicleServiceType>();
 
+    /// <summary>HU #15289 — clases canónicas de tarifario de compañía (<c>catalogs.vehicle_tariff_classes</c>).</summary>
+    public DbSet<VehicleTariffClass> VehicleTariffClasses => Set<VehicleTariffClass>();
+
+    /// <summary>HU #15289 — mapa clase RUNT → canónico (<c>catalogs.runt_vehicle_class_maps</c>).</summary>
+    public DbSet<RuntVehicleClassMap> RuntVehicleClassMaps => Set<RuntVehicleClassMap>();
+
+    /// <summary>HU #15289 — mapa etiqueta OT → canónico (<c>catalogs.transit_office_vehicle_class_maps</c>).</summary>
+    public DbSet<TransitOfficeVehicleClassMap> TransitOfficeVehicleClassMaps => Set<TransitOfficeVehicleClassMap>();
+
+    /// <summary>HU #15292 — cabecera de año tarifario de compañía (<c>admin.company_tariff_years</c>).</summary>
+    public DbSet<CompanyTariffYear> CompanyTariffYears => Set<CompanyTariffYear>();
+
+    /// <summary>HU #15292 — flag impuesto/semaforización por organismo × año (<c>admin.transit_office_year_settings</c>).</summary>
+    public DbSet<TransitOfficeYearSettings> TransitOfficeYearSettings => Set<TransitOfficeYearSettings>();
+
+    /// <summary>HU #15293 — códigos de trámite de plantilla OT (<c>catalogs.ot_tariff_procedure_codes</c>).</summary>
+    public DbSet<OtTariffProcedureCode> OtTariffProcedureCodes => Set<OtTariffProcedureCode>();
+
+    /// <summary>HU #15293 — lotes de importación de plantilla OT (<c>admin.transit_office_tariff_imports</c>).</summary>
+    public DbSet<TransitOfficeTariffImport> TransitOfficeTariffImports => Set<TransitOfficeTariffImport>();
+
+    /// <summary>HU #15293 — filas de plantilla de 21 columnas (<c>admin.transit_office_tariff_rows</c>).</summary>
+    public DbSet<TransitOfficeTariffRow> TransitOfficeTariffRows => Set<TransitOfficeTariffRow>();
+
+    /// <summary>HU #15316 — cobros adicionales por organismo × año (<c>admin.transit_office_additional_charges</c>).</summary>
+    public DbSet<TransitOfficeAdditionalCharge> TransitOfficeAdditionalCharges => Set<TransitOfficeAdditionalCharge>();
+
+    /// <summary>HU #15298 — tramos de cilindraje SOAT (<c>catalogs.soat_displacement_bands</c>).</summary>
+    public DbSet<Flit.Admin.Domain.Plataforma.Soat.SoatDisplacementBand> SoatDisplacementBands =>
+        Set<Flit.Admin.Domain.Plataforma.Soat.SoatDisplacementBand>();
+
+    /// <summary>HU #15298 — primas de renovación SOAT (<c>admin.soat_renewal_tariffs</c>).</summary>
+    public DbSet<Flit.Admin.Domain.Plataforma.Soat.SoatRenewalTariff> SoatRenewalTariffs =>
+        Set<Flit.Admin.Domain.Plataforma.Soat.SoatRenewalTariff>();
+
+    /// <summary>HU #15297 — servicio FLIT por compañía (<c>admin.company_flit_service_tariffs</c>).</summary>
+    public DbSet<Flit.Admin.Domain.Plataforma.FlitService.CompanyFlitServiceTariff> CompanyFlitServiceTariffs =>
+        Set<Flit.Admin.Domain.Plataforma.FlitService.CompanyFlitServiceTariff>();
+
+    /// <summary>HU #15304 — cotizaciones del trámite (<c>tramites.procedure_instance_quotes</c>).</summary>
+    public DbSet<ProcedureInstanceQuote> ProcedureInstanceQuotes =>
+        Set<ProcedureInstanceQuote>();
+
+    /// <summary>HU #15304 — rubros de la cotización (<c>tramites.procedure_instance_quote_lines</c>).</summary>
+    public DbSet<ProcedureInstanceQuoteLine> ProcedureInstanceQuoteLines =>
+        Set<ProcedureInstanceQuoteLine>();
+
+    /// <summary>HU #15304 — comparendos de la cotización (<c>tramites.procedure_instance_quote_fines</c>).</summary>
+    public DbSet<ProcedureInstanceQuoteFine> ProcedureInstanceQuoteFines =>
+        Set<ProcedureInstanceQuoteFine>();
+
+    /// <summary>HU #15312 — conciliaciones con la factura del organismo (<c>tramites.procedure_instance_quote_reconciliations</c>).</summary>
+    public DbSet<ProcedureInstanceQuoteReconciliation> ProcedureInstanceQuoteReconciliations =>
+        Set<ProcedureInstanceQuoteReconciliation>();
+
     /// <summary>
     /// Catálogo global de causales de rechazo (SuperAdmin). Sustituye al motivo escrito a mano
     /// como dato agregable del reporte de motivos.

@@ -41,6 +41,15 @@ export interface SearchableSelectProps {
   noResultsLabel?: string;
   className?: string;
   id?: string;
+  /** Campo con error de validación: expone `aria-invalid` y pinta el borde de error. Omitida = como siempre. */
+  invalid?: boolean;
+  /** Ids del texto de ayuda o de error del campo (`aria-describedby`). */
+  describedBy?: string;
+  /**
+   * `false`: recibir el foco no abre la lista; se abre con clic, flecha abajo o al escribir. Para los formularios que
+   * llevan el foco al campo con error: la lista abierta taparía el mensaje. Omitida = se abre, como siempre.
+   */
+  abrirAlEnfocar?: boolean;
 }
 
 /** Normaliza para comparar sin tildes ni mayúsculas: "Bogotá" encuentra a "bogota". */
@@ -63,6 +72,9 @@ export function SearchableSelect({
   noResultsLabel = "Sin coincidencias",
   className = "",
   id,
+  invalid,
+  describedBy,
+  abrirAlEnfocar = true,
 }: SearchableSelectProps) {
   const generatedId = useId();
   const baseId = id ?? `ss-${generatedId}`;
@@ -201,6 +213,8 @@ export function SearchableSelect({
           aria-expanded={open}
           aria-controls={listId}
           aria-autocomplete="list"
+          aria-invalid={invalid}
+          aria-describedby={describedBy}
           aria-activedescendant={open ? activeId : undefined}
           autoComplete="off"
           disabled={disabled}
@@ -210,12 +224,13 @@ export function SearchableSelect({
             setQuery(e.target.value);
             if (!open) setOpen(true);
           }}
-          onFocus={abrir}
+          // Con la lista cerrada, el texto seleccionado permite buscar escribiendo encima de la opción elegida.
+          onFocus={abrirAlEnfocar ? abrir : (e) => e.currentTarget.select()}
           // También al hacer clic: tras elegir una opción el foco se queda en el input, así que sin
           // esto un segundo clic no reabría la lista (el `focus` ya no vuelve a dispararse).
           onClick={abrir}
           onKeyDown={alTeclear}
-          className="h-10 w-full rounded-xl border border-input bg-[var(--surface-sunken)] pl-9 pr-14 text-base font-medium sm:text-xs text-flit-primary focus:border-flit-brand focus:bg-card focus-visible:outline-2 focus-visible:outline-[var(--di-action)] disabled:opacity-60 dark:text-foreground"
+          className={`h-10 w-full rounded-xl border ${invalid ? "border-[color:var(--badge-danger-fg)]" : "border-input"} bg-[var(--surface-sunken)] pl-9 pr-14 text-base font-medium sm:text-xs text-flit-primary focus:border-flit-brand focus:bg-card focus-visible:outline-2 focus-visible:outline-[var(--di-action)] disabled:opacity-60 dark:text-foreground`}
         />
 
         <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-0.5">

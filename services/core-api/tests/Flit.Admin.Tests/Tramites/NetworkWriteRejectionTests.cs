@@ -94,6 +94,7 @@ public sealed class NetworkWriteRejectionTests : IClassFixture<NetworkWriteRejec
         ("POST", "/api/v1/tramites/instances/{id}/fur"),
         ("POST", "/api/v1/tramites/instances/{id}/consolidado"),
         ("PUT", "/api/v1/tramites/instances/{id}/commercial"),
+        ("POST", "/api/v1/tramites/instances/{id}/quote"), // HU #15304 y #15305
         ("POST", "/api/v1/tramites/instances/{id}/biometric"),
         ("POST", "/api/v1/tramites/instances/{id}/biometric/simulate"),
         ("POST", "/api/v1/tramites/instances/{id}/biometric/{any}/reconcile"),
@@ -136,6 +137,7 @@ public sealed class NetworkWriteRejectionTests : IClassFixture<NetworkWriteRejec
         ("POST", "/api/v1/admin/tramites/{id}/documentos"),
         // Forzar matrícula (Épica #14898): el endpoint responde 403 FORZAR_MATRICULA_SOLO_SUPERADMIN a quien no es SuperAdmin.
         ("POST", "/api/v1/tramites/instances/{id}/forzar-matricula"),
+        ("POST", "/api/v1/tramites/instances/{id}/quote/reconciliations"), // HU #15312
     ];
 
     public static TheoryData<string, string> SuperAdminRoutes()

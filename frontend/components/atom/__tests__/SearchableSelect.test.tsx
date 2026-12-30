@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import { SearchableSelect } from '@/components/atom/SearchableSelect';
@@ -161,5 +161,52 @@ describe('SearchableSelect', () => {
 
     await user.click(screen.getByRole('combobox', { name: 'Compañía' }));
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  // HU #15291 · CR-11: props opcionales para formularios con validación.
+  it('al recibir el foco se abre, salvo con abrirAlEnfocar en false (HU #15311)', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderizar();
+    await user.tab();
+    expect(screen.getByRole('combobox', { name: 'Compañía' })).toHaveFocus();
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    unmount();
+
+    renderizar({ abrirAlEnfocar: false });
+    const input = screen.getByRole('combobox', { name: 'Compañía' });
+    act(() => input.focus());
+    expect(input).toHaveFocus();
+    expect(input).toHaveValue('Mi compañía');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    // Escribir reemplaza la opción elegida; no se agrega a su nombre.
+    await user.keyboard('medell');
+    expect(screen.getByRole('option', { name: /Medellín/ })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(input);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+  });
+
+  it('expone aria-invalid y aria-describedby solo cuando se le pasan', () => {
+    const { rerender } = renderizar();
+    const input = screen.getByRole('combobox', { name: 'Compañía' });
+    expect(input).not.toHaveAttribute('aria-invalid');
+    expect(input).not.toHaveAttribute('aria-describedby');
+    const clasesBase = input.className;
+
+    rerender(
+      <>
+        <SearchableSelect label="Compañía" options={OPCIONES} value="" onChange={onChange} invalid describedBy="err" />
+        <p id="err">Elige una compañía.</p>
+      </>,
+    );
+    const conError = screen.getByRole('combobox', { name: 'Compañía' });
+    expect(conError).toHaveAttribute('aria-invalid', 'true');
+    expect(conError).toHaveAccessibleDescription('Elige una compañía.');
+    expect(clasesBase).toContain('border-input');
+    expect(conError.className).not.toContain('border-input');
   });
 });

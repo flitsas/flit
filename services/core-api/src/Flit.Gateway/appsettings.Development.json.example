@@ -13,6 +13,11 @@
           "core-api-1": { "Address": "http://localhost:4003/" }
         }
       },
+      "core-api-cotizacion-cluster": {
+        "Destinations": {
+          "core-api-1": { "Address": "http://localhost:4003/" }
+        }
+      },
       "core-identity-cluster": {
         "Destinations": {
           "a-core-identity": { "Address": "http://localhost:4025/" },
