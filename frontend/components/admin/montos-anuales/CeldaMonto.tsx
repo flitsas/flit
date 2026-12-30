@@ -53,12 +53,20 @@ export function CeldaMonto({
   const estado = describirEstado(fila, texto, cambiada && Boolean(borrador?.choque), minimo);
   // El botón pulsado desaparece: el foco pasa al control que ocupa su lugar.
   const [foco, setFoco] = useState<{ destino: Destino } | null>(null);
+  // Los errores que marca `Guardar` los resume la barra: solo se anuncia el de un campo que se dejó o donde se pegó.
+  const [anunciar, setAnunciar] = useState(false);
   useEffect(() => {
     if (foco) document.getElementById(foco.destino === "campo" ? id : `${id}-${foco.destino}`)?.focus();
   }, [foco, id]);
 
   return (
-    <div className="flex w-full min-w-[180px] flex-col items-start gap-1 text-left" onBlur={onSalir}>
+    <div
+      className="flex w-full min-w-[180px] flex-col items-start gap-1 text-left"
+      onBlur={() => {
+        setAnunciar(true);
+        onSalir();
+      }}
+    >
       {fila.editable ? (
         <div className="w-full">
           <CampoPesos
@@ -67,7 +75,11 @@ export function CeldaMonto({
             etiquetaOculta
             valor={texto}
             onChange={onEscribir}
-            onError={onError}
+            onError={(mensaje) => {
+              setAnunciar(true);
+              onError(mensaje);
+            }}
+            anunciarError={anunciar}
             ayuda={error ? undefined : estado}
             error={error}
             soloLectura={bloqueada}

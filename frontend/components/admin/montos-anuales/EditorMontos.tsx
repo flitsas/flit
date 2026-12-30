@@ -146,7 +146,10 @@ export function EditorMontos<D, F extends FilaMonto>({
   }, [visible]);
 
   useEffect(() => {
-    if (foco) document.getElementById(foco.id)?.focus();
+    const el = foco && document.getElementById(foco.id);
+    el?.focus();
+    // `focus` solo asegura el campo: su mensaje también debe verse.
+    el?.closest("td")?.scrollIntoView?.({ block: "nearest" });
   }, [foco]);
 
   const { error: errorLectura, leido } = lectura;
@@ -323,104 +326,115 @@ export function EditorMontos<D, F extends FilaMonto>({
 
   const sinFilas = datos !== null && filas.length === 0 ? vacio(datos) : null;
 
+  // Si al releer desaparecen todas las filas, el control que tenía el foco se va con la tabla.
+  const huboFilasRef = useRef(false);
+  const enfocarTituloRef = useRef(onEnfocarTitulo);
+  useEffect(() => {
+    enfocarTituloRef.current = onEnfocarTitulo;
+  });
+  const hayFilas = filas.length > 0;
+  useEffect(() => {
+    if (!hayFilas && huboFilasRef.current && visibleRef.current && document.activeElement === document.body) {
+      enfocarTituloRef.current();
+    }
+    huboFilasRef.current = hayFilas;
+  }, [hayFilas]);
+
+  const reintentar = () => {
+    lectura.recargar();
+    onEnfocarTitulo();
+  };
+
   return (
-    <UiStateBoundary
-      status={sinFilas ? "empty" : lectura.status}
-      emptyMessage={sinFilas?.mensaje}
-      emptyCta={sinFilas?.accion}
-      errorMessage={avisoLectura?.texto}
-      onRetry={
-        avisoLectura?.sinReintento
-          ? undefined
-          : () => {
-              lectura.recargar();
-              onEnfocarTitulo();
-            }
-      }
-    >
-      {datos !== null && (
-        <>
-          {errorLectura !== null && !lectura.falloPedido && (
-            <InlineAlert
-              tone="error"
-              action={
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    lectura.recargar();
-                    onEnfocarTitulo();
-                  }}
-                >
-                  Reintentar
-                </Button>
-              }
-            >
-              {FALLO_RECARGA}
-            </InlineAlert>
-          )}
-          <p className={HINT_CLS}>{textos.leyenda}</p>
-          <BarraCambios
-            recuento={{
-              total: estado.cambios.length,
-              retirados: estado.cambios.filter((c) => c.retira).length,
-              fueraDeVista: cambiadas.size - enPagina.filter((f) => cambiadas.has(f.clave)).length,
-            }}
-            escribiendo={montos.escribiendo}
-            guardando={guardando}
-            recargando={lectura.recargando}
-            debeRecargar={avisoGuardado?.tipo === "servidor" && avisoGuardado.recargar === true}
-            aviso={avisoDeBarra()}
-            idPrincipal={idPrincipal}
-            onGuardar={() => void guardar()}
-            onRecargar={() => lectura.recargar(true)}
-            onDescartar={() => setDescartando(true)}
-            onIrSiguiente={corregir}
-          />
-          {aviso(datos, filas)}
-          {filtros.hayFiltros && (
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm font-medium text-[color:var(--di-text-primary)]">
-              <p aria-live="polite" aria-atomic="true">
-                {`Se muestran ${filtradas.length} de ${filas.length}.`}
-              </p>
-              <Button size="sm" variant="secondary" onClick={limpiarFiltros}>
-                Limpiar filtros
-              </Button>
-            </div>
-          )}
-          {/* La barra fija no debe tapar el control que recibe el foco: su alto máximo es media pantalla en el celular. */}
-          <div className="max-lg:[&_td_:is(input,button)]:scroll-mt-[50dvh] lg:[&_td_:is(input,button)]:scroll-mt-48">
-            <DataTable
-              columns={columnasTabla}
-              rows={enPagina}
-              getRowKey={(f) => f.clave}
-              minWidth={minWidth}
-              ariaLabel={textos.ariaLabel}
-              emptyContent={
-                // La celda mide lo que la tabla: el aviso se queda en la parte visible al desplazarla.
-                <div className="lg:sticky lg:left-0 lg:w-fit">
-                  <TablaFiltrosVacio onLimpiar={limpiarFiltros} />
-                </div>
-              }
-              pagination={{
-                page: pg.page,
-                pageSize: pg.pageSize,
-                totalCount: filtradas.length,
-                onPageChange: pg.setPage,
-                onPageSizeChange: pg.setPageSize,
-              }}
-            />
-          </div>
-          {descartando && (
-            <SalirSinGuardarModal
-              motivo={{ tipo: "descartar" }}
-              cambios={estado.cambios.length}
-              onSeguir={() => setDescartando(false)}
-              onDescartar={descartar}
-            />
-          )}
-        </>
+    <>
+      {/* Fuera de la tabla: también se ven cuando la relectura la deja sin filas o falla estando vacía. */}
+      {sinFilas && montos.conciliacion && (
+        <InlineAlert tone="info">{describirConciliacion(montos.conciliacion)}</InlineAlert>
       )}
-    </UiStateBoundary>
+      {datos !== null && errorLectura !== null && !lectura.falloPedido && (
+        <InlineAlert
+          tone="error"
+          action={
+            <Button variant="ghost" size="sm" onClick={reintentar}>
+              Reintentar
+            </Button>
+          }
+        >
+          {FALLO_RECARGA}
+        </InlineAlert>
+      )}
+      <UiStateBoundary
+        status={sinFilas ? "empty" : lectura.status}
+        emptyMessage={sinFilas?.mensaje}
+        emptyCta={sinFilas?.accion}
+        errorMessage={avisoLectura?.texto}
+        onRetry={avisoLectura?.sinReintento ? undefined : reintentar}
+      >
+        {datos !== null && (
+          <>
+            <p className={HINT_CLS}>{textos.leyenda}</p>
+            <BarraCambios
+              recuento={{
+                total: estado.cambios.length,
+                retirados: estado.cambios.filter((c) => c.retira).length,
+                fueraDeVista: cambiadas.size - enPagina.filter((f) => cambiadas.has(f.clave)).length,
+              }}
+              escribiendo={montos.escribiendo}
+              guardando={guardando}
+              recargando={lectura.recargando}
+              debeRecargar={avisoGuardado?.tipo === "servidor" && avisoGuardado.recargar === true}
+              aviso={avisoDeBarra()}
+              idPrincipal={idPrincipal}
+              onGuardar={() => void guardar()}
+              onRecargar={() => lectura.recargar(true)}
+              onDescartar={() => setDescartando(true)}
+              onIrSiguiente={corregir}
+            />
+            {aviso(datos, filas)}
+            {/* La barra fija no debe tapar el control que recibe el foco: su alto máximo es media pantalla en el celular. */}
+            <div className="flex min-w-0 flex-col gap-4 max-lg:[&_:is(input,button,select)]:scroll-mt-[50dvh] lg:[&_:is(input,button,select)]:scroll-mt-48">
+              {filtros.hayFiltros && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm font-medium text-[color:var(--di-text-primary)]">
+                  <p aria-live="polite" aria-atomic="true">
+                    {`Se muestran ${filtradas.length} de ${filas.length}.`}
+                  </p>
+                  <Button size="sm" variant="secondary" onClick={limpiarFiltros}>
+                    Limpiar filtros
+                  </Button>
+                </div>
+              )}
+              <DataTable
+                columns={columnasTabla}
+                rows={enPagina}
+                getRowKey={(f) => f.clave}
+                minWidth={minWidth}
+                ariaLabel={textos.ariaLabel}
+                emptyContent={
+                  // La celda mide lo que la tabla: el aviso se queda en la parte visible al desplazarla.
+                  <div className="lg:sticky lg:left-0 lg:w-fit">
+                    <TablaFiltrosVacio onLimpiar={limpiarFiltros} />
+                  </div>
+                }
+                pagination={{
+                  page: pg.page,
+                  pageSize: pg.pageSize,
+                  totalCount: filtradas.length,
+                  onPageChange: pg.setPage,
+                  onPageSizeChange: pg.setPageSize,
+                }}
+              />
+            </div>
+            {descartando && (
+              <SalirSinGuardarModal
+                motivo={{ tipo: "descartar" }}
+                cambios={estado.cambios.length}
+                onSeguir={() => setDescartando(false)}
+                onDescartar={descartar}
+              />
+            )}
+          </>
+        )}
+      </UiStateBoundary>
+    </>
   );
 }

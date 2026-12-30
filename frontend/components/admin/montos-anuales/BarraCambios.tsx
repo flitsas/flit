@@ -76,23 +76,22 @@ export function BarraCambios({
     <div
       role="group"
       aria-label="Cambios sin guardar"
-      className="sticky top-0 z-20 flex max-h-[50dvh] flex-col gap-3 overflow-y-auto rounded-[14px] border border-border bg-card px-4 py-3 shadow-[var(--shadow-card)]"
+      className="sticky top-0 z-20 flex max-h-[50dvh] flex-col gap-3 rounded-[14px] border border-border bg-card px-4 py-3 shadow-[var(--shadow-card)]"
     >
       {visto.aviso && (
-        <InlineAlert
-          tone={visto.aviso.tono}
-          action={
-            visto.aviso.irSiguiente && (
-              <Button variant="ghost" size="sm" onMouseDown={SIN_MOVER_FOCO} onClick={onIrSiguiente}>
+        // Solo se desplaza el aviso: los botones quedan siempre a la vista.
+        <div className="min-h-0 overflow-y-auto">
+          <InlineAlert tone={visto.aviso.tono}>
+            <p>{[visto.aviso.texto, visto.aviso.nota].filter(Boolean).join(" ")}</p>
+            {visto.aviso.irSiguiente && (
+              <Button variant="ghost" size="sm" className="mt-1 -ml-3" onMouseDown={SIN_MOVER_FOCO} onClick={onIrSiguiente}>
                 Ir al siguiente
               </Button>
-            )
-          }
-        >
-          <p>{[visto.aviso.texto, visto.aviso.nota].filter(Boolean).join(" ")}</p>
-        </InlineAlert>
+            )}
+          </InlineAlert>
+        </div>
       )}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex shrink-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p id={idEstado} role="status" className="text-sm font-medium text-[color:var(--di-text-primary)]">
           {visto.estado}
         </p>

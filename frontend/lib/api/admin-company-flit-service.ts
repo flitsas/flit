@@ -36,6 +36,9 @@ export function leerServicioFlit(tenantId: string, year: number, signal?: AbortS
   return solicitar<FlitServiceTariffYear>("GET", ruta(tenantId, year), { signal });
 }
 
+/** Máximo de elementos que acepta un guardado. */
+export const MAX_CAMBIOS_SERVICIO_FLIT = 200;
+
 /** Guarda solo lo que cambia. Es todo o nada: un elemento inválido rechaza el resto. */
 export function guardarServicioFlit(
   tenantId: string,
