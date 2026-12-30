@@ -1,5 +1,5 @@
 // HU #15319 — crear, editar y retirar filas del tarifario, contra un servidor simulado (spec Parte A).
-// `OtTarifarioEdicion.test.tsx` cubre el servidor de hoy, que solo permite corregir el TOTAL.
+// Incluye la corrección del TOTAL de la HU #15296, que ahora se hace en «Editar fila».
 // Uso de ejemplo: <ToastProvider><OtTarifarioSection transitOfficeId="ot-1" /></ToastProvider>
 import { configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -30,7 +30,6 @@ const aLaVista = vi.fn();
 
 beforeEach(() => {
   servidor = crearServidor();
-  servidor.estado.opciones = OPCIONES;
   servidor.estado.filas[2026] = [importada()];
   user = userEvent.setup({ applyAccept: false, delay: null, pointerEventsCheck: 0 });
   sessionStorage.clear();
@@ -140,47 +139,6 @@ describe("A.2 — columna Origen", () => {
     await filtrarOpcion("Origen", "Manual");
     expect((await tabla()).tBodies[0].rows).toHaveLength(1);
     expect((await celdas())[0]).toBe("B");
-  });
-});
-
-describe("con el servidor de hoy, sin las rutas de filas", () => {
-  it("no ofrece crear ni retirar, no monta Origen y el lápiz corrige el TOTAL como antes", async () => {
-    servidor.estado.opciones = null;
-    servidor.estado.filas[2026] = [fila()];
-    montar();
-    await editar();
-    expect(screen.getByRole("dialog", { name: "Editar TOTAL" })).toBeInTheDocument();
-    await escribir("TOTAL (pesos)", "200000");
-    await pulsar("Guardar");
-    expect(await screen.findByText("TOTAL actualizado.")).toBeInTheDocument();
-    expect(cuerpos("PATCH")).toEqual([{ totalCop: 200000, rowVersion: 1 }]);
-    expect(screen.queryByRole("button", { name: "Nueva fila" })).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/^Retirar /)).not.toBeInTheDocument();
-    expect(screen.queryByText("Origen")).not.toBeInTheDocument();
-  });
-
-  it("un 403 al corregir el TOTAL se lee en el modal y la pestaña pasa a acceso denegado al cerrarlo", async () => {
-    servidor.estado.opciones = null;
-    servidor.estado.filas[2026] = [fila()];
-    servidor.fijas.set(`PATCH ${F1}`, () => json(403));
-    montar();
-    await editar();
-    await escribir("TOTAL (pesos)", "200000");
-    await pulsar("Guardar");
-    expect(await dialogo().findByRole("alert")).toHaveTextContent(SIN_PERMISO);
-    await pulsar("Cancelar");
-    await sinDialogo();
-    expect(screen.getByText(SIN_PERMISO)).toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
-  });
-
-  it("un año sin filas solo ofrece subir el Excel", async () => {
-    servidor.estado.opciones = null;
-    servidor.estado.filas[2026] = [];
-    montar();
-    expect(await screen.findByRole("button", { name: "Subir Excel" })).toBeInTheDocument();
-    await waitFor(() => expect(servidor.contar("GET", RUTA_OPCIONES)).toBe(1));
-    expect(screen.queryByRole("button", { name: "Nueva fila" })).not.toBeInTheDocument();
   });
 });
 
@@ -310,6 +268,30 @@ describe("AC1 — editar", () => {
     expect(cuerpos("PATCH")).toHaveLength(0);
   });
 
+  it.each([
+    ["Traspaso", "Matrícula inicial"],
+    // Escrito a mano: se conserva.
+    ["Traspaso especial", "Traspaso especial"],
+    ["", null],
+  ])("T-1: al cambiar el código, TRÁMITE «%s» se envía como «%s»", async (antes, despues) => {
+    montar();
+    await editar();
+    await escribir("TRÁMITE", antes);
+    await elegir("CÓDIGO TRÁMITE", "MATRICULA · Matrícula inicial");
+    expect(campo("TRÁMITE")).toHaveValue(despues ?? "");
+    await pulsar("Guardar");
+    await sinDialogo();
+    expect(cuerpos("PUT")[0]).toMatchObject({ templateProcedureCode: "MATRICULA", procedureName: despues });
+  });
+
+  it("T-1: con un código anterior inactivo no se sabe su nombre de catálogo y el texto se conserva", async () => {
+    servidor.estado.filas[2026] = [importada({ templateProcedureCode: "VIEJO", procedureName: "Trámite viejo" })];
+    montar();
+    await editar("VIEJO · Fila base · CARRO");
+    await elegir("CÓDIGO TRÁMITE", "TRASPASO · Traspaso");
+    expect(campo("TRÁMITE")).toHaveValue("Trámite viejo");
+  });
+
   it("A-2: una fila manual sigue siendo Manual", async () => {
     servidor.estado.filas[2026] = [importada({ origin: "manual" })];
     montar();
@@ -338,7 +320,10 @@ describe("AC1 — editar", () => {
     await editar();
     await escribir("TOTAL (pesos)", "155.000,00");
     enviarSinSalir();
-    expect(await dialogo().findByRole("alert")).toHaveTextContent("No hay cambios por guardar.");
+    const aviso = await dialogo().findByText("No hay cambios por guardar.");
+    // No es un fallo: se informa sin interrumpir.
+    expect(aviso.closest("[role]")).toHaveAttribute("role", "status");
+    expect(dialogo().queryByRole("alert")).not.toBeInTheDocument();
     expect(cuerpos("PUT")).toHaveLength(0);
   });
 
@@ -362,6 +347,10 @@ describe("AC1 — editar", () => {
     await editar();
     expect(campo("TIPO EN FLIT")).toHaveValue("TRASPASO_X · No reconocido");
     expect((await opcionesDe("TIPO EN FLIT")).at(-1)).toBe("TRASPASO_X · No reconocido");
+    expect(campo("TIPO EN FLIT")).toHaveAccessibleDescription("FLIT no reconoce este tipo. La fila no se usa al cotizar.");
+    await escribir("VARIANTE", "Bloque 2");
+    expect(campo("TIPO EN FLIT")).toHaveAccessibleDescription("Las filas con variante usan siempre VARIANTE.");
+    await escribir("VARIANTE", "");
     await escribir("PÁGINA", "9");
     await pulsar("Guardar");
     await sinDialogo();
@@ -384,6 +373,146 @@ describe("AC1 — editar", () => {
     await pulsar("Guardar");
     await sinDialogo();
     expect(cuerpos("PUT")[0]).toMatchObject({ templateProcedureCode: "TRASPASO", vehicleTariffClassId: "c1" });
+  });
+});
+
+describe("HU #15296 — corregir el TOTAL dentro de «Editar fila»", () => {
+  const TOTAL = "TOTAL (pesos)";
+  const doce = (over: Partial<OtTariffRow> = {}) =>
+    Array.from({ length: 12 }, (_, i) => importada({ id: `f${i + 1}`, templateProcedureCode: `COD${i + 1}`, ...over }));
+
+  it.each([[null, ""], [0, "0"], [279000, "279.000"]])("A-9: un TOTAL %s abre el campo con «%s»", async (totalCop, valor) => {
+    servidor.estado.filas[2026] = [importada({ totalCop })];
+    montar();
+    await editar();
+    expect(campo(TOTAL)).toHaveValue(valor);
+    expect(campo(TOTAL)).toHaveAttribute("inputmode", "numeric");
+  });
+
+  it("U-1: con el foco se ve lo escrito; al salir agrupa miles, y al volver se puede editar", async () => {
+    montar();
+    await editar();
+    await escribir(TOTAL, "$ 1234567,00");
+    expect(campo(TOTAL)).toHaveValue("$ 1234567,00");
+    await user.tab();
+    expect(campo(TOTAL)).toHaveValue("1.234.567");
+    await user.click(campo(TOTAL));
+    expect(campo(TOTAL)).toHaveValue("1234567");
+  });
+
+  it("U-1: Enter sin salir del campo envía el importe interpretado", async () => {
+    montar();
+    await editar();
+    await escribir(TOTAL, "279.000,00");
+    enviarSinSalir();
+    await sinDialogo();
+    expect(cuerpos("PUT")).toEqual([{ ...F1_COMPLETA, totalCop: 279000, rowVersion: 1 }]);
+  });
+
+  it("U-1: pegar varias celdas se rechaza sin tocar el campo; una celda con su salto final se admite", async () => {
+    montar();
+    await editar();
+    for (const pegado of ["279.000\n155.000", "279.000\t155.000", "279.000\r\n155.000"]) {
+      await escribir(TOTAL, "7");
+      await user.paste(pegado);
+      expect(campo(TOTAL)).toHaveValue("7");
+      expect(campo(TOTAL)).toHaveAccessibleDescription(/No se reconoce el valor\./);
+    }
+    await user.clear(campo(TOTAL));
+    await user.paste("279.000\r\n");
+    expect(campo(TOTAL)).toBeValid();
+    await pulsar("Guardar");
+    await sinDialogo();
+    expect(cuerpos("PUT")[0]).toMatchObject({ totalCop: 279000 });
+  });
+
+  it("A-10, A-13: de 0 a un valor pinta la respuesta y conserva filtros, página y foco", async () => {
+    servidor.estado.filas[2026] = doce({ totalCop: 0, controlStatus: "TOTAL EN CERO", isQuotable: false });
+    servidor.fijas.set(`PUT ${FILAS}/f12`, () =>
+      json(200, importada({ id: "f12", templateProcedureCode: "COD12", totalCop: 279000, controlStatus: "REVISAR", rowVersion: 2 })),
+    );
+    servidor.estado.opciones = {
+      ...OPCIONES,
+      procedureCodes: [...OPCIONES.procedureCodes, { code: "COD12", name: "Doce" }],
+    };
+    montar();
+    await tabla();
+    await filtrarOpcion("CLASE", "CARRO");
+    await user.click(screen.getAllByLabelText("Página siguiente")[0]);
+    await editar("COD12 · Fila base · CARRO");
+    await escribir(TOTAL, "279000");
+    await pulsar("Guardar");
+    await sinDialogo();
+    expect(await screen.findByText("Fila actualizada. La fila ya se puede usar al cotizar.")).toBeInTheDocument();
+    const guardada = await celdas(1);
+    expect(["A", "Q", "S"].map((l) => guardada[columna(l)])).toEqual(["COD12", "$ 279.000", "REVISAR"]);
+    expect(screen.getByText("Se muestran 12 de 12.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Editar COD12 · Fila base · CARRO")).toHaveFocus();
+    expect(servidor.contar("GET", rutaTarifas(2026))).toBe(1);
+  });
+
+  it.each([
+    ["500", () => json(500), "No se pudo guardar la fila. Inténtalo de nuevo."],
+    ["row_version_obligatorio", () => json(422, { error: "row_version_obligatorio" }), "No se pudo guardar la fila. Inténtalo de nuevo."],
+    ["red", () => Promise.reject(new TypeError("Failed to fetch")), "No se pudo guardar la fila. Inténtalo de nuevo."],
+    ["403", () => json(403), SIN_PERMISO],
+  ])("A-17: un fallo %s se explica, conserva lo escrito y se puede reintentar", async (_, respuesta, texto) => {
+    servidor.fijas.set(`PUT ${F1}`, respuesta);
+    montar();
+    await editar();
+    await escribir(TOTAL, "279000");
+    await pulsar("Guardar");
+    expect(await dialogo().findByRole("alert")).toHaveTextContent(texto);
+    expect(campo(TOTAL)).toHaveValue("279.000");
+    servidor.fijas.clear();
+    await pulsar("Guardar");
+    await sinDialogo();
+    expect((await celdas())[columna("Q")]).toBe("$ 279.000");
+    expect(servidor.contar("GET", rutaTarifas(2026))).toBe(1);
+  });
+
+  it("A-14: una fila sin tipo activo avisa que no se usa al cotizar; una base con TOTAL en cero, no", async () => {
+    servidor.estado.filas[2026] = [
+      importada({ flitTypeRaw: "SIN TIPO ACTIVO", procedureTypeId: null, totalCop: 0, isQuotable: false }),
+      importada({ id: "f2", templateProcedureCode: "MATRICULA", totalCop: 0, isQuotable: false }),
+    ];
+    montar();
+    await editar("MATRICULA · Fila base · CARRO");
+    expect(dialogo().queryByText(/no se usa al cotizar/)).not.toBeInTheDocument();
+    await pulsar("Cancelar");
+    await sinDialogo();
+    await editar();
+    expect(dialogo().getByRole("group", { name: "Total y control" })).toHaveTextContent("Puedes corregir el TOTAL, pero esta fila no se usa al cotizar.");
+    await escribir(TOTAL, "5000");
+    await pulsar("Guardar");
+    expect(await screen.findByText("Fila actualizada.")).toBeInTheDocument();
+  });
+
+  it("A-18: con isQuotable del servidor, manda ese valor", async () => {
+    servidor.estado.filas[2026] = [importada({ totalCop: 0, isQuotable: false })];
+    servidor.fijas.set(`PUT ${F1}`, () => json(200, importada({ totalCop: 5000, rowVersion: 2, isQuotable: false })));
+    montar();
+    await editar();
+    await escribir(TOTAL, "5000");
+    await pulsar("Guardar");
+    expect(await screen.findByText("Fila actualizada.")).toBeInTheDocument();
+  });
+
+  it("si la fila guardada deja de cumplir el filtro, desaparece, el aviso lo dice y el foco pasa al título", async () => {
+    servidor.estado.filas[2026] = [
+      importada({ totalCop: 0, controlStatus: "TOTAL EN CERO" }),
+      importada({ id: "f2", templateProcedureCode: "OTRA", totalCop: 0, controlStatus: "TOTAL EN CERO" }),
+    ];
+    montar();
+    await tabla();
+    await filtrarOpcion("CONTROL", "TOTAL EN CERO");
+    await editar();
+    await escribir(TOTAL, "155000");
+    await pulsar("Guardar");
+    await sinDialogo();
+    expect(await screen.findByText(/^Fila actualizada\..*Los filtros activos la ocultan\.$/)).toBeInTheDocument();
+    expect((await celdas())[0]).toBe("OTRA");
+    expect(screen.getByRole("heading", { name: "Filas del tarifario" })).toHaveFocus();
   });
 });
 
@@ -415,6 +544,13 @@ describe("AC4 — datos inválidos y fallos", () => {
     expect(dialogo().getByRole("alert")).toHaveTextContent(mensaje);
     expect(campo(nombre)).toHaveValue(texto);
     expect(campo(nombre)).toHaveFocus();
+    // Al corregir, el error se va; al salir con el mismo texto malo, vuelve.
+    await user.type(campo(nombre), "x");
+    expect(campo(nombre)).toBeValid();
+    await user.keyboard("{Backspace}");
+    await user.tab();
+    expect(campo(nombre)).toBeInvalid();
+    expect(campo(nombre)).toHaveValue(texto);
     expect(cuerpos("PUT")).toHaveLength(0);
   });
 
@@ -448,8 +584,12 @@ describe("AC4 — datos inválidos y fallos", () => {
     expect(aviso.closest("form")).not.toBeNull();
     expect(campo(nombre).getAttribute("aria-describedby")).toContain(aviso.id);
     expect(campo("OBSERVACIÓN")).toHaveValue("mía");
-    if (nombre.startsWith("TOTAL")) expect(campo(nombre)).toHaveFocus();
-    else expect(aLaVista.mock.contexts[0]).toBe(aviso);
+    if (nombre.startsWith("TOTAL")) {
+      expect(campo(nombre)).toHaveFocus();
+      // T-2: el error va debajo del campo; se desplaza hasta verlos juntos.
+      expect(aLaVista).toHaveBeenCalledWith({ block: "nearest" });
+      expect(aLaVista.mock.contexts[0]).toBe(campo(nombre).parentElement);
+    } else expect(aLaVista.mock.contexts[0]).toBe(aviso);
   });
 
   it.each([
@@ -518,6 +658,8 @@ describe("AC4 — datos inválidos y fallos", () => {
     await nueva();
     await diligenciar();
     await user.dblClick(dialogo().getByRole("button", { name: "Crear fila" }));
+    expect(dialogo().getByRole("button", { name: "Crear fila" })).toHaveAttribute("aria-busy", "true");
+    expect(campo("TOTAL (pesos)")).toHaveAttribute("readonly");
     await user.keyboard("{Escape}");
     expect(document.querySelector('[role="dialog"]')).not.toBeNull();
     expect(cuerpos("POST")).toHaveLength(1);
@@ -563,6 +705,21 @@ describe("salir con cambios", () => {
     expect(screen.getByLabelText(`Editar ${NOMBRE}`)).toHaveFocus();
   });
 
+  it("T-7: al seguir editando solo se desplaza si el foco estaba en un campo", async () => {
+    montar();
+    await editar();
+    await escribir("OBSERVACIÓN", "algo");
+    const enfocar = vi.spyOn(HTMLElement.prototype, "focus");
+    await user.keyboard("{Escape}");
+    await pulsar("Seguir editando");
+    expect(enfocar).toHaveBeenLastCalledWith({ preventScroll: false });
+    await pulsar("Cancelar");
+    await pulsar("Seguir editando");
+    expect(enfocar).toHaveBeenLastCalledWith({ preventScroll: true });
+    expect(dialogo().getByText("Los campos con * son obligatorios.")).toHaveFocus();
+    enfocar.mockRestore();
+  });
+
   it("Escape con una lista abierta cierra la lista, no el modal", async () => {
     montar();
     await nueva();
@@ -588,8 +745,8 @@ describe("opciones del formulario", () => {
     expect(cuerpos("PUT")).toHaveLength(0);
   });
 
-  it("si fallan se reintenta sin perder lo escrito", async () => {
-    servidor.fijas.set(`GET ${RUTA_OPCIONES}`, () => json(500));
+  it.each([500, 404])("CR-2: si fallan con %i se reintenta sin perder lo escrito", async (estado) => {
+    servidor.fijas.set(`GET ${RUTA_OPCIONES}`, () => json(estado));
     montar();
     await editar();
     await escribir("OBSERVACIÓN", "algo");
@@ -599,6 +756,29 @@ describe("opciones del formulario", () => {
     await pulsar("Reintentar");
     await waitFor(() => expect(dialogo().getByRole("button", { name: "Guardar" })).toBeEnabled());
     expect(campo("OBSERVACIÓN")).toHaveValue("algo");
+  });
+
+  it("T-5: la lista vacía explica por qué lo está", async () => {
+    let soltar: (r: Response) => void = () => undefined;
+    servidor.fijas.set(`GET ${RUTA_OPCIONES}`, () => new Promise<Response>((r) => (soltar = r)));
+    montar();
+    await user.click(await screen.findByRole("button", { name: "Nueva fila" }));
+    const lista = async () => {
+      await user.click(campo("CLASE"));
+      const texto = dialogo().getByRole("listbox").textContent;
+      await user.keyboard("{Escape}");
+      return texto;
+    };
+    expect(await lista()).toBe("Cargando opciones…");
+    soltar(json(500));
+    await dialogo().findByRole("alert");
+    expect(await lista()).toBe("No se pudieron cargar las opciones.");
+    servidor.fijas.clear();
+    await pulsar("Reintentar");
+    await waitFor(() => expect(dialogo().getByRole("button", { name: "Crear fila" })).toBeEnabled());
+    await user.click(campo("CLASE"));
+    await user.keyboard("zzz");
+    expect(dialogo().getByRole("listbox")).toHaveTextContent("Sin coincidencias");
   });
 
   it.each([["procedureCodes"], ["vehicleClasses"]])("sin %s activos lo explica y no deja guardar", async (lista) => {
@@ -706,6 +886,68 @@ describe("AC3, A.6 — vista previa y filas hechas a mano", () => {
     expect(await screen.findByRole("button", { name: "Confirmar carga" })).toBeEnabled();
   };
 
+  const cierres: [string, () => Promise<void>][] = [
+    ["Cancelar", () => pulsar("Cancelar")],
+    ["Escape", () => user.keyboard("{Escape}")],
+    ["la X", () => pulsar("Cerrar")],
+  ];
+  const bloqueada = () => within(screen.getByRole("region", { name: "Vista previa" })).queryByText(VIEJA) !== null;
+  const relee = async () => {
+    await sinDialogo();
+    await waitFor(() => expect(servidor.contar("GET", rutaTarifas(2026))).toBe(2));
+    expect(screen.getByRole("heading", { name: "Filas del tarifario" })).toHaveFocus();
+  };
+
+  it.each([
+    [409, "conflicto_concurrencia", cierres[0], true],
+    [409, "conflicto_concurrencia", cierres[1], true],
+    [404, "fila_no_encontrada", cierres[2], true],
+    [409, "grano_duplicado", cierres[0], false],
+    [409, "tipo_flit_duplicado", cierres[1], false],
+  ] as const)("CR-3: tras un %i %s al editar, cerrar (caso %#) vuelve a leer las filas", async (estado, error, [, cerrarCon], bloquea) => {
+    await abrirPreview();
+    servidor.fijas.set(`PUT ${F1}`, () => json(estado, { error }));
+    await editar();
+    await escribir("PÁGINA", "9");
+    await pulsar("Guardar");
+    await dialogo().findByRole("alert");
+    await cerrarCon();
+    // Con un duplicado aún se puede corregir: salir pide confirmarlo.
+    if (!bloquea) await pulsar("Descartar cambios");
+    await relee();
+    expect(bloqueada()).toBe(bloquea);
+  });
+
+  it.each([
+    [409, "conflicto_concurrencia"], [404, "fila_no_encontrada"],
+  ])("CR-3: tras un %i %s al retirar, Cancelar también vuelve a leer y bloquea la vista previa", async (estado, error) => {
+    await abrirPreview();
+    servidor.fijas.set(`DELETE ${F1}`, () => json(estado, { error }));
+    await retirar();
+    await pulsar("Retirar fila");
+    await dialogo().findByRole("alert");
+    await pulsar("Cancelar");
+    await relee();
+    expect(bloqueada()).toBe(true);
+  });
+
+  it("CR-3: si tras un conflicto al crear el reintento se guarda, también se leen las filas ajenas", async () => {
+    servidor.fijas.set(`POST ${FILAS}`, () => {
+      servidor.estado.filas[2026].push(importada({ id: "x", templateProcedureCode: "AJENA" }));
+      return json(409, { error: "conflicto_concurrencia" });
+    });
+    montar();
+    await nueva();
+    await diligenciar();
+    await pulsar("Crear fila");
+    await dialogo().findByRole("alert");
+    servidor.fijas.clear();
+    await pulsar("Crear fila");
+    await relee();
+    expect((await celdas(1))[0]).toBe("AJENA");
+    expect((await celdas(2))[0]).toBe("MATRICULA");
+  });
+
   it.each([
     ["crear", async () => { await nueva(); await diligenciar(); await pulsar("Crear fila"); }],
     ["editar", async () => { await editar(); await escribir("PÁGINA", "9"); await pulsar("Guardar"); }],
@@ -737,7 +979,9 @@ describe("AC3, A.6 — vista previa y filas hechas a mano", () => {
       [NOMBRE, "Manual", "Cambia", "TOTAL", "$ 0", "$ 155.000"],
       ["OTRA · X · MOTO", "Importada y editada", "Se retira", "—", "—", "—"],
     ]);
+    expect(screen.getByText("Este archivo cambia 1 y retira 1 registros creados o editados a mano. Si confirmas, manda el archivo.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Confirmar carga" }));
+    expect(dialogo().getByText("El archivo reemplaza todo el tarifario vigente de 2026, también los valores corregidos a mano.")).toBeInTheDocument();
     expect(dialogo().getByText(/Incluye 1 cambio y 1 retiro de registros hechos a mano\./)).toBeInTheDocument();
   });
 });

@@ -166,8 +166,7 @@ export function crearServidor() {
     cobra: {} as Record<number, boolean>,
     cobros: {} as Record<number, OtAdditionalCharge[]>,
     clases: CLASES,
-    /** `null`: el servidor de hoy, sin las rutas de #15317. */
-    opciones: null as OpcionesTarifario | null,
+    opciones: OPCIONES,
   };
   /** Respuesta fija por «MÉTODO ruta»; gana sobre el comportamiento normal. */
   const fijas = new Map<string, () => Response | Promise<Response>>();
@@ -230,55 +229,40 @@ export function crearServidor() {
       estado.cobra[anio] = chargesTaxOrSemaforizacion;
       return json(200, { id: "s1", transitOfficeId: OT, year: anio, chargesTaxOrSemaforizacion });
     }
-    const correccion = /\/tariffs\/(\d+)\/rows\/([^/]+)$/.exec(url.pathname);
-    if (metodo === "PATCH" && correccion) {
-      const filas = estado.filas[Number(correccion[1])] ?? [];
-      const i = filas.findIndex((f) => f.id === correccion[2]);
-      const { totalCop, rowVersion } = JSON.parse(String(init.body)) as { totalCop: number; rowVersion: number };
-      if (i < 0) return json(404, { error: "fila_no_encontrada" });
-      if (filas[i].rowVersion !== rowVersion) return json(409, { error: "conflicto_concurrencia" });
-      const controlStatus = totalCop === 0 ? "TOTAL EN CERO" : "SIN DESGLOSE";
-      filas[i] = { ...filas[i], totalCop, controlStatus, rowVersion: rowVersion + 1 };
-      return json(200, filas[i]);
-    }
-    if (estado.opciones) {
-      if (metodo === "GET" && url.pathname === RUTA_OPCIONES) return json(200, estado.opciones);
-      const deFila = /\/tariffs\/(\d+)\/rows(?:\/([^/]+))?$/.exec(url.pathname);
-      if (deFila) {
-        const year = Number(deFila[1]);
-        const filas = (estado.filas[year] ??= []);
-        const enviada = init.body ? (JSON.parse(String(init.body)) as DatosFila & { rowVersion: number }) : null;
-        const i = filas.findIndex((f) => f.id === deFila[2]);
-        if (metodo !== "POST") {
-          const version = metodo === "DELETE" ? Number(url.searchParams.get("rowVersion")) : enviada?.rowVersion;
-          if (i < 0) return json(404, { error: "fila_no_encontrada" });
-          if (filas[i].rowVersion !== version) return json(409, { error: "conflicto_concurrencia" });
-        }
-        if (metodo === "DELETE") {
-          filas.splice(i, 1);
-          return new Response(null, { status: 204 });
-        }
-        if (enviada) {
-          const guardada = calcularFila(
-            enviada,
-            metodo === "POST"
-              ? { id: `n${filas.length + 100}`, year, rowVersion: 1, origin: "manual" }
-              : { id: filas[i].id, year, rowVersion: enviada.rowVersion + 1, origin: filas[i].origin === "manual" ? "manual" : "import_edited" },
-          );
-          const repetida = filas.some(
-            (f) =>
-              f.id !== guardada.id && f.templateProcedureCode === guardada.templateProcedureCode &&
-              f.variant === guardada.variant && f.vehicleTariffClassId === guardada.vehicleTariffClassId,
-          );
-          if (repetida) return json(409, { error: "grano_duplicado" });
-          if (metodo === "POST") filas.push(guardada);
-          else filas[i] = guardada;
-          return json(metodo === "POST" ? 201 : 200, guardada);
-        }
+    if (metodo === "GET" && url.pathname === RUTA_OPCIONES) return json(200, estado.opciones);
+    const deFila = /\/tariffs\/(\d+)\/rows(?:\/([^/]+))?$/.exec(url.pathname);
+    if (deFila) {
+      const year = Number(deFila[1]);
+      const filas = (estado.filas[year] ??= []);
+      const enviada = init.body ? (JSON.parse(String(init.body)) as DatosFila & { rowVersion: number }) : null;
+      const i = filas.findIndex((f) => f.id === deFila[2]);
+      if (metodo !== "POST") {
+        const version = metodo === "DELETE" ? Number(url.searchParams.get("rowVersion")) : enviada?.rowVersion;
+        if (i < 0) return json(404, { error: "fila_no_encontrada" });
+        if (filas[i].rowVersion !== version) return json(409, { error: "conflicto_concurrencia" });
+      }
+      if (metodo === "DELETE") {
+        filas.splice(i, 1);
+        return new Response(null, { status: 204 });
+      }
+      if (enviada) {
+        const guardada = calcularFila(
+          enviada,
+          metodo === "POST"
+            ? { id: `n${filas.length + 100}`, year, rowVersion: 1, origin: "manual" }
+            : { id: filas[i].id, year, rowVersion: enviada.rowVersion + 1, origin: filas[i].origin === "manual" ? "manual" : "import_edited" },
+        );
+        const repetida = filas.some(
+          (f) =>
+            f.id !== guardada.id && f.templateProcedureCode === guardada.templateProcedureCode &&
+            f.variant === guardada.variant && f.vehicleTariffClassId === guardada.vehicleTariffClassId,
+        );
+        if (repetida) return json(409, { error: "grano_duplicado" });
+        if (metodo === "POST") filas.push(guardada);
+        else filas[i] = guardada;
+        return json(metodo === "POST" ? 201 : 200, guardada);
       }
     }
-    // Sin cuerpo, como una ruta que el servidor no publica.
-    if (url.pathname === RUTA_OPCIONES) return json(404);
     return json(404, { error: "sin_simular" });
   });
 

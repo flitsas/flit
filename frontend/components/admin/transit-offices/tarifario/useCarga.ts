@@ -5,8 +5,6 @@ import { esSinPermiso } from "@/lib/api/admin-ot-tarifario";
 interface Carga<T> {
   status: "loading" | "error" | "ready";
   datos: T | null;
-  /** Último fallo; se conserva mientras se reintenta. */
-  error: unknown;
 }
 
 /** Lectura cancelable de un bloque. Al recargar conserva los datos anteriores en `datos`. */
@@ -15,18 +13,18 @@ export function useCarga<T>(
   /** El servidor negó el permiso (403). Debe ser estable. */
   onSinAcceso?: () => void,
 ) {
-  const [estado, setEstado] = useState<Carga<T>>({ status: "loading", datos: null, error: null });
+  const [estado, setEstado] = useState<Carga<T>>({ status: "loading", datos: null });
   const [intento, setIntento] = useState(0);
 
   useEffect(() => {
     const control = new AbortController();
     pedir(control.signal).then(
       (datos) => {
-        if (!control.signal.aborted) setEstado({ status: "ready", datos, error: null });
+        if (!control.signal.aborted) setEstado({ status: "ready", datos });
       },
       (err: unknown) => {
         if (control.signal.aborted || esAborto(err)) return;
-        setEstado((e) => ({ ...e, status: "error", error: err }));
+        setEstado((e) => ({ ...e, status: "error" }));
         if (esSinPermiso(err)) onSinAcceso?.();
       },
     );
@@ -37,7 +35,7 @@ export function useCarga<T>(
     setEstado((e) => ({ ...e, status: "loading" }));
     setIntento((n) => n + 1);
   }, []);
-  const reemplazar = useCallback((datos: T) => setEstado({ status: "ready", datos, error: null }), []);
+  const reemplazar = useCallback((datos: T) => setEstado({ status: "ready", datos }), []);
   /** Cambia una parte de lo leído sin tocar el estado de la lectura. */
   const actualizar = useCallback(
     (cambiar: (datos: T) => T) => setEstado((e) => (e.datos === null ? e : { ...e, datos: cambiar(e.datos) })),
