@@ -16,4 +16,15 @@ public static class OtTariffText
             return clean;
         return clean[..(char.IsHighSurrogate(clean[max - 1]) ? max - 1 : max)];
     }
+
+    /// <summary>Sin U+0000 ni espacios en los extremos.</summary>
+    public static string Clean(string? value) =>
+        (value ?? string.Empty).Replace("\0", string.Empty, StringComparison.Ordinal).Trim();
+
+    /// <summary>
+    /// Como <see cref="Clean"/>, y con cualquier espacio en blanco repetido reducido a uno: dos textos que
+    /// se ven iguales no deben contar como cobros distintos.
+    /// </summary>
+    public static string SingleSpaced(string? value) =>
+        string.Join(' ', Clean(value).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }

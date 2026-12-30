@@ -55,16 +55,27 @@ public sealed class OtTariffRowItem
 
     public string? Observation { get; init; }
 
+    /// <summary><see cref="OtTariffOrigins"/>.</summary>
+    public string Origin { get; init; } = OtTariffOrigins.Import;
+
+    /// <summary>El tipo FLIT guardado existe y está activo.</summary>
+    public bool ProcedureTypeIsActive { get; init; }
+
+    /// <summary>TIPO EN FLIT es un tipo activo, SIN TIPO ACTIVO o VARIANTE.</summary>
+    public bool FlitTypeRecognized { get; init; }
+
+    public DateTimeOffset? UpdatedAt { get; init; }
+
     public long RowVersion { get; init; }
+
+    /// <summary>Lo mismo que exige <see cref="IOtTariffQuoteLookup"/>: fila base, tipo activo y TOTAL mayor que cero.</summary>
+    public bool IsQuotable => Variant.Length == 0 && ProcedureTypeIsActive && TotalCop > 0;
 }
 
-public sealed class OtTariffYearRows
-{
-    public Guid TransitOfficeId { get; init; }
+public sealed record OtTariffOption(Guid Id, string Code, string Name);
 
-    public short Year { get; init; }
-
-    public bool ChargesTaxOrSemaforizacion { get; init; }
-
-    public IReadOnlyList<OtTariffRowItem> Items { get; init; } = [];
-}
+/// <summary>Valores activos con los que se puede armar una fila a mano.</summary>
+public sealed record OtTariffRowOptions(
+    IReadOnlyList<OtTariffOption> ProcedureCodes,
+    IReadOnlyList<OtTariffOption> VehicleClasses,
+    IReadOnlyList<OtTariffOption> ProcedureTypes);

@@ -4,6 +4,11 @@ namespace Flit.Admin.Domain.Plataforma.OtTariff;
 public static class OtTariffTemplateCatalog
 {
     public const string SheetName = "Tarifas";
+    public const string OrganismSheetName = "Organismo";
+    public const string ChargesSheetName = "Cobros adicionales";
+    public const string ServicesSheetName = "Otros servicios";
+    public const string SingleSheet = "single_sheet";
+    public const string Workbook = "workbook";
     public const string Subtitle = "Valores en pesos. NO APLICA suma cero.";
     public const string EmptyTitle = "Tarifas {OT} {año} (código {codigo_ot})";
     public const string SpreadsheetMimetype =
@@ -34,6 +39,12 @@ public static class OtTariffTemplateCatalog
     /// <summary>Tope de celdas rechazadas que se informan por archivo.</summary>
     public const int MaxCellIssues = 50;
 
+    /// <summary>Tope de cambios sobre registros manuales que se listan; el conteo es siempre el total (SP-19).</summary>
+    public const int MaxManualChanges = 200;
+
+    /// <summary>Tope de valores distintos no reconocidos que se guardan por lote (C-2).</summary>
+    public const int MaxUnrecognizedTypes = 50;
+
     public static readonly IReadOnlyList<string> Headers =
     [
         "CÓDIGO TRÁMITE *",
@@ -61,14 +72,4 @@ public static class OtTariffTemplateCatalog
 
     /// <summary>Letra de Excel de una de las 21 columnas (0 = A).</summary>
     public static string ColumnLetter(int column) => ((char)('A' + column)).ToString();
-
-    public const string ControlOk = "OK";
-
-    public static readonly IReadOnlySet<string> ControlStatuses = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "OK",
-        "SIN DESGLOSE",
-        "TOTAL EN CERO",
-        "FALTA TOTAL",
-    };
 }

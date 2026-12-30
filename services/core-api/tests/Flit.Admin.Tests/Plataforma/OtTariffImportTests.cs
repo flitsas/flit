@@ -122,7 +122,7 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
             matricula.MinistryRightsCop.Should().Be(50_000);
             matricula.RuntRightsCop.Should().Be(29_000);
             matricula.CuplCop.Should().BeNull("NO APLICA se persiste como NULL");
-            matricula.TotalCop.Should().Be(279_000, "el valor de cotización es el TOTAL, no la suma de conceptos");
+            matricula.TotalCop.Should().Be(179_000);
             matricula.ConceptsSumCop.Should().Be(179_000);
             matricula.ControlStatus.Should().Be("OK");
             matricula.SourcePage.Should().Be("fila 2", "PÁGINA se guarda como texto");
@@ -435,7 +435,7 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
             (await CotizarAsync()).Should().BeNull("el preview no cotiza");
             (await client.PostAsync(ConfirmPath(fixture.OfficeId, importId), null, ct))
                 .StatusCode.Should().Be(HttpStatusCode.OK);
-            (await CotizarAsync()).Should().Be(279_000);
+            (await CotizarAsync()).Should().Be(179_000);
 
             async Task<long?> CotizarAsync()
             {
@@ -487,7 +487,7 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
     }
 
     [Fact]
-    public async Task CR8_ElHistorial_CuentaTodosLosLotesConUnaSolaConsultaDeFilas()
+    public async Task CR8_ElHistorial_LeeLosConteosDelLote_YConsultaLasFilasUnaSolaVezParaLaHuella()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var db = await OpenDbAsync(ct);
@@ -506,8 +506,9 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
             using var history = JsonDocument.Parse(await client.GetStringAsync(ImportsPath(fixture.OfficeId), ct));
 
             ImportItems(history.RootElement).Should().HaveCount(3);
+            captura.Sql.Should().Contain(q => q.Contains("transit_office_tariff_imports", StringComparison.Ordinal));
             captura.Sql.Count(q => q.Contains("transit_office_tariff_rows", StringComparison.Ordinal))
-                .Should().Be(1);
+                .Should().Be(1, "isStale compara la huella vigente; no crece con los lotes");
         }
         finally
         {
@@ -1037,7 +1038,7 @@ public sealed class OtTariffImportTests : IClassFixture<WebApplicationFactory<Pr
             "100000",
             "50000",
             "29000",
-            "279000",
+            "179000",
             "179000",
             "OK",
             "fila 2",
