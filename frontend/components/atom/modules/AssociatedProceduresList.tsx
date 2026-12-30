@@ -18,8 +18,7 @@ export type AssociatedProcedureItem = {
   primary?: boolean;
 };
 
-/** AB#15144 — cuántos se ven sin desplegar y desde cuántos aparece el buscador por número. */
-export const TRAMITES_A_LA_VISTA = 3;
+/** AB#15144 — desde cuántos aparece el buscador por número. */
 export const TRAMITES_PARA_BUSCADOR = 15;
 
 /** Primero lo que todavía se puede corregir; los cerrados al final. Sin estado conocido, en la mitad. */
@@ -82,7 +81,6 @@ export function AssociatedProceduresList({
   currentId?: string | null;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const [verTodos, setVerTodos] = useState(false);
   const [busqueda, setBusqueda] = useState('');
   // ¿SuperAdmin? Se resuelve del JWT tras montar, igual que LOG QX y el listado de trámites.
   const [esAdmin, setEsAdmin] = useState(false);
@@ -126,9 +124,6 @@ export function AssociatedProceduresList({
   const filtrados = termino
     ? ordenados.filter((p) => p.referenceNumber.toLowerCase().includes(termino))
     : ordenados;
-  // Plegable: el botón de fuera ya es el que despliega, así que dentro se ven todos.
-  const completa = collapsible || verTodos || termino !== '';
-  const visibles = completa ? filtrados : filtrados.slice(0, TRAMITES_A_LA_VISTA);
   const conBuscador = procedures.length > TRAMITES_PARA_BUSCADOR;
 
   const buscador = conBuscador ? (
@@ -144,10 +139,10 @@ export function AssociatedProceduresList({
 
   // Una línea por trámite; al desplegar, la lista se desplaza sola y no empuja el resto del detalle.
   const list = (
-    <div className={completa ? 'max-h-56 overflow-y-auto' : undefined}>
-      {visibles.length > 0 ? (
+    <div className="max-h-56 overflow-y-auto">
+      {filtrados.length > 0 ? (
         <ul className="divide-y divide-border" aria-label={ariaLabel}>
-          {visibles.map((p) => {
+          {filtrados.map((p) => {
             const tipo = p.modalidad ? familiaLabel(p.modalidad) : null;
             const chip = estadoChipStyle(p.status);
             return (
@@ -187,24 +182,26 @@ export function AssociatedProceduresList({
     </div>
   );
 
+  // Bug #15279 — desplegable cerrado: al abrir el detalle solo se ve el título, sin ocupar la ventana.
   if (!collapsible) {
     return (
       <div className="overflow-hidden rounded-xl border border-border bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
-          <p className="text-xs font-semibold text-foreground">Trámites asociados ({procedures.length})</p>
-          {buscador}
-        </div>
-        {list}
-        {procedures.length > TRAMITES_A_LA_VISTA && !termino ? (
-          <button
-            type="button"
-            onClick={() => setVerTodos((prev) => !prev)}
-            aria-expanded={verTodos}
-            className="min-h-11 w-full border-t border-border text-xs font-semibold"
-            style={{ color: 'var(--di-action)' }}
-          >
-            {verTodos ? 'Ver menos' : `Ver los ${procedures.length} trámites`}
-          </button>
+        <button
+          type="button"
+          onClick={() => setOpen((prev) => !prev)}
+          aria-expanded={open}
+          className="flex min-h-11 w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-semibold text-foreground"
+        >
+          <span>Trámites asociados ({procedures.length})</span>
+          <span aria-hidden="true" style={{ color: 'var(--di-action)' }}>
+            {open ? '▲' : '▼'}
+          </span>
+        </button>
+        {open ? (
+          <div className="border-t border-border">
+            {buscador ? <div className="px-3 py-2">{buscador}</div> : null}
+            {list}
+          </div>
         ) : null}
       </div>
     );
