@@ -2,10 +2,10 @@ import { valorCobro } from "@/components/admin/transit-offices/tarifario/columna
 import type { CobroInformado } from "@/lib/api/tramites-cotizacion";
 import { Bloque, Desplegable, ParValor, SECUNDARIO_CLS, TEXTO_LARGO_CLS, type NivelTitulo } from "./piezas";
 
-/** Valor del cobro con las reglas del tarifario. Los tres campos que se rellenan no intervienen en el texto. */
+/** Valor del cobro con las reglas del tarifario. */
 function valorInformado(cobro: CobroInformado): string {
   if (cobro.applies !== "NO_APLICA" && cobro.valueType === "SEGUN_LIQUIDACION") return "Según liquidación";
-  return valorCobro({ ...cobro, vehicleClassCode: "", observation: null, isNotice: true });
+  return valorCobro(cobro);
 }
 
 function Cobro({ cobro }: { cobro: CobroInformado }) {

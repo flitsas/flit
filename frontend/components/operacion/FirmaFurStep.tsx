@@ -53,6 +53,8 @@ interface Props {
   modalidad: WizardModalidad;
   /** HU #15307 — familia del tipo: decide el permiso para cotizar. Sin ella no se ofrece cotizar. */
   familia?: ProcedureFamily;
+  /** Estado que ya conoce el asistente: vale mientras carga el detalle, o si no carga. */
+  estadoInicial?: InstanceStatus | null;
   /** Re-consulta el estado del wizard tras una acción (server-driven). */
   onRefresh?: () => void;
   /** FEATURE 05 — el RNMC aplica al trámite: se consulta por actor y se muestra en el resumen. */
@@ -293,6 +295,7 @@ export function FirmaFurStep({
   instanceId,
   modalidad,
   familia,
+  estadoInicial,
   onRefresh,
   rnmcEnabled = false,
   onPaqueteStatusChange,
@@ -885,7 +888,7 @@ export function FirmaFurStep({
       {instanceId ? (
         <CotizacionTramitePanel
           instanceId={instanceId}
-          estado={detail?.status ?? null}
+          estado={detail?.status ?? estadoInicial ?? null}
           familia={familia ?? null}
           procedureTypeId={detail?.procedureTypeId}
         />

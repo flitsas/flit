@@ -11,6 +11,7 @@ import {
   rubro,
   rutaCotizacion,
 } from "@/components/cotizacion/__tests__/servidor-cotizacion";
+import { setActiveTramitesTenant } from "@/lib/api/tramites-client";
 import { FirmaFurStep } from "../FirmaFurStep";
 import { TramiteWizard } from "../TramiteWizard";
 import { familiaDelTipo } from "../wizardCapabilities";
@@ -50,6 +51,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   entrarCon();
+  setActiveTramitesTenant(undefined);
   vi.unstubAllGlobals();
 });
 
@@ -57,10 +59,10 @@ const sinCeldaUsada = () => {
   const matriz = cotizacion().matrix!;
   return { ...matriz, rows: matriz.rows.map((r) => ({ ...r, cells: r.cells.map((c) => ({ ...c, used: false })) })) };
 };
-const montar = (readOnly = false) =>
+const montar = (readOnly = false, estadoInicial?: "borrador") =>
   render(
     <WizardReadOnlyProvider readOnly={readOnly}>
-      <FirmaFurStep instanceId="inst-1" modalidad="traspaso" familia="TRASPASO" />
+      <FirmaFurStep instanceId="inst-1" modalidad="traspaso" familia="TRASPASO" estadoInicial={estadoInicial} />
     </WizardReadOnlyProvider>,
   );
 const bloque = () => screen.findByTestId("cotizacion-tramite-panel");
@@ -117,6 +119,19 @@ describe("Cotización en el Resumen", () => {
   });
 });
 
+describe("Mientras no se conoce el detalle", () => {
+  it.each<[string, () => Response | Promise<Response>]>([
+    ["mientras carga", () => new Promise<Response>(() => {})],
+    ["si falla", () => json(500)],
+  ])("%s, vale el estado que ya conoce el asistente", async (_n, respuesta) => {
+    servidor.fijas.set(`GET ${TRAMITE}`, respuesta);
+    montar(false, "borrador");
+    expect(await within(await bloque()).findByRole("button", { name: "Cotizar" })).toBeEnabled();
+    expect(screen.queryByText("Este trámite no tiene cotización.")).toBeNull();
+    expect(servidor.contar("GET", RUTA)).toBe(1);
+  });
+});
+
 describe("Cotización en el asistente", () => {
   const abrir = (modalidad: string, canSubmit = false) => {
     const paso = (index: number, key: string, label: string) => ({ index, key, label, status: "complete", reasons: [] });
@@ -144,6 +159,29 @@ describe("Cotización en el asistente", () => {
     entrarCon("traspasos.read", "traspasos.create");
     abrir("TRASPASO");
     expect(await within(await bloque()).findByRole("button", { name: "Cotizar" })).toBeEnabled();
+  });
+
+  it("GET y POST llevan la empresa activa del asistente (A-26)", async () => {
+    setActiveTramitesTenant("ten-1");
+    abrir("TRASPASO");
+    await userEvent.click(await within(await bloque()).findByRole("button", { name: "Cotizar" }));
+    await screen.findByText("Cotización actualizada.");
+    const propias = servidor.llamadas.filter((l) => l.ruta === RUTA);
+    expect(propias.map((l) => [l.metodo, l.tenant])).toEqual([
+      ["GET", "ten-1"],
+      ["POST", "ten-1"],
+    ]);
+  });
+
+  it("el asistente pasa el estado que conoce: Cotizar no espera al detalle", async () => {
+    let lecturas = 0;
+    // La primera es la del asistente; la segunda, la del Resumen, no llega.
+    servidor.fijas.set(`GET ${TRAMITE}`, () =>
+      ++lecturas === 1 ? json(200, detalle()) : new Promise<Response>(() => {}),
+    );
+    abrir("TRASPASO");
+    expect(await within(await bloque()).findByRole("button", { name: "Cotizar" })).toBeEnabled();
+    expect(lecturas).toBeGreaterThan(1);
   });
 
   it("y quien solo crea otra familia, no (A-24)", async () => {

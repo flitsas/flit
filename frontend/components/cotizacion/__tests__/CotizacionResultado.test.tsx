@@ -219,6 +219,8 @@ describe("Conciliación (A-13)", () => {
 });
 
 describe("Comparendos", () => {
+  const REPETIDOS =
+    "Un mismo comparendo puede aparecer en varias consultas. En el total se cuenta una sola vez.";
   const encontrados = {
     hasFines: true,
     finesSources: [
@@ -286,7 +288,7 @@ describe("Comparendos", () => {
       ...falta("fines", "comparendo_sin_valor"),
       hasFines: true,
       finesSources: [
-        { kind: "vehicle", status: "answered", reasonCode: null, count: 2, amountCop: 300_000 },
+        { kind: "vehicle", status: "answered", reasonCode: null, count: 2, amountCop: null },
         { kind: "buyer", status: "answered", reasonCode: null, count: 1, amountCop: null },
       ],
       fines: [
@@ -296,7 +298,7 @@ describe("Comparendos", () => {
     });
     const texto = limpio(fila("Comparendos"));
     expect(texto).toContain("Vehículo: 2 comparendos; hay valores sin informar");
-    expect(texto).toContain("Comprador: 1 comparendo; hay valores sin informar");
+    expect(texto).toContain("Comprador: 1 comparendo sin valor informado");
     expect(texto).toContain("Estos comparendos no se sumaron al total.");
     await userEvent.click(boton("Ver números de comparendo"));
     expect(limpio(fila("NUM-2"))).toBe("NUM-2 · Valor sin informar");
@@ -305,6 +307,37 @@ describe("Comparendos", () => {
   it("si el rubro sí sumó, no dice que quedaron fuera", () => {
     pintar({ ...encontrados, ...con("fines", { amountCop: 790_000 }) });
     expect(pantalla()).not.toContain("no se sumaron");
+    expect(pantalla()).not.toContain(REPETIDOS);
+  });
+
+  it("si las fuentes suman más que el rubro o falta un valor, aclara que cada comparendo cuenta una vez", () => {
+    const { rerender } = pintar({ ...encontrados, ...con("fines", { amountCop: 700_000 }) });
+    expect(limpio(fila("Comparendos"))).toContain(REPETIDOS);
+    const sinValor = encontrados.finesSources.map((f) => (f.kind === "buyer" ? { ...f, amountCop: null } : f));
+    rerender(elemento(cotizacion({ ...encontrados, finesSources: sinValor, ...con("fines", { amountCop: 790_000 }) })));
+    expect(limpio(fila("Comparendos"))).toContain(REPETIDOS);
+    rerender(elemento(cotizacion({ ...encontrados, ...falta("fines", "comparendo_sin_valor") })));
+    expect(pantalla()).toContain("Estos comparendos no se sumaron al total.");
+    expect(pantalla()).not.toContain(REPETIDOS);
+  });
+
+  it("si la fuente avisa que hay comparendos sin decir cuántos, no lo da por no consultado", () => {
+    pintar({
+      ...falta("fines", "comparendo_sin_valor"),
+      hasFines: true,
+      finesSources: [{ kind: "vehicle", status: "answered", reasonCode: null, count: null, amountCop: null }],
+      fines: [],
+    });
+    expect(limpio(fila("Comparendos"))).toContain("Vehículo: hay comparendos, sin cantidad ni valor informados");
+  });
+
+  it("una consulta de prueba se nombra así, en la fuente y en cualquier rubro", () => {
+    pintar({
+      ...falta("organism", "consulta_simulada"),
+      finesSources: [{ kind: "vehicle", status: "failed", reasonCode: "consulta_simulada", count: null, amountCop: null }],
+    });
+    expect(limpio(fila("Organismo de tránsito"))).toContain("La consulta es de prueba y no se usa para cotizar.");
+    expect(limpio(fila("Comparendos"))).toContain("Vehículo: la consulta es de prueba y no se usa para cotizar");
   });
 });
 

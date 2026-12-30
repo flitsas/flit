@@ -34,7 +34,12 @@ const claseCobro = (cobro: CobroDelArchivo): string =>
 export const textoTasa = (tasa: number): string => `${textoPorcentaje(tasa)} % del avalúo`;
 
 /** Un importe que falta se lee «Valor por confirmar», nunca como cero. */
-export function valorCobro({ applies, valueType, amountCop, rate }: CobroDelArchivo): string {
+export function valorCobro({
+  applies,
+  valueType,
+  amountCop,
+  rate,
+}: Pick<CobroDelArchivo, "applies" | "valueType" | "amountCop" | "rate">): string {
   if (applies === "NO_APLICA") return "No aplica";
   if (valueType === "FIJO" && amountCop !== null) return formatCOP(amountCop);
   if (valueType === "POR_ANIO" && amountCop !== null) return `${formatCOP(amountCop)} por año`;
