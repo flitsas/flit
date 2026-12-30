@@ -18471,6 +18471,50 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/MontosAnualesError" }
+  /api/v1/admin/plataforma/quote-simulations:
+    post:
+      operationId: adminPlataformaQuoteSimulationCreate
+      tags: [Admin · Plataforma · Cotización]
+      summary: Simula la cotización de un trámite sin crearlo — HU #15310
+      description: >
+        Solo SuperAdmin. Consulta el vehículo por placa y calcula con las reglas, tarifas y proveedores de la gestora
+        elegida; X-Tenant-Id no interviene. No crea ni cambia trámites ni cotizaciones: solo queda el rastro de quién
+        simuló, sin la placa ni los documentos. El organismo es el que devuelve el RUNT. Lo que no se puede calcular
+        queda unavailable con su motivo. Un VIN se rechaza. Los errores se comprueban en el orden en que se listan.
+        Puede tardar hasta 60 segundos.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SimulateQuoteRequest" }
+      responses:
+        "200":
+          description: Simulación. No se guarda.
+          headers:
+            Cache-Control: { schema: { type: string }, description: Siempre no-store. }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/QuoteSimulation" }
+        "400": { description: JSON mal formado o un id que no es un uuid., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+        "401": { description: Sin sesión (sin cuerpo) o actor_requerido (el token no identifica a la persona)., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+        "403": { description: No es Super Admin. Se responde antes de validar y de mirar si el simulador está encendido. }
+        "409": { description: cotizacion_en_curso (este usuario ya simula esta placa)., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
+        "422":
+          description: >
+            simulacion_requiere_placa (sin placa, con vin, o con un VIN en la placa) | placa_invalida | tipo_no_encontrado |
+            tipo_inactivo | compania_no_encontrada | compania_no_aplica (Persona Natural u organismo de tránsito) |
+            documento_invalido (con field) | vendedor_no_aplica (no es Traspaso) | vendedor_inconsistente (el tipo de
+            vendedor contradice su documento) | monto_invalido. Después de consultar: documento_propietario_requerido (el
+            proveedor del RUNT lo pide) | vehiculo_no_encontrado | total_fuera_de_rango.
+          content: { application/json: { schema: { $ref: "#/components/schemas/QuoteSimulationError" } } }
+        "429":
+          description: limite_cotizaciones (tope del simulador por usuario y hora, o topes compartidos con cotizar).
+          headers:
+            Retry-After: { schema: { type: integer }, description: Segundos. Igual a retryAfterSeconds. }
+          content: { application/json: { schema: { $ref: "#/components/schemas/QuoteLimitError" } } }
+        "503": { description: cotizacion_no_habilitada (simulador apagado en este ambiente) | runt_no_disponible., content: { application/json: { schema: { $ref: "#/components/schemas/QuoteError" } } } }
   /api/v1/admin/plataforma/persona-natural/tarifas:
     get:
       operationId: adminPnTarifasList
@@ -30282,6 +30326,65 @@ components:
         error: { type: string, enum: [limite_cotizaciones] }
         retryAfterSeconds: { type: integer, minimum: 1 }
       required: [error, retryAfterSeconds]
+    SimulateQuoteRequest:
+      type: object
+      properties:
+        plate: { type: string, description: "De 5 a 7 letras y números. Se quitan espacios y guiones y se pasa a mayúsculas." }
+        procedureTypeId: { type: string, format: uuid, description: Tipo de trámite activo. }
+        companyTenantId: { type: string, format: uuid, description: Gestora con cuya configuración se calcula. }
+        saleCop: { type: integer, format: int64, minimum: 0, maximum: 999999999999, nullable: true }
+        sellerIsNaturalPerson: { type: boolean, nullable: true, description: Solo en Traspaso. Null es que no se sabe. }
+        buyerDocument: { allOf: [{ $ref: "#/components/schemas/SimulateQuoteDocument" }], nullable: true, description: "Comprador; en los trámites que no son Traspaso, el propietario." }
+        sellerDocument: { allOf: [{ $ref: "#/components/schemas/SimulateQuoteDocument" }], nullable: true, description: Solo en Traspaso. }
+      required: [plate, procedureTypeId, companyTenantId]
+    SimulateQuoteDocument:
+      type: object
+      properties:
+        type: { type: string, enum: [CC, CE, NIT, PAS, TI, PPT] }
+        number: { type: string, pattern: "^[A-Z0-9]{3,20}$", description: "Sin puntos ni guiones. Un NIT va sin dígito de verificación: se rechaza el de 10 dígitos que empieza por 8 o 9." }
+      required: [type, number]
+    QuoteSimulationError:
+      type: object
+      properties:
+        error: { type: string }
+        field: { type: string, enum: [buyerDocument, sellerDocument], description: Solo con documento_invalido. }
+      required: [error]
+    QuoteSimulationRef:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+      required: [id, name]
+    QuoteSimulation:
+      type: object
+      description: Como Quote, sin lo propio de un trámite guardado ni los números de comparendo.
+      properties:
+        simulatedAt: { type: string, format: date-time }
+        procedureType: { $ref: "#/components/schemas/QuoteSimulationRef" }
+        company: { $ref: "#/components/schemas/QuoteSimulationRef" }
+        tariffYear: { type: integer }
+        totalCop: { type: integer, format: int64, description: Suma de los rubros calculated. }
+        transitOffice: { allOf: [{ $ref: "#/components/schemas/QuoteSimulationRef" }], nullable: true }
+        runtClass: { type: string, nullable: true }
+        canonicalClass: { allOf: [{ $ref: "#/components/schemas/QuoteClass" }], nullable: true }
+        saleCop: { type: integer, format: int64, nullable: true }
+        appraisalCop: { type: integer, format: int64, nullable: true, description: Avalúo de Fasecolda. }
+        saleBelowAppraisal: { type: boolean }
+        taxOrSemaforizacionNotice: { type: boolean, description: Aviso; no suma. }
+        hasFines: { type: boolean }
+        lines: { type: array, minItems: 5, maxItems: 5, items: { $ref: "#/components/schemas/QuoteLine" } }
+        organismBreakdown:
+          type: array
+          items:
+            type: object
+            properties:
+              concept: { type: string }
+              amountCop: { type: integer, format: int64, nullable: true }
+            required: [concept, amountCop]
+        matrix: { allOf: [{ $ref: "#/components/schemas/QuoteMatrix" }], nullable: true }
+        additionalCharges: { type: array, maxItems: 200, description: Avisos; no suman., items: { $ref: "#/components/schemas/QuoteAdditionalCharge" } }
+        finesSources: { type: array, items: { $ref: "#/components/schemas/QuoteFinesSource" } }
+      required: [simulatedAt, procedureType, company, tariffYear, totalCop, transitOffice, runtClass, canonicalClass, saleCop, appraisalCop, saleBelowAppraisal, taxOrSemaforizacionNotice, hasFines, lines, organismBreakdown, matrix, additionalCharges, finesSources]
     Quote:
       type: object
       description: Valores en pesos, enteros. Null es sin dato, nunca 0.
@@ -30377,7 +30480,7 @@ components:
       type: object
       properties:
         kind: { type: string, enum: [vehicle, buyer, seller] }
-        status: { type: string, enum: [answered, failed, not_applicable] }
+        status: { type: string, enum: [answered, failed, not_applicable, not_requested], description: not_requested solo en una simulación. }
         reasonCode: { type: string, nullable: true }
         count: { type: integer, nullable: true, description: Null si no se consultó o falló o no dijo cuáles son. }
         amountCop: { type: integer, format: int64, nullable: true }
