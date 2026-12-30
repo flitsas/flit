@@ -78,6 +78,8 @@ export function CargaTarifarioCard({
       <div className="flex flex-col gap-5">
         <PasosHorizontal
           ariaLabel="Pasos para cargar el tarifario"
+          // En el teléfono los cuatro pasos caben sin desplazarse.
+          className="max-sm:px-0 max-sm:[&>li]:min-w-0 max-sm:[&>li>span>span:last-child]:px-0.5 max-sm:[&>li>span>span:last-child]:text-xs"
           pasos={PASOS.map((etiqueta, i) => ({ etiqueta, estado: estadoPaso(i, pasoActual) }))}
         />
 
