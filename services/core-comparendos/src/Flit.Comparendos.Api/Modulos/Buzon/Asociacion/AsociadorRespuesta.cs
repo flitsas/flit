@@ -406,9 +406,7 @@ public sealed partial class AsociadorRespuesta(
         pistas = pistas.DistinctBy(p => (p.Metodo, p.Valor)).ToList();
 
         // 2. Cada pista contra la base. La primera de la cascada con candidatos decide; las demás no pueden contradecirla.
-        var candidatosPorPista = new Dictionary<Pista, HashSet<Guid>>();
-        foreach (var p in pistas)
-            candidatosPorPista[p] = await CandidatosAsync(p, correo.RecibidoEn, ct).ConfigureAwait(false);
+        var candidatosPorPista = await CandidatosAsync(pistas, correo.RecibidoEn, ct).ConfigureAwait(false);
         var remitente = new Pista(MetodoAsociacionCorreo.RemitenteYFecha, Dominio(correo.Remitente) ?? string.Empty, "remitente");
         if (remitente.Valor.Length > 0 && !EsProbador(correo.Remitente))
             candidatosPorPista[remitente] = await CandidatosPorRemitenteAsync(remitente.Valor, correo.RecibidoEn, ct).ConfigureAwait(false);
@@ -428,14 +426,22 @@ public sealed partial class AsociadorRespuesta(
             if (union.Count > 1)
                 return Fin(DecisionAsociacion.SinAsociar, $"Hay más de un derecho de petición posible por {Texto(metodo)}.", union);
             var elegido = union.Single();
+            var dp = await db.DerechosPeticion.AsNoTracking().FirstAsync(d => d.Id == elegido, ct).ConfigureAwait(false);
             // Contradicciones: una pista con candidatos que no incluyen al elegido (el remitente no cuenta: es la más débil).
             var contradicen = candidatosPorPista.Where(kv => kv.Key.Metodo != MetodoAsociacionCorreo.RemitenteYFecha && kv.Value.Count > 0 && !kv.Value.Contains(elegido)).ToList();
+            // Una placa solo busca lo que espera respuesta. Si también es de la carta elegida, donde ya se contestó, no la contradice; salvo que a
+            // esa carta no le falte nada: entonces la respuesta es de la que espera, aunque venga en el hilo viejo.
+            if (contradicen.Exists(kv => kv.Key.Metodo == MetodoAsociacionCorreo.Placa))
+            {
+                var suyas = await PlacasSiEsperaAsync(dp, ct).ConfigureAwait(false);
+                contradicen.RemoveAll(kv => kv.Key.Metodo == MetodoAsociacionCorreo.Placa && suyas.Contains(kv.Key.Valor));
+            }
+
             if (contradicen.Count > 0)
                 return Fin(DecisionAsociacion.SinAsociar, "Las pistas del correo apuntan a derechos de petición distintos.", contradicen.SelectMany(kv => kv.Value).Append(elegido).ToHashSet());
 
             // JULES: la asociación automática exige (a) un dato del DP en el correo, no solo el remitente, y (b) que el
             // remitente sea del dominio de un buzón al que se envió ESE DP. Si no, decide el superadmin con el candidato.
-            var dp = await db.DerechosPeticion.AsNoTracking().FirstAsync(d => d.Id == elegido, ct).ConfigureAwait(false);
             // F0e (JULES): si el servidor dice que el remitente NO pasó DMARC, nada que dependa del remitente se hace solo.
             if (ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) == Dmarc.Falla)
                 return Fin(DecisionAsociacion.SinAsociar, MotivoRemitenteNoVerificado, [elegido]);
@@ -754,9 +760,9 @@ public sealed partial class AsociadorRespuesta(
             yield return new(MetodoAsociacionCorreo.RadicadoOrganismo, a, "adjunto");
         if (l.RadicadoDp is { } b)
             yield return new(MetodoAsociacionCorreo.RadicadoDp, b, "adjunto");
-        if (NumeroComparendo.Normalizar(l.NumeroComparendo) is { } c)
+        foreach (var c in l.NumerosComparendo)
             yield return new(MetodoAsociacionCorreo.NumeroComparendo, c, "adjunto");
-        if (l.Placa is { } d)
+        foreach (var d in l.Placas)
             yield return new(MetodoAsociacionCorreo.Placa, d, "adjunto");
         if (l.DocumentoPeticionario is { } e)
             yield return new(MetodoAsociacionCorreo.DocumentoPeticionario, e, "adjunto");
@@ -779,12 +785,23 @@ public sealed partial class AsociadorRespuesta(
     private async Task<HashSet<Guid>> UnoPorCartaAsync(IQueryable<DerechoPeticion> dps, int tope, CancellationToken ct)
     {
         var claves = await dps.Select(d => d.CartaId ?? d.Id).Distinct().Take(tope).ToListAsync(ct).ConfigureAwait(false);
-        if (claves.Count == 0)
-            return [];
-        return (await db.DerechosPeticion.AsNoTracking()
+        return [.. (await PrimerosAsync(claves, ct).ConfigureAwait(false)).Values];
+    }
+
+    /// <summary>De cada carta, o de cada DP sin carta, el que la representa.</summary>
+    private async Task<Dictionary<Guid, Guid>> PrimerosAsync(List<Guid> claves, CancellationToken ct) =>
+        claves.Count == 0 ? [] : await db.DerechosPeticion.AsNoTracking()
             .Where(d => (d.CartaId == null && claves.Contains(d.Id))
                 || (d.CartaId != null && claves.Contains(d.CartaId.Value) && !db.DerechosPeticion.Any(x => x.CartaId == d.CartaId && x.Orden < d.Orden)))
-            .Select(d => d.Id).ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
+            .Select(d => new { Clave = d.CartaId ?? d.Id, d.Id }).ToDictionaryAsync(x => x.Clave, x => x.Id, ct).ConfigureAwait(false);
+
+    /// <summary>Las placas de los comparendos de la carta de ese DP, contestados o no. Ninguna si ya se contestaron todos.</summary>
+    private async Task<List<string>> PlacasSiEsperaAsync(DerechoPeticion dp, CancellationToken ct)
+    {
+        var suyos = db.DerechosPeticion.AsNoTracking().Where(d => dp.CartaId == null ? d.Id == dp.Id : d.CartaId == dp.CartaId);
+        if (!await suyos.AnyAsync(d => d.Estado == EstadoDp.Enviado || d.RespuestaOrigen == OrigenRespuestaOt.AutomaticaDesaparicion, ct).ConfigureAwait(false))
+            return [];
+        return await (from d in suyos join c in db.Comparendos on d.ComparendoId equals c.Id where c.Placa != null select c.Placa!).Distinct().ToListAsync(ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -805,9 +822,15 @@ public sealed partial class AsociadorRespuesta(
         return dps.Where(d => d.RadicadoOrganismo == radicado || (d.CartaId != null && deInsistencias.Contains(d.CartaId.Value)));
     }
 
-    /// <summary>DP que corresponden a una pista, uno por carta. Las fuertes valen con cualquier estado ya enviado; las débiles solo con el DP esperando respuesta y dentro de la ventana.</summary>
-    private async Task<HashSet<Guid>> CandidatosAsync(Pista p, DateTimeOffset recibido, CancellationToken ct)
+    /// <summary>
+    /// DP que corresponden a cada pista, uno por carta. Las fuertes valen con cualquier estado ya enviado; las débiles solo con el DP esperando
+    /// respuesta y dentro de la ventana. Los comparendos y las placas van cada uno en una sola consulta: un oficio puede citar los 250 de una carta.
+    /// </summary>
+    private async Task<Dictionary<Pista, HashSet<Guid>>> CandidatosAsync(List<Pista> pistas, DateTimeOffset recibido, CancellationToken ct)
     {
+        var resultado = new Dictionary<Pista, HashSet<Guid>>();
+        if (pistas.Count == 0)
+            return resultado;
         var dia = DateOnly.FromDateTime(recibido.ToOffset(Colombia).DateTime);
         var desde = dia.AddDays(-opciones.Value.VentanaDias);
         // Al insistir, los comparendos toman la fecha nueva: un correo de antes se compara con la de la carta.
@@ -816,16 +839,31 @@ public sealed partial class AsociadorRespuesta(
         // confirmar o confirmada), que el correo del organismo viene justo a confirmar o reemplazar.
         var esperando = enviados.Where(d => d.FechaRadicacion >= desde
             && (d.Estado == EstadoDp.Enviado || d.RespuestaOrigen == OrigenRespuestaOt.AutomaticaDesaparicion));
-        IQueryable<DerechoPeticion>? q = p.Metodo switch
+        var numeros = pistas.Where(p => p.Metodo == MetodoAsociacionCorreo.NumeroComparendo).Select(p => p.Valor).Distinct().ToList();
+        var placas = pistas.Where(p => p.Metodo == MetodoAsociacionCorreo.Placa).Select(p => p.Valor).Distinct().ToList();
+        var porNumero = numeros.Count == 0 ? [] : await (from d in enviados join c in db.Comparendos on d.ComparendoId equals c.Id
+                                                         where numeros.Contains(c.NumeroNormalizado) select new { Valor = c.NumeroNormalizado, Clave = d.CartaId ?? d.Id }).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var porPlaca = placas.Count == 0 ? [] : await (from d in esperando join c in db.Comparendos on d.ComparendoId equals c.Id
+                                                       where c.Placa != null && placas.Contains(c.Placa) select new { Valor = c.Placa!, Clave = d.CartaId ?? d.Id }).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var primeros = await PrimerosAsync([.. porNumero.Concat(porPlaca).Select(x => x.Clave).Distinct()], ct).ConfigureAwait(false);
+        var deNumero = porNumero.ToLookup(x => x.Valor, x => primeros[x.Clave], StringComparer.Ordinal);
+        var dePlaca = porPlaca.ToLookup(x => x.Valor, x => primeros[x.Clave], StringComparer.Ordinal);
+
+        foreach (var p in pistas)
         {
-            MetodoAsociacionCorreo.RadicadoOrganismo => await ConRadicadoOrganismoAsync(enviados, p.Valor, ct).ConfigureAwait(false),
-            MetodoAsociacionCorreo.RadicadoDp => await ConRadicadoAsync(enviados, [p.Valor], ct).ConfigureAwait(false),
-            MetodoAsociacionCorreo.NumeroComparendo => from d in enviados join c in db.Comparendos on d.ComparendoId equals c.Id where c.NumeroNormalizado == p.Valor select d,
-            MetodoAsociacionCorreo.Placa => from d in esperando join c in db.Comparendos on d.ComparendoId equals c.Id where c.Placa == p.Valor select d,
-            MetodoAsociacionCorreo.DocumentoPeticionario => from d in esperando join c in db.Comparendos on d.ComparendoId equals c.Id where c.NumeroDocumentoInfractor == p.Valor select d,
-            _ => null,
-        };
-        return q is null ? [] : await UnoPorCartaAsync(q, 200, ct).ConfigureAwait(false);
+            resultado[p] = p.Metodo switch
+            {
+                MetodoAsociacionCorreo.RadicadoOrganismo => await UnoPorCartaAsync(await ConRadicadoOrganismoAsync(enviados, p.Valor, ct).ConfigureAwait(false), 200, ct).ConfigureAwait(false),
+                MetodoAsociacionCorreo.RadicadoDp => await UnoPorCartaAsync(await ConRadicadoAsync(enviados, [p.Valor], ct).ConfigureAwait(false), 200, ct).ConfigureAwait(false),
+                MetodoAsociacionCorreo.NumeroComparendo => [.. deNumero[p.Valor]],
+                MetodoAsociacionCorreo.Placa => [.. dePlaca[p.Valor]],
+                MetodoAsociacionCorreo.DocumentoPeticionario => await UnoPorCartaAsync(
+                    from d in esperando join c in db.Comparendos on d.ComparendoId equals c.Id where c.NumeroDocumentoInfractor == p.Valor select d, 200, ct).ConfigureAwait(false),
+                _ => [],
+            };
+        }
+
+        return resultado;
     }
 
     /// <summary>DP sin respuesta real del organismo (enviado o con respuesta automática), dentro de la ventana, enviados a un buzón del mismo dominio que el remitente.</summary>
@@ -1045,8 +1083,7 @@ public sealed partial class AsociadorRespuesta(
         var candidatos = new HashSet<Guid>();
         if (Dominio(correo.Remitente) is { } dom && !DominiosGenericos.Contains(dom) && !EsProbador(correo.Remitente) && ResultadoDmarc(correo.AutenticacionRemitente, correo.Remitente) != Dmarc.Falla)
             candidatos.UnionWith(await CandidatosPorRemitenteAsync(dom, correo.RecibidoEn, ct).ConfigureAwait(false));
-        foreach (var p in pistas)
-            candidatos.UnionWith(await CandidatosAsync(p, correo.RecibidoEn, ct).ConfigureAwait(false));
+        candidatos.UnionWith((await CandidatosAsync(pistas, correo.RecibidoEn, ct).ConfigureAwait(false)).Values.SelectMany(v => v));
         if (candidatos.Count == 0 || candidatos.Count > 50)
             return (null, candidatos.Count == 0 ? "ningún DP candidato para validar el enlace" : "demasiados DP candidatos para validar el enlace", null);
         var dps = await db.DerechosPeticion.AsNoTracking().Where(d => candidatos.Contains(d.Id)).ToListAsync(ct).ConfigureAwait(false);
@@ -1252,7 +1289,7 @@ public sealed partial class AsociadorRespuesta(
             lectura = lectura is null ? null : new
             {
                 tipo = lectura.Tipo.ToString(), sentidoSugerido = lectura.SentidoSugerido?.ToString(), fechaRespuesta = lectura.FechaRespuesta,
-                lectura.RadicadoOrganismo, lectura.RadicadoDp, lectura.NumeroComparendo, lectura.Placa,
+                lectura.RadicadoOrganismo, lectura.RadicadoDp, lectura.NumerosComparendo, lectura.Placas,
                 documentoPeticionario = lectura.DocumentoPeticionario is { } d ? Enmascarar(d) : null,
             },
             modelo,

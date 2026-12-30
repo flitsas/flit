@@ -151,6 +151,87 @@ public sealed class BuzonCartasTests(ApiConCartas api) : PruebasDeCartas(api), I
         (correo.CartaId, correo.MetodoAsociacion).Should().Be((e.Id, MetodoAsociacionCorreo.NumeroComparendo), correo.DatosExtraidos);
     }
 
+    /// <summary>
+    /// Un solo PDF contesta la carta entera y cita todos sus comparendos. Con el radicado en el asunto, o sin él: muchos oficios solo traen el
+    /// número que les puso el organismo.
+    /// </summary>
+    [Theory]
+    [InlineData(true, MetodoAsociacionCorreo.RadicadoDp)]
+    [InlineData(false, MetodoAsociacionCorreo.NumeroComparendo)]
+    public async Task ElPdfQueCitaVariosComparendos_SeAsociaALaCarta_ConSuSentido(bool conRadicado, MetodoAsociacionCorreo metodo)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var e = await EnviadaAsync($"1100100000{RandomNumberGenerator.GetInt32(100000, 999999)}", 3);
+        var numeros = (await LeerAsync(e.Id)).Comparendos.Select(c => c.NumeroNormalizado);
+        var (id, _) = await CorreoAsync(conRadicado ? $"RE: Petición {e.Radicado}" : "Documento 2026-1", "Adjuntamos la respuesta.");
+        Api.Lectura.PorMarcador[id.ToString()] = LecturaRespuestaTests.Lectura(numero: string.Join(", ", numeros), sentido: "favorable");
+
+        var correo = await AsociarAsync(id);
+
+        (correo.Estado, correo.CartaId, correo.MetodoAsociacion).Should().Be((EstadoCorreoEntrante.Asociado, e.Id, metodo), correo.DatosExtraidos);
+        (correo.Clasificacion, correo.SentidoSugerido).Should().Be((ClasificacionCorreo.RespuestaFondo, SentidoRespuestaOt.Favorable));
+    }
+
+    /// <summary>La segunda carta aparece al final del oficio, después de los doce comparendos de la primera. Tampoco basta el radicado de la primera.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ElPdfQueCitaComparendosDeDosCartas_LoRevisaUnaPersona(bool conRadicado)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var una = await EnviadaAsync($"1100100000{RandomNumberGenerator.GetInt32(100000, 499999)}", 12);
+        Api.Reloj.Hoy(Hoy);
+        var otra = await EnviadaAsync($"1100100000{RandomNumberGenerator.GetInt32(500000, 999999)}", 2);
+        var numeros = (await LeerAsync(una.Id)).Comparendos.Concat((await LeerAsync(otra.Id)).Comparendos).Select(c => c.NumeroNormalizado);
+        var (id, _) = await CorreoAsync(conRadicado ? $"RE: Petición {una.Radicado}" : "Documento 2026-1", "Adjuntamos la respuesta.");
+        Api.Lectura.PorMarcador[id.ToString()] = LecturaRespuestaTests.Lectura(numero: string.Join(", ", numeros), sentido: "favorable");
+
+        var correo = await AsociarAsync(id);
+
+        (correo.Estado, correo.CartaId).Should().Be((EstadoCorreoEntrante.SinAsociar, null), correo.DatosExtraidos);
+        (await CartasCandidatasAsync(correo)).Should().BeEquivalentTo([una.Id, otra.Id]);
+    }
+
+    /// <summary>
+    /// El mismo vehículo puede ir en dos cartas. Si en la primera ya se contestó su comparendo, la placa solo encuentra la segunda, que es la que
+    /// espera, y eso no contradice el radicado de la primera. Sí lo contradice una placa que no está en la primera, o que a la primera ya no le
+    /// falte ninguna respuesta: el organismo pudo contestar la segunda en el hilo viejo.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task UnaPlacaDeLaCarta_NoContradiceSuRadicado_AunqueEspereEnOtra(bool enLasDos, bool faltaRespuesta)
+    {
+        Assert.SkipWhen(Api.Omitir is not null, Api.Omitir ?? string.Empty);
+        var una = await EnviadaAsync("PLACAUNA", 2);
+        var otra = await EnviadaAsync("PLACAOTRA", 1);
+        string[] placas = [PlacaNueva(), PlacaNueva(), PlacaNueva()];
+        await PonerPlacaAsync(una.Comparendos[0], placas[0]);
+        await PonerPlacaAsync(una.Comparendos[1], placas[1]);
+        await PonerPlacaAsync(otra.Comparendos[0], enLasDos ? placas[1] : placas[2]);
+        var (primero, archivo) = await CorreoAsync($"RE: {una.Radicado}");
+        await AsociarAsync(primero);
+        (await ResponderAsync(una.Cliente, una.Id, primero, archivo, [.. una.Comparendos.Skip(faltaRespuesta ? 1 : 0).Select(c => (c, "Favorable"))])).EnsureSuccessStatusCode();
+        var (id, _) = await CorreoAsync($"RE: {una.Radicado}", "Adjuntamos la respuesta.");
+        Api.Lectura.PorMarcador[id.ToString()] = LecturaRespuestaTests.Lectura(placa: $"{placas[0]}, {(enLasDos ? placas[1] : placas[2])}");
+
+        var correo = await AsociarAsync(id);
+
+        (correo.Estado, correo.CartaId).Should().Be(enLasDos && faltaRespuesta ? (EstadoCorreoEntrante.Asociado, una.Id) : (EstadoCorreoEntrante.SinAsociar, null), correo.DatosExtraidos);
+        if (correo.CartaId is null)
+            (await CartasCandidatasAsync(correo)).Should().BeEquivalentTo([una.Id, otra.Id]);
+
+        static string PlacaNueva() => $"{RandomNumberGenerator.GetString("BCDFGHJKLMNPQRSTVWXYZ", 3)}{RandomNumberGenerator.GetInt32(100, 999)}";
+        Task PonerPlacaAsync(Guid comparendo, string placa) => Api.EnDbAsync(db => db.Comparendos.Where(c => c.Id == comparendo).ExecuteUpdateAsync(u => u.SetProperty(c => c.Placa, placa), Ct));
+    }
+
+    private Task<List<Guid?>> CartasCandidatasAsync(CorreoEntrante correo)
+    {
+        var ids = AsociadorRespuesta.Candidatos(correo.DatosExtraidos);
+        return Api.EnDbAsync(db => db.DerechosPeticion.Where(d => ids.Contains(d.Id)).Select(d => d.CartaId).ToListAsync(Ct));
+    }
+
     [Fact]
     public async Task LosCorreosEnCopia_TambienSonDelOrganismo_PeroSuReboteNoTumbaLaCarta()
     {

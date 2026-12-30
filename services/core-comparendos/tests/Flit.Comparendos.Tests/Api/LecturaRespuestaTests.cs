@@ -30,7 +30,8 @@ public sealed class LecturaRespuestaTests
         motivo.Should().BeNull();
         l.Should().NotBeNull();
         l!.RadicadoDp.Should().Be("DA-261009090000-123");
-        l.Placa.Should().Be("ABC12D");
+        l.NumerosComparendo.Should().Equal("11001000000012345678");
+        l.Placas.Should().Equal("ABC12D");
         l.DocumentoPeticionario.Should().Be("900123456");
         l.Tipo.Should().Be(TipoRespuestaLeida.Fondo);
         l.SentidoSugerido.Should().Be(SentidoRespuestaOt.Favorable);
@@ -45,6 +46,43 @@ public sealed class LecturaRespuestaTests
         l.SentidoSugerido.Should().BeNull("el sentido solo vale en una respuesta de fondo");
     }
 
+    /// <summary>La carta lleva varios comparendos y el organismo contesta por todos en un mismo oficio.</summary>
+    [Theory]
+    [InlineData("11001000000012345678, 11001000000012345679, 11001000000012345680", "ABC12D, DEF456, GHI789")]
+    [InlineData("11001000000012345678; 11001000000012345679 y 11001000000012345680", "abc 12d; def-456 y GHI789")]
+    [InlineData("11001000000012345678\n11001000000012345679\n11001000000012345680\n11001000000012345678", "ABC12D\nDEF456\nGHI789\nABC12D")]
+    public void Esquema_VariosComparendos_SeConservanTodos(string numeros, string placas)
+    {
+        var l = EsquemaLecturaRespuesta.Validar(Lectura(radDp: "DP-261009090000-123", numero: numeros, placa: placas, sentido: "favorable"), out var motivo);
+
+        motivo.Should().BeNull();
+        l!.NumerosComparendo.Should().Equal("11001000000012345678", "11001000000012345679", "11001000000012345680");
+        l.Placas.Should().Equal("ABC12D", "DEF456", "GHI789");
+        l.SentidoSugerido.Should().Be(SentidoRespuestaOt.Favorable);
+    }
+
+    [Fact]
+    public void Esquema_UnaCartaEntera_CabeCompleta()
+    {
+        var numeros = Enumerable.Range(0, 250).Select(i => $"25175000000057{i:D6}").ToList();
+
+        EsquemaLecturaRespuesta.Validar(Lectura(numero: string.Join(", ", numeros)), out _)!.NumerosComparendo.Should().Equal(numeros);
+    }
+
+    /// <summary>No se recorta: lo recortado podía ser lo que mostraba que el oficio también es de otra carta.</summary>
+    [Fact]
+    public void Esquema_MasDeUnaCarta_LoRevisaUnaPersona()
+    {
+        var numeros = Lectura(numero: string.Join(", ", Enumerable.Range(0, 251).Select(i => $"25175000000057{i:D6}")));
+        var placas = Lectura(placa: string.Join(", ", Enumerable.Range(0, 251).Select(i => $"ABC{i:D3}")));
+
+        foreach (var salida in new[] { numeros, placas })
+        {
+            EsquemaLecturaRespuesta.Validar(salida, out var motivo).Should().BeNull();
+            motivo.Should().Be("El documento cita más comparendos de los que caben en una carta.");
+        }
+    }
+
     public static TheoryData<string, string> Invalidas() => new()
     {
         { "clave de más (empresa)", Lectura()[..^1] + ",\"empresa\":\"OTRA\"}" },
@@ -56,6 +94,9 @@ public sealed class LecturaRespuestaTests
         { "sentido desconocido", Lectura(sentido: "parcial") },
         { "fecha con otro formato", Lectura(fecha: "20/10/2026") },
         { "placa imposible", Lectura(placa: "XYZ") },
+        { "una placa imposible entre varias", Lectura(placa: "ABC123, XYZ") },
+        { "un número imposible entre varios", Lectura(numero: $"11001000000012345678, {new string('9', 41)}") },
+        { "solo separadores", Lectura(numero: ", ;") },
         { "radicado DP imposible", Lectura(radDp: "DA-123") },
         { "documento imposible", Lectura(doc: "12") },
         { "texto antes del JSON", "Claro, aquí va: " + Lectura() },

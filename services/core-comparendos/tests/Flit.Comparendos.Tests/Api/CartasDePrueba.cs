@@ -11,6 +11,7 @@ using Flit.Comparendos.Api.Modulos.Correo;
 using Flit.Comparendos.Api.Modulos.DerechosPeticion;
 using Flit.Comparendos.Api.Modulos.DerechosPeticion.Cartas;
 using Flit.Comparendos.Api.Modulos.Marca;
+using Flit.Comparendos.Api.Modulos.Ocr;
 using Flit.Comparendos.Api.Modulos.TextosDp;
 using Flit.Comparendos.Api.Modulos.Trabajos;
 using Flit.Comparendos.Api.Persistence;
@@ -56,6 +57,9 @@ public sealed class ApiConCartas : ApiConProductos
 
     public CorteAlConfirmar Corte { get; } = new();
 
+    /// <summary>Lo que devuelve la lectura del PDF de un correo, por su id. Sin registrar, se lee como en el modo simulado.</summary>
+    public ProveedorLecturaDePrueba Lectura { get; } = new();
+
     /// <summary>Radicados que se arman con el compositor de verdad.</summary>
     public ConcurrentDictionary<string, bool> DeVerdad { get; } = new();
 
@@ -63,11 +67,20 @@ public sealed class ApiConCartas : ApiConProductos
     {
         base.Reemplazar(services);
         services.AddScoped<IEnvioCorreo>(_ => new Envio(this));
+        services.AddScoped<ILectorRespuestaDp>(_ => new Lector(this));
         services.ConfigureDbContext<ComparendosDb>(o => o.AddInterceptors(Corte));
         services.AddScoped<IAlmacenArchivos>(s => new Almacen(this, new AlmacenEnBase(s.GetRequiredService<ComparendosDb>())));
         services.AddScoped<ITextosDp>(s => new Textos(this, ActivatorUtilities.CreateInstance<ServicioTextosDp>(s)));
         services.AddScoped<IMarcaEmpresa>(s => new Marca(this, s.GetRequiredService<MarcaEmpresa>()));
         services.AddScoped<ICompositorCarta>(s => new Compositor(this, s.GetRequiredService<ITextosDp>(), ActivatorUtilities.CreateInstance<CompositorCarta>(s)));
+    }
+
+    private sealed class Lector(ApiConCartas api) : ILectorRespuestaDp
+    {
+        public bool Disponible => true;
+
+        public Task<ResultadoLecturaRespuesta> LeerAsync(EntradaLecturaRespuesta entrada, CancellationToken ct) =>
+            api.Lectura.PorMarcador.ContainsKey(entrada.CorreoId.ToString()) ? new LectorRespuestaDp(api.Lectura, "modelo-prueba").LeerAsync(entrada, ct) : new LectorRespuestaSimulado().LeerAsync(entrada, ct);
     }
 
     private sealed class Envio(ApiConCartas api) : IEnvioCorreo
