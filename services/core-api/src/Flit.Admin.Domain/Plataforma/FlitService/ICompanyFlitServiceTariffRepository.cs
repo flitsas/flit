@@ -17,6 +17,9 @@ public sealed record FlitServiceTariffItem(
 /// <summary><paramref name="AmountCop"/> null retira el valor.</summary>
 public sealed record FlitServiceTariffChange(Guid ProcedureTypeId, long? AmountCop, long? RowVersion);
 
+/// <summary>Valor cargado y su fila. El id es interno: no sale por la API.</summary>
+public sealed record FlitServiceAmount(Guid TariffId, long AmountCop);
+
 /// <summary>
 /// Servicio FLIT por compañía, tipo y año (HU #15297). Toda operación recibe la compañía y filtra por ella:
 /// la política RLS no protege a una aplicación dueña de la tabla (SF-2, SF-9).
@@ -50,7 +53,7 @@ public interface ICompanyFlitServiceTariffRepository
     /// Valor para el motor F4a. Null = la compañía no lo tiene para ese año y tipo, y el rubro sale No disponible;
     /// 0 es un valor cargado («sin costo»). No hereda de la empresa padre ni mira Persona Natural.
     /// </summary>
-    Task<long?> FindAmountAsync(
+    Task<FlitServiceAmount?> FindAmountAsync(
         Guid tenantId,
         short year,
         Guid procedureTypeId,

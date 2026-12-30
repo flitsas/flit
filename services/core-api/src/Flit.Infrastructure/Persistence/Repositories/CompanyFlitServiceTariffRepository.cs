@@ -62,7 +62,7 @@ internal sealed class CompanyFlitServiceTariffRepository(FlitDbContext context) 
                         type.IsActive,
                         (long?)tariff.AmountCop,
                         (long?)tariff.RowVersion,
-                        tariff.UpdatedAt))
+                        tariff.UpdatedAt ?? (DateTimeOffset?)tariff.CreatedAt))
                 .ToListAsync(cancellationToken)
                 .ConfigureAwait(false),
             cancellationToken);
@@ -139,7 +139,7 @@ internal sealed class CompanyFlitServiceTariffRepository(FlitDbContext context) 
             },
             cancellationToken));
 
-    public Task<long?> FindAmountAsync(
+    public Task<FlitServiceAmount?> FindAmountAsync(
         Guid tenantId,
         short year,
         Guid procedureTypeId,
@@ -149,7 +149,7 @@ internal sealed class CompanyFlitServiceTariffRepository(FlitDbContext context) 
             tenantId,
             () => context.CompanyFlitServiceTariffs.AsNoTracking()
                 .Where(x => x.TenantId == tenantId && x.TariffYear == year && x.ProcedureTypeId == procedureTypeId)
-                .Select(x => (long?)x.AmountCop)
+                .Select(x => new FlitServiceAmount(x.Id, x.AmountCop))
                 .FirstOrDefaultAsync(cancellationToken),
             cancellationToken);
 }
