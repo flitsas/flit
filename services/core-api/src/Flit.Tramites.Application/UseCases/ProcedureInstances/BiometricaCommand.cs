@@ -48,6 +48,8 @@ public record BiometricValidationDto(
     string? ReferenceNumber = null,
     string? Modalidad = null,
     IReadOnlyList<LinkedProcedureDto>? LinkedProcedures = null,
+    // AB#15144 — estado del trámite propio (ProcedureInstanceId); solo lo llena el historial por persona.
+    string? ProcedureStatus = null,
     /// <summary>Fecha de registro de la validación (para ordenar historial más reciente → más antigua).</summary>
     DateTimeOffset? CreatedAt = null,
     /// <summary>
