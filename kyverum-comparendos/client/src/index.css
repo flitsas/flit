@@ -1,0 +1,14 @@
+/* Los estilos van en partes, en este orden: las últimas ajustan a las primeras. */
+@import "./styles/0-diseno.css";
+@import "./styles/1-base.css";
+@import "./styles/2-tablero.css";
+@import "./styles/3-listados.css";
+@import "./styles/4-responsive.css";
+@import "./styles/5-ajustes.css";
+@import "./styles/6-modulos.css";
+@import "./styles/7-peticiones.css";
+@import "./styles/8-directorio.css";
+@import "./styles/9-estadisticas.css";
+@import "./styles/10-oscuro.css";
+@import "./styles/11-activos.css";
+@import "./styles/12-pesv.css";
